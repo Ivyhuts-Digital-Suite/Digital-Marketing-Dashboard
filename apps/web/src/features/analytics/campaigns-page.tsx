@@ -135,7 +135,7 @@ export function AllCampaignsPage() {
         </label>
         <label className="flex items-center gap-2 text-sm text-muted">
           Status
-          <Select className="w-36" value={status} onChange={(e) => setParam({ statuses: e.target.value || undefined, page: undefined })}>
+          <Select aria-label="Status" className="w-36" value={status} onChange={(e) => setParam({ statuses: e.target.value || undefined, page: undefined })}>
             <option value="">All statuses</option>
             {ENTITY_STATUSES.map((s) => (
               <option key={s} value={s}>

@@ -116,7 +116,7 @@ function BudgetInfo({ detail }: { detail: CampaignDetailDto }) {
   const avgDaily = days.length ? Math.round(spend / days.length) : null;
   const budget = campaign.budget;
   return (
-    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-4">
       <InfoItem label="Platform budget">{budgetLabel(budget, campaign.currency)}</InfoItem>
       {budget?.type === 'LIFETIME' && <InfoItem label="Lifetime remaining (platform)">{formatMoney(budget.remainingMicros, campaign.currency)}</InfoItem>}
       <InfoItem label="Spend in period">{formatMoney(spend, campaign.currency)}</InfoItem>

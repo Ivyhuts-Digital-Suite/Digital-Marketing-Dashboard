@@ -194,6 +194,8 @@ export function PlatformAnalyticsPage({ provider }: { provider: IntegrationProvi
   const primary = [...visible].sort((a, b) => b.current.totals.spendMicros - a.current.totals.spendMicros)[0];
   const currency = primary?.currency ?? 'USD';
   const scoped = { ...filters, providers: [provider] };
+  // Entity tables follow the same single currency as the breakdowns (never mixed in one ranking).
+  const inCurrency = <T extends { currency: string }>(rows: T[]) => rows.filter((r) => r.currency === currency);
 
   return (
     <PageContainer className="max-w-350">
@@ -264,11 +266,11 @@ export function PlatformAnalyticsPage({ provider }: { provider: IntegrationProvi
                 </Card>
                 <Card>
                   <CardHeader title="Keyword performance" description="Search keywords by spend (Search campaigns only)" />
-                  <EntityTable rows={data.topSecondary} nameLabel="Keyword" columns={['spend', 'impressions', 'clicks', 'ctr', 'cpc', 'conversions', 'cpa']} emptyText="No keyword data in this period. Keywords apply to Search campaigns." limit={15} />
+                  <EntityTable rows={inCurrency(data.topSecondary)} nameLabel="Keyword" columns={['spend', 'impressions', 'clicks', 'ctr', 'cpc', 'conversions', 'cpa']} emptyText="No keyword data in this period. Keywords apply to Search campaigns." limit={15} />
                 </Card>
                 <Card>
                   <CardHeader title="Search terms" description="Queries that triggered your ads" />
-                  <EntityTable rows={data.topTertiary} nameLabel="Search term" showStatus={false} columns={['spend', 'impressions', 'clicks', 'ctr', 'cpc', 'conversions']} emptyText="No search term data in this period." limit={15} />
+                  <EntityTable rows={inCurrency(data.topTertiary)} nameLabel="Search term" showStatus={false} columns={['spend', 'impressions', 'clicks', 'ctr', 'cpc', 'conversions']} emptyText="No search term data in this period." limit={15} />
                 </Card>
               </>
             ) : (
@@ -283,11 +285,11 @@ export function PlatformAnalyticsPage({ provider }: { provider: IntegrationProvi
                 </Card>
                 <Card>
                   <CardHeader title="Ad set analytics" />
-                  <EntityTable rows={data.topSecondary} nameLabel="Ad set" columns={['spend', 'impressions', 'reach', 'linkClicks', 'ctr', 'cpc', 'conversions', 'leads', 'cpl']} emptyText="No ad set data in this period." limit={15} />
+                  <EntityTable rows={inCurrency(data.topSecondary)} nameLabel="Ad set" columns={['spend', 'impressions', 'reach', 'linkClicks', 'ctr', 'cpc', 'conversions', 'leads', 'cpl']} emptyText="No ad set data in this period." limit={15} />
                 </Card>
                 <Card>
                   <CardHeader title="Creative performance" description="Ads by spend" />
-                  <EntityTable rows={data.topTertiary} nameLabel="Ad" columns={['spend', 'impressions', 'linkClicks', 'ctr', 'conversions', 'cpl', 'videoViews', 'thruPlays']} emptyText="No ad data in this period." limit={15} />
+                  <EntityTable rows={inCurrency(data.topTertiary)} nameLabel="Ad" columns={['spend', 'impressions', 'linkClicks', 'ctr', 'conversions', 'cpl', 'videoViews', 'thruPlays']} emptyText="No ad data in this period." limit={15} />
                 </Card>
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   <Card>
@@ -307,7 +309,7 @@ export function PlatformAnalyticsPage({ provider }: { provider: IntegrationProvi
             )}
             <Card>
               <CardHeader title="Top campaigns" action={<Link href={`/campaigns?providers=${provider}`} className="text-xs font-medium text-primary hover:underline">All campaigns</Link>} />
-              <EntityTable rows={data.topCampaigns} nameLabel="Campaign" columns={isGoogle ? ['spend', 'impressions', 'clicks', 'ctr', 'cpc', 'conversions', 'cpa', 'leads', 'cpl'] : ['spend', 'impressions', 'reach', 'linkClicks', 'ctr', 'conversions', 'leads', 'cpl']} emptyText="No campaign data in this period." limit={10} />
+              <EntityTable rows={inCurrency(data.topCampaigns)} nameLabel="Campaign" columns={isGoogle ? ['spend', 'impressions', 'clicks', 'ctr', 'cpc', 'conversions', 'cpa', 'leads', 'cpl'] : ['spend', 'impressions', 'reach', 'linkClicks', 'ctr', 'conversions', 'leads', 'cpl']} emptyText="No campaign data in this period." limit={10} />
             </Card>
           </div>
         </>

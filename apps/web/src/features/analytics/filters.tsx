@@ -43,6 +43,7 @@ function DateControls({ filters, onChange }: { filters: AnalyticsFilters; onChan
       <label className="flex flex-col gap-1">
         <span className={controlLabel}>Date range</span>
         <Select
+          aria-label="Date range"
           className="w-40"
           value={custom ? 'custom' : filters.preset}
           onChange={(e) => {
@@ -71,11 +72,11 @@ function DateControls({ filters, onChange }: { filters: AnalyticsFilters; onChan
         >
           <label className="flex flex-col gap-1">
             <span className={controlLabel}>From</span>
-            <Input type="date" className="w-38" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} required />
+            <Input type="date" aria-label="From date" className="w-38" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} required />
           </label>
           <label className="flex flex-col gap-1">
             <span className={controlLabel}>To</span>
-            <Input type="date" className="w-38" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-invalid={invalid || undefined} required />
+            <Input type="date" aria-label="To date" className="w-38" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-invalid={invalid || undefined} required />
           </label>
           <button
             type="submit"
@@ -135,7 +136,7 @@ function AccountPicker({ filters, onChange, provider }: { filters: AnalyticsFilt
             ) : (
               accounts.map((account) => (
                 <label key={account.adAccountId} className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 text-sm hover:bg-surface-hover">
-                  <input type="checkbox" className="size-4 accent-(--primary)" checked={selected.has(account.adAccountId)} onChange={() => toggle(account.adAccountId)} />
+                  <input type="checkbox" className="size-4 accent-primary" checked={selected.has(account.adAccountId)} onChange={() => toggle(account.adAccountId)} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-foreground">{account.name}</span>
                     <span className="block text-xs text-muted">
@@ -191,7 +192,7 @@ export function AnalyticsFilterBar({
       {showDates && <DateControls filters={filters} onChange={onChange} />}
       {showCompare && (
         <label className="flex h-9 items-center gap-2 self-end rounded-lg border border-border bg-surface px-3 text-sm text-foreground shadow-xs">
-          <input type="checkbox" className="size-4 accent-(--primary)" checked={filters.compare} onChange={(e) => onChange({ compare: e.target.checked })} />
+          <input type="checkbox" className="size-4 accent-primary" checked={filters.compare} onChange={(e) => onChange({ compare: e.target.checked })} />
           Compare to previous period
         </label>
       )}
@@ -199,7 +200,8 @@ export function AnalyticsFilterBar({
         <label className="flex flex-col gap-1">
           <span className={controlLabel}>Platform</span>
           <Select
-            className="w-36"
+            aria-label="Platform"
+            className="w-40"
             value={filters.providers.length === 1 ? filters.providers[0] : ''}
             onChange={(e) => onChange({ providers: e.target.value ? [e.target.value as IntegrationProvider] : [], accountIds: [] })}
           >
@@ -213,7 +215,7 @@ export function AnalyticsFilterBar({
       {currencyOptions.length > 1 && (
         <label className="flex flex-col gap-1">
           <span className={controlLabel}>Currency</span>
-          <Select className="w-32" value={filters.currency ?? ''} onChange={(e) => onChange({ currency: e.target.value || undefined })}>
+          <Select aria-label="Currency" className="w-40" value={filters.currency ?? ''} onChange={(e) => onChange({ currency: e.target.value || undefined })}>
             <option value="">All currencies</option>
             {currencyOptions.map((c) => (
               <option key={c} value={c}>

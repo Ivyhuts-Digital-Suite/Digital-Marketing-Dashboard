@@ -125,6 +125,7 @@ export function AlertsPage() {
           <label className="flex items-center gap-2 text-sm text-muted">
             Status
             <Select
+              aria-label="Status"
               className="w-40"
               value={status}
               onChange={(e) => {

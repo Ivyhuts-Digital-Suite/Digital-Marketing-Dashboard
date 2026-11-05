@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { TrendingDown, TrendingUp } from 'lucide-react';
+import { addDays } from '@mp/shared';
 import type { BudgetRowDto } from '@mp/types';
 import { PageContainer, PageHeader } from '@/components/layout/page';
 import { Badge, Card, CardHeader } from '@/components/ui/primitives';
@@ -70,8 +71,15 @@ function FlagList({ rows, flag }: { rows: BudgetRowDto[]; flag: 'HIGH_SPEND' | '
 export function BudgetPage() {
   const { filters, setFilters } = useAnalyticsFilters();
   const budget = useBudget(filters);
-  const trends = useTrends({ ...filters, preset: 'this_month', from: undefined, to: undefined, compare: false }, 'day');
   const data = budget.data;
+  // Month to date through yesterday: today's partial spend would read as a sudden drop.
+  const throughYesterday = data && data.today > data.monthStart;
+  const trends = useTrends(
+    throughYesterday
+      ? { ...filters, preset: 'custom', from: data.monthStart, to: addDays(data.today, -1), compare: false }
+      : { ...filters, preset: 'this_month', from: undefined, to: undefined, compare: false },
+    'day',
+  );
   const state = classifyDataState(data?.dataState);
   const totals = data ? data.totals.filter((t) => !filters.currency || t.currency === filters.currency) : [];
   const chartCurrency = filters.currency ?? [...(data?.totals ?? [])].sort((a, b) => b.spendMonthToDateMicros - a.spendMonthToDateMicros)[0]?.currency;
@@ -127,7 +135,7 @@ export function BudgetPage() {
 
           <div className="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-3">
             <Card className="lg:col-span-3">
-              <CardHeader title="Daily spending trend" description={`This month, ${chartCurrency ?? ''}`} />
+              <CardHeader title="Daily spending trend" description={`${throughYesterday ? 'This month through yesterday' : 'This month'}, ${chartCurrency ?? ''}`} />
               <div className="p-5">
                 {trends.error ? (
                   <ErrorState error={trends.error} onRetry={() => trends.refetch()} />
@@ -157,10 +165,10 @@ export function BudgetPage() {
                     <th scope="col" className="px-3 py-2 text-right font-medium">Lifetime remaining <SourceTag kind="platform" /></th>
                     <th scope="col" className="px-3 py-2 text-right font-medium">Monthly est. <SourceTag kind="calculated" /></th>
                     <th scope="col" className="px-3 py-2 text-right font-medium">Spend MTD</th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">Utilization <SourceTag kind="calculated" /></th>
                     <th scope="col" className="px-3 py-2 text-right font-medium">Yesterday</th>
                     <th scope="col" className="px-3 py-2 text-right font-medium">Avg. daily <SourceTag kind="calculated" /></th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">Remaining est. <SourceTag kind="calculated" /></th>
-                    <th scope="col" className="px-5 py-2 text-right font-medium">Utilization <SourceTag kind="calculated" /></th>
+                    <th scope="col" className="px-5 py-2 text-right font-medium">Remaining est. <SourceTag kind="calculated" /></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -189,16 +197,16 @@ export function BudgetPage() {
                         <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(r.platformRemainingMicros, r.currency)}</td>
                         <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(r.estimatedMonthlyBudgetMicros, r.currency)}</td>
                         <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(r.spendMonthToDateMicros, r.currency)}</td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(r.spendYesterdayMicros, r.currency)}</td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(r.averageDailySpendMicros, r.currency)}</td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(r.estimatedRemainingThisMonthMicros, r.currency)}</td>
-                        <td className="px-5 py-2.5 text-right">
+                        <td className="px-3 py-2.5 text-right">
                           <span className="inline-flex items-center gap-1.5 tabular-nums">
                             {r.flag === 'HIGH_SPEND' && <Badge tone="warning">High</Badge>}
                             {r.flag === 'LOW_SPEND' && <Badge tone="neutral">Low</Badge>}
                             {formatPercent(r.utilizationPct, 0)}
                           </span>
                         </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(r.spendYesterdayMicros, r.currency)}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(r.averageDailySpendMicros, r.currency)}</td>
+                        <td className="px-5 py-2.5 text-right tabular-nums">{formatMoney(r.estimatedRemainingThisMonthMicros, r.currency)}</td>
                       </tr>
                     ))
                   )}

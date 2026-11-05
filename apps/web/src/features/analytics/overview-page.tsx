@@ -80,10 +80,10 @@ function CampaignPerformance({ filters, currency }: { filters: ReturnType<typeof
   const max = Math.max(...campaigns.map((c) => c.totals.spendMicros));
   return (
     <div className="-mx-5 overflow-x-auto">
-      <table className="w-full min-w-[520px] text-sm">
+      <table className="w-full min-w-[520px] table-fixed text-sm">
         <thead>
           <tr className="border-b border-border text-left text-xs text-muted">
-            <th scope="col" className="px-5 py-2 font-medium">Campaign</th>
+            <th scope="col" className="w-[44%] px-5 py-2 font-medium">Campaign</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">Spend</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">Conv.</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">CPA</th>
@@ -93,7 +93,7 @@ function CampaignPerformance({ filters, currency }: { filters: ReturnType<typeof
         <tbody className="divide-y divide-border">
           {campaigns.map((c) => (
             <tr key={c.id}>
-              <td className="max-w-0 px-5 py-2.5">
+              <td className="px-5 py-2.5">
                 <Link href={`/campaigns/${c.id}`} className="flex min-w-0 items-center gap-2 font-medium text-foreground hover:text-primary">
                   <ProviderDot provider={c.provider} />
                   <span className="truncate">{c.name}</span>
@@ -125,7 +125,8 @@ const CONVERSION_METRICS: Array<{ key: MetricKey; label: string }> = [
 
 function ConversionPerformance({ data, currency }: { data: PlatformComparisonDto | undefined; currency: string }) {
   if (!data) return <LoadingState />;
-  const rows = data.platforms.filter((p) => p.currency === currency);
+  const order = ['GOOGLE_ADS', 'META_ADS'];
+  const rows = data.platforms.filter((p) => p.currency === currency).sort((x, y) => order.indexOf(x.provider) - order.indexOf(y.provider));
   if (!rows.length) return <p className="py-6 text-center text-sm text-muted">No platform data in this period.</p>;
   const value = (row: (typeof rows)[number], key: MetricKey) => row.comparison[key]?.current ?? null;
   return (

@@ -50,7 +50,7 @@ function CheckboxGroup<T extends string>({ legend, options, value, onChange, dis
           <label key={o.value} className="flex items-center gap-2 text-sm text-foreground">
             <input
               type="checkbox"
-              className="size-4 accent-(--primary)"
+              className="size-4 accent-primary"
               disabled={disabled}
               checked={set.has(o.value)}
               onChange={(e) => onChange(e.target.checked ? [...value, o.value] : value.filter((v) => v !== o.value))}
@@ -163,7 +163,8 @@ export function AnalyticsSettingsSection() {
       ) : settings.error ? (
         <ErrorState error={settings.error} onRetry={() => settings.refetch()} />
       ) : (
-        <SettingsForm key={settings.data.updatedAt ?? 'default'} conversions={settings.data.conversions} thresholds={settings.data.alertThresholds} updatedAt={settings.data.updatedAt} />
+        // Not keyed on updatedAt: a save refetches settings, and remounting would discard the confirmation.
+        <SettingsForm conversions={settings.data.conversions} thresholds={settings.data.alertThresholds} updatedAt={settings.data.updatedAt} />
       )}
     </Card>
   );
