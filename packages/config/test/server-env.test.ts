@@ -132,6 +132,11 @@ describe('token encryption key', () => {
     expect(config.integrations.googleAds.apiVersion).toBe('v26');
     expect(config.integrations.meta.graphApiVersion).toBe('v26.0');
     expect(issuesFor({ ...VALID, META_GRAPH_API_VERSION: '26' }).issues[0]?.variable).toBe('META_GRAPH_API_VERSION');
+    expect(issuesFor({ ...VALID, GOOGLE_ADS_API_VERSION: 'vX' }).issues[0]?.variable).toBe('GOOGLE_ADS_API_VERSION');
+    // Explicit, valid values are accepted (not only the defaults).
+    const explicit = loadServerConfig({ ...VALID, GOOGLE_ADS_API_VERSION: 'v27', META_GRAPH_API_VERSION: 'v27.0' });
+    expect(explicit.integrations.googleAds.apiVersion).toBe('v27');
+    expect(explicit.integrations.meta.graphApiVersion).toBe('v27.0');
   });
 });
 

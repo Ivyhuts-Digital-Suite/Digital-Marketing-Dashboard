@@ -77,7 +77,7 @@ const rawServerEnvSchema = z.object({
   GOOGLE_REDIRECT_URI: optionalUrl,
   GOOGLE_ADS_API_VERSION: z.preprocess(
     blankToUndefined,
-    z.string().regex(/^vd+$/, 'Must look like v26').default('v26'),
+    z.string().regex(/^v\d+$/, 'Must look like v26').default('v26'),
   ),
 
   // Meta
@@ -86,7 +86,7 @@ const rawServerEnvSchema = z.object({
   META_REDIRECT_URI: optionalUrl,
   META_GRAPH_API_VERSION: z.preprocess(
     blankToUndefined,
-    z.string().regex(/^vd+.d+$/, 'Must look like v26.0').default('v26.0'),
+    z.string().regex(/^v\d+\.\d+$/, 'Must look like v26.0').default('v26.0'),
   ),
 
   // Synchronization

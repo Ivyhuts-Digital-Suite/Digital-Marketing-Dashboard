@@ -26,7 +26,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <OrganizationSwitcher />
       </div>
 
-      <nav aria-label="Main navigation" className="flex-1 overflow-y-auto px-3 pb-6">
+      {/* min-h-0 lets this flex child shrink and scroll instead of overflowing the viewport. */}
+      <nav aria-label="Main navigation" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6">
         {NAVIGATION.map((section) => {
           const items = section.items.filter((item) => !item.permission || can(item.permission));
           if (items.length === 0) return null;

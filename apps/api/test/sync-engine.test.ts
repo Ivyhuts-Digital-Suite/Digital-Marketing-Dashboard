@@ -263,10 +263,15 @@ describe('errors, retries and rate limits', () => {
     expect(await engine.run(job('campaigns'))).toMatchObject({ status: 'succeeded' });
   });
 
-  it('skips deselected accounts', async () => {
+  it('skips deselected accounts and clears their pending "Queued" marker', async () => {
     const { organizationId, account, job } = await seed('GOOGLE_ADS');
-    await AdAccountModel.updateOne({ _id: account._id, organizationId }, { $set: { selected: false } });
+    await AdAccountModel.updateOne(
+      { _id: account._id, organizationId },
+      { $set: { selected: false, 'sync.campaigns.status': 'QUEUED' } },
+    );
     expect(await engine.run(job('campaigns'))).toEqual({ status: 'skipped', reason: 'not_selected' });
+    const stored = await AdAccountModel.findOne({ _id: account._id, organizationId }).lean();
+    expect(stored?.sync.campaigns?.status).toBe('IDLE');
   });
 });
 

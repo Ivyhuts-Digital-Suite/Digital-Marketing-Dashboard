@@ -9,7 +9,7 @@ const AUTH_PAGES = new Set(['/login', '/register']);
  * the session and organization membership on every request.
  */
 export function proxy(request: NextRequest) {
-  const { pathname, search } = request.nextUrl;
+  const { pathname, searchParams } = request.nextUrl;
   const hasSession = request.cookies.has(AUTH_COOKIES.SESSION_HINT);
 
   if (AUTH_PAGES.has(pathname)) {
@@ -18,13 +18,28 @@ export function proxy(request: NextRequest) {
 
   if (!hasSession) {
     const login = new URL('/login', request.url);
-    if (pathname !== '/') login.searchParams.set('next', `${pathname}${search}`);
+    if (pathname !== '/') {
+      // `_rsc` is Next.js's internal cache-busting parameter; it must not leak into `next`.
+      const kept = new URLSearchParams(searchParams);
+      kept.delete('_rsc');
+      const query = kept.toString();
+      login.searchParams.set('next', `${pathname}${query ? `?${query}` : ''}`);
+    }
     return NextResponse.redirect(login);
   }
   return NextResponse.next();
 }
 
 export const config = {
-  // Everything except the API proxy, Next internals and static files.
-  matcher: ['/((?!api/|_next/static|_next/image|favicon.ico|.*\\.[\\w]+$).*)'],
+  matcher: [
+    {
+      // Everything except the API proxy, Next internals and static files…
+      source: '/((?!api/|_next/static|_next/image|favicon.ico|icon.svg|.*\\.[\\w]+$).*)',
+      // …and link prefetches: redirecting those would only produce failed prefetches.
+      missing: [
+        { type: 'header', key: 'next-router-prefetch' },
+        { type: 'header', key: 'purpose', value: 'prefetch' },
+      ],
+    },
+  ],
 };

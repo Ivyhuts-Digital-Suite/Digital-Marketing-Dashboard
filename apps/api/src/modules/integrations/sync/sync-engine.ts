@@ -174,14 +174,24 @@ export class SyncEngine {
       AdAccountModel.findOne({ _id: data.adAccountId, organizationId: scope.organizationId, integrationId: data.integrationId }).lean<AdAccount>(),
     ]);
     if (!integration || !account) return { status: 'skipped', reason: 'not_found' };
-    if (!['ACTIVE', 'ERROR'].includes(integration.status)) return { status: 'skipped', reason: 'integration_inactive' };
-    if (!account.selected || account.archivedAt) return { status: 'skipped', reason: 'not_selected' };
-    const provider = this.deps.providers.get(integration.provider);
-    if (!provider) return { status: 'skipped', reason: 'provider_unavailable' };
 
     const resource = data.resource as Exclude<SyncResource, 'accounts'>;
-    const previous = readState(account, resource);
     const filter = { _id: account._id, organizationId: scope.organizationId };
+    // A skipped run must not leave the "Queued" marker set at enqueue time behind, or the
+    // connection would show as synchronizing indefinitely.
+    const skip = async (reason: 'integration_inactive' | 'not_selected' | 'provider_unavailable'): Promise<SyncOutcome> => {
+      await AdAccountModel.updateOne(
+        { ...filter, [`sync.${resource}.status`]: 'QUEUED' },
+        { $set: { [`sync.${resource}.status`]: readState(account, resource).lastSuccessfulAt ? 'SUCCEEDED' : 'IDLE' } },
+      );
+      return { status: 'skipped', reason };
+    };
+    if (!['ACTIVE', 'ERROR'].includes(integration.status)) return skip('integration_inactive');
+    if (!account.selected || account.archivedAt) return skip('not_selected');
+    const provider = this.deps.providers.get(integration.provider);
+    if (!provider) return skip('provider_unavailable');
+
+    const previous = readState(account, resource);
     const lease = await acquireLease(AdAccountModel as Model<unknown>, filter, `sync.${resource}`, data.trigger);
     if (!lease) return { status: 'skipped', reason: 'locked' };
 

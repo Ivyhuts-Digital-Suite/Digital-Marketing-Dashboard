@@ -130,7 +130,7 @@ export default function DashboardPage() {
         description={`Here's what is happening in ${organization.name}.`}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile label="Team members" value={members.data?.length} icon={Users} loading={members.isPending && can('members:read')} />
         <StatTile
           label="Pending invitations"
@@ -149,7 +149,7 @@ export default function DashboardPage() {
         <StatTile label="Your role" value={ROLE_LABELS[organization.membership.role]} icon={ShieldCheck} />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         {can('audit:read') ? (
           <ActivitySection />
         ) : (

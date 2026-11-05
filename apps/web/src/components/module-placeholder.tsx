@@ -29,7 +29,7 @@ export function ModulePlaceholder({ href }: { href: string }) {
       />
 
       <Card className="overflow-hidden">
-        <div className="grid gap-0 md:grid-cols-[1fr_320px]">
+        <div className="grid grid-cols-1 gap-0 md:grid-cols-[minmax(0,1fr)_320px]">
           <div className="p-6 sm:p-8">
             <div className="mb-5 flex size-11 items-center justify-center rounded-xl border border-border bg-surface-muted">
               <item.icon className="size-5 text-muted" aria-hidden />

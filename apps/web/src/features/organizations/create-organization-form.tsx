@@ -75,7 +75,7 @@ export function CreateOrganizationForm({
       <Field label="Organization name" error={errors.name} hint="Your company, agency or client name.">
         {(props) => <Input {...props} name="name" required autoFocus placeholder="Acme Marketing" />}
       </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Timezone" error={errors.timezone}>
           {(props) => (
             <Select {...props} name="timezone" defaultValue={defaultTimezone}>

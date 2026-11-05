@@ -81,11 +81,19 @@ Failure:
 | `POST /organization-members/invitations` | ✓ + org | `members:invite` | Returns `acceptUrl` once if SMTP is unconfigured |
 | `DELETE /organization-members/invitations/:invitationId` | ✓ + org | `members:invite` | Revoke |
 | `POST /organization-members/invitations/accept` | ✓ | – | Token decides the organization; email must match |
-| `GET /integrations` | ✓ + org | `integrations:read` | Provider catalog with real availability + connections |
+| `GET /integrations` · `GET /integrations/status` | ✓ + org | `integrations:read` | Per provider: availability (+ reason), `backgroundSyncAvailable`, connections with `connectionState`, account counts, sync state |
+| `POST /integrations/{google\|meta}/connect` | ✓ + org | `integrations:manage` | Body `{ integrationId? }` (re-authorize). Returns `{ authorizationUrl, expiresAt }`; sets the browser-binding cookie. 503 if the provider is not configured |
+| `GET /integrations/{google\|meta}/callback` | **none** (provider redirect) | – | Always `303` to `WEB_URL/workspace/integrations/{slug}?connected=…` or `?error=invalid_state\|browser_mismatch\|not_authorized\|access_denied\|missing_permissions\|exchange_failed` |
+| `GET /integrations/{google\|meta}/accounts` | ✓ + org | `integrations:read` | `?integrationId=` optional. Discovered accounts with hierarchy, selection, per-resource sync state, synced counts |
+| `POST /integrations/{google\|meta}/accounts/select` | ✓ + org | `integrations:manage` | `{ integrationId, accountIds[] }` replaces the selection; queues initial sync for new accounts |
+| `POST /integrations/{google\|meta}/sync` | ✓ + org | `integrations:manage` | `{ integrationId, scope: 'resources'\|'accounts', accountIds? }` → `202 { queued, alreadyQueued }`; 503 without Redis; 409 when reauthorization is required |
+| `GET /integrations/sync-jobs/failed` | ✓ + org | `integrations:read` | This organization's failed sync jobs (last 7 days) |
 | `GET /integrations/:integrationId` | ✓ + org | `integrations:read` | |
 | `GET /integrations/:integrationId/ad-accounts` | ✓ + org | `integrations:read` | |
-| `POST /integrations/providers/:provider/connect` | ✓ + org | `integrations:manage` | **501** until the integrations milestone |
-| `DELETE /integrations/:integrationId` | ✓ + org | `integrations:manage` | Marks DISCONNECTED; audited |
+| `POST /integrations/:integrationId/disconnect` · `DELETE /integrations/:integrationId` | ✓ + org | `integrations:manage` | Revokes at the provider, destroys credentials, deselects accounts; audited |
+
+Tokens never appear in any response. Provider access is **read-only**; there are no
+endpoints that change campaigns, budgets or ads.
 | `GET /audit-logs` | ✓ + org | `audit:read` | `?page&limit&action&resourceType&since` |
 
 ## Security middleware order

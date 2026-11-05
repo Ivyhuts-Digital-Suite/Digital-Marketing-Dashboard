@@ -3,19 +3,23 @@
 Multi-tenant platform combining **digital advertising management** (Google Ads, Meta Ads),
 a **sales CRM** and **AI marketing intelligence**.
 
-This repository is at **Milestone 01 — Foundation & multi-tenant architecture**: authentication,
-organizations, memberships, RBAC, tenant isolation, audit logging, integration registry,
-the API/web foundations and the application shell. Campaign, CRM, analytics and AI modules
-are planned for later milestones and appear in the UI as clearly marked placeholders.
+Current state: **Milestone 02 — Foundation hardening & advertising integrations.** On top of
+the M1 foundation (authentication, organizations, RBAC, tenant isolation, audit logging),
+organizations can connect **Google Ads** and **Meta Ads** through OAuth, select accounts, and
+synchronize campaign / ad group / ad set / ad metadata in the background (read-only). OAuth
+tokens are encrypted at rest. Analytics, CRM and AI modules are later milestones and appear
+in the UI as clearly marked placeholders.
 
 ## Quick start
 
-Requirements: Node.js ≥ 22.12, npm ≥ 10, a MongoDB server (local or Atlas). Redis is optional.
+Requirements: Node.js ≥ 22.12, npm ≥ 10, Docker (or MongoDB Atlas + a managed Redis).
 
 ```bash
 npm install
-cp .env.example .env            # then set MONGODB_URI and generate both JWT secrets
+docker compose up -d            # Redis + MongoDB replica set
+cp .env.example .env            # set MONGODB_URI/REDIS_URL, generate JWT secrets + TOKEN_ENCRYPTION_KEY
 npm run dev                     # API on :4000, web on :3000
+npm run dev:worker              # background synchronization
 ```
 
 Open http://localhost:3000, create an account, then create your first organization.
@@ -55,3 +59,7 @@ docs/         Architecture and convention documentation
 - [RBAC](docs/RBAC.md)
 - [Environment variables](docs/ENVIRONMENT_VARIABLES.md)
 - [Development](docs/DEVELOPMENT.md)
+- [Google Ads integration](docs/GOOGLE_ADS_INTEGRATION.md)
+- [Meta Ads integration](docs/META_ADS_INTEGRATION.md)
+- [OAuth & credential security](docs/OAUTH_SECURITY.md)
+- [Synchronization engine](docs/SYNCHRONIZATION.md)

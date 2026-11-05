@@ -47,24 +47,45 @@ Every schema is created with `createSchema()` (`lib/mongoose/base-schema.ts`):
 | `organizations` | tenant root | Name, slug, timezone, currency, status | `slug` unique; `status, createdAt` |
 | `organizationmembers` | yes | User ↔ organization with role and status | `organizationId, userId` unique; `organizationId, status, role`; `userId, status` |
 | `invitations` | yes | Pending invitations (token stored as SHA-256 hash) | `tokenHash` unique; `organizationId, status, createdAt`; partial unique `organizationId, email` where `PENDING` |
-| `integrations` | yes | Ad-platform connection registry | `organizationId, provider, status`; partial unique `organizationId, provider, externalAccountId` for live connections |
-| `adaccounts` | yes | Ad accounts discovered through an integration | `organizationId, provider, externalId` unique; `organizationId, integrationId, archivedAt` |
+| `integrations` | yes | One OAuth grant per provider user: status, provider user, granted scopes, token expiry, account-discovery sync state, last error, non-secret provider metadata. **No tokens** | `organizationId, provider, status`; `status, tokenExpiresAt`; partial unique `organizationId, provider, externalAccountId` for live statuses |
+| `integrationcredentials` | yes | **Token vault**: AES-256-GCM-encrypted access/refresh tokens (AAD-bound to tenant + integration + field), expiries, scopes | `organizationId, integrationId` unique; `accessToken.kid` (rotation) |
+| `oauthstates` | carries org (lookups by token hash) | In-flight OAuth authorizations: state hash, browser-binding hash, org/user/session, encrypted PKCE verifier; single-use | `stateHash` unique; TTL on `expiresAt` |
+| `adaccounts` | yes | Discovered ad accounts: hierarchy (`parentExternalId`, `hierarchyPath`, `loginCustomerId`), business, selection, per-resource sync state map (`sync.campaigns`, `sync.adSets`, `sync.ads`) | `organizationId, provider, externalId` unique; `organizationId, integrationId, archivedAt`; `organizationId, integrationId, selected`; `selected, provider, archivedAt` (scheduler) |
+| `campaigns` | yes | Google/Meta campaigns: normalized status, objective/channel, bidding, budget (micros), schedule, `providerData` | `organizationId, adAccountId, externalId` unique; `organizationId, adAccountId, status`; `organizationId, provider, status` |
+| `adgroups` | yes | Google ad groups (`kind: AD_GROUP`) and Meta ad sets (`kind: AD_SET`), parent campaign ref + external ID | as campaigns, plus `organizationId, campaignId` |
+| `ads` | yes | Meta ads (Google ads in a later milestone), parent ad set/campaign refs, creative ID | as campaigns, plus `organizationId, adGroupId` |
 | `auditlogs` | yes (nullable for user-level events) | Append-only audit trail | `organizationId, createdAt`; `organizationId, resourceType, resourceId, createdAt`; `organizationId, action, createdAt`; `actorUserId, createdAt` |
 
-`Session` is the one collection beyond the initial list. Refresh-token rotation and
-server-side revocation require server-side session state.
+Collections beyond the initial M1 list exist only where state could not live elsewhere:
+`sessions` (refresh rotation/revocation), `integrationcredentials` (tokens isolated from
+connection records, never loaded or serialized with them), `oauthstates` (single-use flow
+state), and one collection per advertising entity type.
 
 Every tenant-owned index starts with `organizationId`, so tenant-scoped queries are always
 index-prefixed.
 
+### Advertising entity conventions
+
+- Upserts are keyed by `(organizationId, adAccountId, externalId)`; synchronization is idempotent.
+- Monetary values are stored in **micros** of the account currency (`amountMicros`).
+- Entities no longer returned by a full sync get `status: REMOVED` and `removedAt`; they are not deleted.
+- Normalized fields sit beside `providerData` (the provider's raw field names and values).
+- Parent references are stored as both the external ID (always) and the ObjectId (when resolved).
+
 ## Integration credentials
 
-Not stored in M1. When OAuth ships, tokens will live in an encrypted, `select: false` field
-(envelope encryption with a key from a KMS or a dedicated `ENCRYPTION_KEY`).
+See [OAUTH_SECURITY.md](OAUTH_SECURITY.md). Credential documents are created and changed only
+through `IntegrationCredentialService`; disconnecting overwrites and deletes them.
 
 ## Transactions
 
-The code does not require a replica set. Organization creation (organization + owner
-membership) uses a compensating delete if the second write fails. Last-owner checks are
-read-then-write and can race under concurrent requests; Atlas supports transactions, and
-moving these to `session.withTransaction` is listed under remaining work.
+The API requires a **replica set** (MongoDB Atlas is one; locally use `docker compose up -d`)
+and refuses to start on a standalone `mongod`. Transactions protect:
+
+- organization creation (organization + owner membership);
+- membership role changes and removals, and invitation acceptance. These first increment
+  `organizations.membershipVersion`, so concurrent ownership changes in one organization
+  conflict and are retried against fresh data. This closes the last-owner write-skew race,
+  which snapshot isolation alone allows. The actor's own role is also re-read inside the
+  transaction;
+- the OAuth callback's connection upsert together with its encrypted credentials.

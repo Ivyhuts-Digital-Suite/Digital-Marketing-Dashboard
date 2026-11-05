@@ -21,7 +21,11 @@ frontend.
    - Lookups by ID are `{ _id, organizationId }`, so an ID from another tenant yields 404.
 
 3. **Tenant guard plugin** (`lib/mongoose/tenant-guard.plugin.ts`) — defense in depth
-   - Applied to `OrganizationMember`, `Invitation`, `Integration`, `AdAccount` and `AuditLog`.
+   - Applied to `OrganizationMember`, `Invitation`, `Integration`, `IntegrationCredential`,
+     `AdAccount`, `Campaign`, `AdGroup`, `Ad` and `AuditLog`.
+   - Integration credentials are additionally bound to their organization cryptographically
+     (AES-GCM AAD), and background jobs load every record with the job's organization ID
+     (see [OAUTH_SECURITY.md](OAUTH_SECURITY.md) and [SYNCHRONIZATION.md](SYNCHRONIZATION.md)).
    - Any find/count/update/delete/distinct whose filter lacks `organizationId`, or any
      aggregate whose first `$match` lacks it, throws `TenantGuardError`.
    - Intentional cross-tenant queries must opt out with `.setOptions({ skipTenantGuard: true })`.

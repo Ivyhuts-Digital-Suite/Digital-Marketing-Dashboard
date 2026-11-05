@@ -70,3 +70,16 @@ grants, and no endpoint uses it. Campaign creation is not implemented.
 2. Grant it to roles in `role-permissions.ts`.
 3. Guard routes with `requirePermission(...)`; gate UI with `useWorkspace().can(...)`.
 4. Update this matrix and `packages/shared/test/rbac.test.ts`.
+
+## Integration permissions
+
+| Action | Permission | Roles |
+|---|---|---|
+| View connections, accounts, sync status, failed jobs | `integrations:read` | Owner, Admin, Marketing Manager, Marketing Analyst, Viewer |
+| Connect / re-authorize, select accounts, trigger sync, disconnect | `integrations:manage` | Owner, Admin, Marketing Manager |
+
+The OAuth callback re-checks `integrations:manage` for the user who started the flow, so a
+permission removed during consent stops the connection. Provider access is read-only; the
+existing campaign permissions (`campaigns:update`, `campaigns:budget_update`,
+`campaigns:pause_resume`, reserved `campaigns:create`) will guard future write operations,
+which will additionally require approval controls.

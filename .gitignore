@@ -21,3 +21,6 @@ coverage/
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# test scratch data (in-memory MongoDB) kept on the project drive
+.test-tmp/

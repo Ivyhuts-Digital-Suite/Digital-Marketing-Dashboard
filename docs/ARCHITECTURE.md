@@ -13,7 +13,8 @@ Browser ──► Next.js web (:3000) ──/api/* rewrite──► Express API 
 
 - The browser only ever talks to the web origin. Next.js rewrites `/api/*` to `API_URL`, so
   auth cookies are first-party and no CORS preflights occur in normal use. CORS is still
-  configured (allowlist) for direct API access.
+  configured (allowlist) for direct API access. **Rewrites are resolved at build time**: set
+  `API_URL` before `next build`; changing it later requires a rebuild.
 - The worker (`apps/api/src/worker.ts`) runs the same codebase with a different entry point,
   so jobs share models and services without duplication.
 
@@ -92,8 +93,44 @@ queued for the worker. Without it: queues are disabled, rate limits are per-proc
 is sent inline (or not at all when SMTP is unconfigured). A configured-but-unreachable Redis
 fails startup rather than silently dropping jobs.
 
-## Out of scope for M1 (by design)
+## Advertising integrations (M2)
 
-Campaign creation, ad-platform OAuth/sync, CRM entities, AI agents, reports, email
-verification and password reset. The permission catalog, integration models and queue
-registry are shaped so these slot in without restructuring.
+```
+modules/integrations/
+  oauth/          OAuthService — connect start + callback (state, browser binding, PKCE)
+  credentials/    IntegrationCredentialService (token vault) · AccessTokenManager (refresh, reauth)
+  providers/      AdvertisingProvider contract · registry · google/ · meta/ · ProviderError
+  sync/           SyncEngine (leases, persistence) · BullMQ processors · scheduler · account discovery
+  models/         Integration · IntegrationCredential · OAuthState · AdAccount · Campaign/AdGroup/Ad
+lib/vault/        TokenVault (AES-256-GCM + AAD) · SecretValue (self-redacting secret)
+queues/integration-queues.ts   per-provider/resource queues, deduplicated enqueue, failed-job view
+```
+
+- **Provider abstraction.** OAuth, credentials, selection, scheduling and persistence talk
+  only to `AdvertisingProvider`; Google and Meta are two implementations. A new provider is
+  an implementation plus its queues. The interface is read-only; future write operations
+  will be separate, approval-gated methods.
+- **Token vault.** Tokens are encrypted with AES-256-GCM, bound to tenant + integration +
+  field through AAD, stored in their own collection, and handled in memory as `SecretValue`.
+  See [OAUTH_SECURITY.md](OAUTH_SECURITY.md).
+- **Unauthenticated callback, authenticated state.** The provider redirect carries no
+  session guarantees, so everything it acts on comes from the server-side state record.
+- **Worker-side sync.** The API only enqueues; the worker runs the provider calls. Rate
+  limits, retries, leases and deduplication are covered in [SYNCHRONIZATION.md](SYNCHRONIZATION.md).
+- **Inline discovery at callback.** Accounts are discovered during the callback so the
+  selection screen is immediately populated (Redis is not needed to connect); later
+  rediscovery runs as jobs.
+
+### Transactions
+
+The API requires a replica set (Atlas, or the single-node set in `docker-compose.yml`) and
+checks this at startup. Membership changes, invitation acceptance, organization creation and
+the OAuth credential upsert run in transactions. Ownership changes first write the
+organization document (`membershipVersion`), so concurrent changes conflict and retry instead
+of both passing a "more than one owner" check (write skew).
+
+## Out of scope so far (by design)
+
+Campaign creation/editing, budget changes, pause/resume, performance analytics, CRM
+entities, AI agents, reports, email verification and password reset. The permission catalog,
+provider interface and queue registry are shaped so these slot in without restructuring.

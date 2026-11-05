@@ -28,9 +28,9 @@ environment variables override the file.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `MONGODB_URI` | **yes** | – | `mongodb://` or `mongodb+srv://` (Atlas). |
+| `MONGODB_URI` | **yes** | – | `mongodb+srv://` (Atlas) or `mongodb://`. Must be a **replica set** (transactions); startup fails on a standalone `mongod`. Local: `mongodb://127.0.0.1:27017/marketing_platform?replicaSet=rs0&directConnection=true` with `docker compose up -d`. |
 | `MONGODB_DB_NAME` | no | from URI | Overrides the database name. |
-| `REDIS_URL` | no | – | `redis://` / `rediss://`. Enables BullMQ queues, the worker and shared rate limits. If set but unreachable, startup fails. |
+| `REDIS_URL` | no* | – | `redis://` / `rediss://`. Enables BullMQ queues, the worker (*required for background synchronization*) and shared rate limits. If set but unreachable, startup fails. |
 
 ## Authentication
 
@@ -44,20 +44,48 @@ environment variables override the file.
 Generate secrets: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
 In production, values that look like placeholders (`change-me`, `example`, …) are rejected.
 
-## Google Ads — planned (integrations milestone)
+## Integration token vault
 
-All four or none. When complete, the catalog shows Google Ads as `COMING_SOON` rather than `NOT_CONFIGURED`.
+| Variable | Required | Description |
+|---|---|---|
+| `TOKEN_ENCRYPTION_KEY` | **when any ad provider is configured** | 32 random bytes as 64 hex chars or base64. AES-256-GCM key for OAuth tokens at rest. No fallback is generated. |
+| `TOKEN_ENCRYPTION_PREVIOUS_KEYS` | no | Comma-separated previous keys, decrypt-only, during rotation. |
 
-| Variable | Description |
-|---|---|
-| `GOOGLE_CLIENT_ID` | OAuth client ID |
-| `GOOGLE_CLIENT_SECRET` | OAuth client secret |
-| `GOOGLE_DEVELOPER_TOKEN` | Google Ads API developer token |
-| `GOOGLE_REDIRECT_URI` | OAuth redirect URL (must be a URL) |
+Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
+Rotation procedure: [OAUTH_SECURITY.md](OAUTH_SECURITY.md#key-management).
 
-## Meta — planned (integrations milestone)
+The application starts without any advertising credentials; providers are then reported as
+`NOT_CONFIGURED` with the exact reason (missing credentials or missing vault key), and the
+API logs it at startup.
 
-All three or none: `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI` (URL).
+## Google Ads
+
+All four or none. Setup: [GOOGLE_ADS_INTEGRATION.md](GOOGLE_ADS_INTEGRATION.md).
+
+| Variable | Default | Description |
+|---|---|---|
+| `GOOGLE_CLIENT_ID` | – | OAuth client ID (Web application) |
+| `GOOGLE_CLIENT_SECRET` | – | OAuth client secret |
+| `GOOGLE_DEVELOPER_TOKEN` | – | Google Ads API developer token (test access only reaches test accounts) |
+| `GOOGLE_REDIRECT_URI` | – | Must be `<WEB_URL>/api/v1/integrations/google/callback` and registered in Google Cloud |
+| `GOOGLE_ADS_API_VERSION` | `v26` | Google Ads API version (`vNN`), used for every Ads request |
+
+## Meta
+
+All three credential variables or none. Setup: [META_ADS_INTEGRATION.md](META_ADS_INTEGRATION.md).
+
+| Variable | Default | Description |
+|---|---|---|
+| `META_APP_ID` | – | Meta app ID (Business app with Marketing API) |
+| `META_APP_SECRET` | – | App secret (also signs `appsecret_proof`) |
+| `META_REDIRECT_URI` | – | Must be `<WEB_URL>/api/v1/integrations/meta/callback` and registered in the app |
+| `META_GRAPH_API_VERSION` | `v26.0` | Graph / Marketing API version (`vNN.N`), used for every Graph and dialog URL |
+
+## Synchronization
+
+| Variable | Default | Description |
+|---|---|---|
+| `INTEGRATION_SYNC_INTERVAL_MINUTES` | `360` | Scheduled incremental sync interval (15–1440). Read by the worker. |
 
 ## AI providers — planned (AI milestone)
 
@@ -90,5 +118,7 @@ Without SMTP, invitation links are returned once to the inviter for manual shari
 
 | Variable | Description |
 |---|---|
-| `TEST_MONGODB_URI` | Run API tests against an existing MongoDB instead of an in-memory server. |
-| `MONGOMS_SYSTEM_BINARY` | Path to a local `mongod` for the in-memory server (skips the binary download). |
+| `TEST_MONGODB_URI` | Run API tests against an existing MongoDB **replica set** instead of an in-memory one. |
+| `MONGOMS_SYSTEM_BINARY` | Path to a local `mongod` for the in-memory replica set (skips the binary download). |
+| `TEST_REDIS_URL` | Enables `test/queues-redis.test.ts` (BullMQ against a real Redis). Without it those tests are reported as **skipped**. |
+| `TEMP` / `TMP` | Where the in-memory MongoDB writes data. It needs ≥ 500 MB free; point it at a roomy drive if the system drive is full. |

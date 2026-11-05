@@ -3,24 +3,39 @@
 ## Prerequisites
 
 - Node.js ≥ 22.12 (developed on Node 25) and npm ≥ 10
-- MongoDB: local `mongod` 7+ or an Atlas cluster
-- Optional: Redis 6.2+ (BullMQ, shared rate limits, worker)
+- MongoDB **replica set**: Atlas, or the single-node set from `docker-compose.yml`
+- Redis 6.2+ for background synchronization (compose provides 7.4)
+- Docker Desktop for the local infrastructure (optional when using Atlas + managed Redis)
 
 ## Setup
 
 ```bash
 npm install
+docker compose up -d              # Redis 7.4 + MongoDB 8 single-node replica set (rs0)
 cp .env.example .env
-# set MONGODB_URI, then generate the two JWT secrets:
+# MONGODB_URI=mongodb://127.0.0.1:27017/marketing_platform?replicaSet=rs0&directConnection=true
+# REDIS_URL=redis://127.0.0.1:6379
+# Generate the two JWT secrets (48 bytes) and TOKEN_ENCRYPTION_KEY (32 bytes, hex):
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
-npm run dev
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+npm run dev                       # API + web
+npm run dev:worker                # second terminal: BullMQ workers + scheduler
 ```
 
 - Web: http://localhost:3000 (proxies `/api/*` to the API)
-- API: http://localhost:4000/api/v1/health
+- API: http://localhost:4000/api/v1/health/ready (reports MongoDB and Redis)
 
-Optional Redis via Docker: `docker run -p 6379:6379 redis:7`, then set
-`REDIS_URL=redis://localhost:6379` and run `npm run dev:worker` in a second terminal.
+Advertising providers are optional: without credentials the app runs and reports them as
+not configured. To enable them follow [GOOGLE_ADS_INTEGRATION.md](GOOGLE_ADS_INTEGRATION.md)
+and [META_ADS_INTEGRATION.md](META_ADS_INTEGRATION.md).
+
+**Using MongoDB Atlas:** create a cluster, add a database user and your IP to the access
+list, and set `MONGODB_URI=mongodb+srv://USER:PASSWORD@CLUSTER.mongodb.net/marketing_platform?retryWrites=true&w=majority`.
+`GET /api/v1/health/ready` shows `mongodb: up` once it connects; startup fails with a
+clear message if the deployment does not support transactions.
+
+**Build-time setting:** the web app's `/api` rewrite target (`API_URL`) is fixed when
+`next build` runs. Rebuild after changing it.
 
 > npm 11 may warn that install scripts for `argon2`, `esbuild` and `mongodb-memory-server` were
 > not run. The packages ship prebuilt binaries and work without them; approve with
@@ -39,14 +54,22 @@ Optional Redis via Docker: `docker run -p 6379:6379 redis:7`, then set
 | `npm run check` | typecheck + lint + test + build |
 | `npm run db:sync-indexes -w @mp/api` | Create/sync MongoDB indexes (production deploy step) |
 | `npm run user:grant-super-admin -w @mp/api -- <email> [--revoke]` | Platform role CLI |
+| `npm run vault:rotate -w @mp/api` | Re-encrypt integration credentials with the current key |
+| `node e2e/ui-review.mjs [baseUrl] [outDir]` | Browser review (Playwright): flows, responsive layouts, dark mode, console/HTTP errors, screenshots |
 
 ## Tests
 
-- **API** (`apps/api/test`): Vitest + Supertest against a real `mongod` started by
-  `mongodb-memory-server` (one server per run, one database per test file). The first run
-  downloads a MongoDB binary. To use a local install instead:
+- **API** (`apps/api/test`): Vitest + Supertest against a real single-node **replica set**
+  started by `mongodb-memory-server` (one per run, one database per test file). The first
+  run downloads a MongoDB binary. To use a local install instead:
   `MONGOMS_SYSTEM_BINARY="C:\Program Files\MongoDB\Server\8.0\bin\mongod.exe" npm test`
-  or point at a running server with `TEST_MONGODB_URI`.
+  or point at an existing replica set with `TEST_MONGODB_URI`. The in-memory server needs
+  ≥ 500 MB free in `TEMP`; if the system drive is full, run with `TEMP`/`TMP` pointing at
+  the project's ignored `.test-tmp/` folder.
+- **Provider integrations** are tested against simulated Google/Meta backends
+  (`test/fakes/*`): no network calls, and **never reported as a live connection**.
+- **Real Redis:** `TEST_REDIS_URL=redis://127.0.0.1:6379 npm test` runs the BullMQ suite
+  against a real server; without it those 9 tests are reported as skipped.
 - **Packages**: unit tests for env validation (`config`), the RBAC matrix (`shared`) and
   schemas (`validators`).
 - **Web**: unit tests for redirect safety, navigation, form-error mapping and chart bucketing.
@@ -56,7 +79,13 @@ Optional Redis via Docker: `docker run -p 6379:6379 redis:7`, then set
 | `auth.test.ts` | registration, login/logout, logout-all, refresh rotation + reuse detection + race grace, unauthorized/forged/expired tokens, suspended users, lockout, rate limiting, password change |
 | `organizations.test.ts` | organization CRUD/archive, invitations, memberships, RBAC enforcement, role-rank rules, last-owner protection, super-admin support access |
 | `tenant-isolation.test.ts` | Organization A vs Organization B cross-tenant rejection |
-| `integrations-audit.test.ts` | integration catalog availability, 501 connect, disconnect + audit, audit API, secret-free audit metadata |
+| `integrations-audit.test.ts` | integration catalog availability, unknown providers, disconnect + audit, audit API, secret-free audit metadata |
+| `ownership-race.test.ts` | concurrent demotions/removals never leave an organization without an owner |
+| `integration-oauth.test.ts` | connect contract, state (missing/forged/expired/replayed), browser binding, session & permission re-checks, consent denial, missing scopes, Google PKCE, Meta long-lived tokens, encryption at rest, no tokens in API responses |
+| `integration-management.test.ts` | account selection rules, permissions, cross-tenant isolation, disconnect (provider revoke + credential destruction), no-Redis behaviour |
+| `sync-engine.test.ts` | Google full/incremental sync, pagination, budgets, removals, idempotency, token refresh + single-flight, `invalid_grant` → reauth, rate limits, transient retries, permanent errors, leases, forged cross-tenant jobs, Meta paging/budgets/incremental filter/usage backoff/error codes |
+| `vault.test.ts` | AES-GCM round-trip, AAD tenant binding, tamper detection, rotation + re-encryption, SecretValue redaction in logs |
+| `queues-redis.test.ts` | real Redis: end-to-end worker sync, Meta job chain, deduplication, backoff retries, rate-limit delay without attempts, permanent failure visibility per tenant, scheduler, idempotent schedule |
 | `security-health.test.ts` | health/readiness (incl. Redis down → 503), envelopes, headers, NoSQL/prototype injection, body limits, CORS, CSRF origin check |
 | `database.test.ts` | connection lifecycle + fail-fast, hidden fields, unique indexes, tenant guard, append-only audit log, critical audit writes |
 | `unit.test.ts` | redaction, mailer delivery strategy |
