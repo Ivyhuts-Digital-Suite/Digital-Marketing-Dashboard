@@ -1,4 +1,4 @@
-import type { Model, QueryFilter, Types, UpdateQuery } from 'mongoose';
+import type { ClientSession, Model, QueryFilter, Types, UpdateQuery } from 'mongoose';
 
 /** The minimal tenant scope every tenant-owned data access requires. */
 export interface TenantScope {
@@ -37,10 +37,11 @@ export class TenantRepository<T extends { organizationId: Types.ObjectId }> {
     return new this.model({ ...data, organizationId: scope.organizationId }).save();
   }
 
-  updateById(scope: TenantScope, id: string | Types.ObjectId, update: UpdateQuery<T>) {
+  updateById(scope: TenantScope, id: string | Types.ObjectId, update: UpdateQuery<T>, session?: ClientSession) {
     return this.model.findOneAndUpdate(this.scoped(scope, { _id: id } as QueryFilter<T>), update, {
       returnDocument: 'after',
       runValidators: true,
+      ...(session && { session }),
     });
   }
 }

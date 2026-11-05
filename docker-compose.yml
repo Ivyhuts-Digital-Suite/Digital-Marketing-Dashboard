@@ -1,0 +1,45 @@
+# Local development infrastructure. Production uses MongoDB Atlas and a managed Redis.
+#   docker compose up -d            # Redis + single-node MongoDB replica set
+#   docker compose up -d redis      # Redis only (when using Atlas)
+name: marketing-platform
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: mp-redis
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '127.0.0.1:6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Transactions require a replica set; this is a one-node set initialized on first start.
+  mongo:
+    image: mongo:8.0
+    container_name: mp-mongo
+    command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
+    ports:
+      - '127.0.0.1:27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: '127.0.0.1:27017' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  mongo-data:

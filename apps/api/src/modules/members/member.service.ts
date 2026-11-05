@@ -1,17 +1,21 @@
 import type { Request } from 'express';
+import type { ClientSession } from 'mongoose';
 import {
   AUDIT_ACTIONS,
   INVITATION_TTL_DAYS,
   ROLE_LABELS,
   canAssignRole,
   canManageMember,
+  PERMISSIONS,
   permissionsForRole,
   type OrganizationRole,
+  type Permission,
 } from '@mp/shared';
 import type { CreatedInvitationDto, InvitationDto, OrganizationMemberDto, OrganizationWithMembershipDto } from '@mp/types';
 import type { CreateInvitationInput } from '@mp/validators';
 import type { AppContext } from '../../app-context';
 import { randomToken, sha256 } from '../../lib/crypto';
+import { withTransaction } from '../../lib/database';
 import { Errors } from '../../lib/errors';
 import type { AuthContext } from '../../middleware/authenticate';
 import type { TenantContext } from '../../middleware/organization-context';
@@ -47,18 +51,22 @@ export class MemberService {
     memberId: string,
     role: OrganizationRole,
   ): Promise<OrganizationMemberDto> {
-    const member = await this.members.findOne(tenant, { _id: memberId, status: 'ACTIVE' }).lean();
-    if (!member) throw Errors.notFound('Member');
-    if (member.userId.equals(actor.userId)) throw Errors.forbidden('You cannot change your own role');
-    if (!canManageMember(tenant.role, member.role)) throw Errors.forbidden('You cannot manage a member with this role');
-    if (!canAssignRole(tenant.role, role)) throw Errors.forbidden('You cannot assign this role');
+    const { member, changed } = await this.withMembershipLock(tenant, actor, PERMISSIONS.MEMBERS_UPDATE_ROLE, async (session, actorRole) => {
+      const current = await this.members.findOne(tenant, { _id: memberId, status: 'ACTIVE' }).session(session).lean();
+      if (!current) throw Errors.notFound('Member');
+      if (current.userId.equals(actor.userId)) throw Errors.forbidden('You cannot change your own role');
+      if (!canManageMember(actorRole, current.role)) throw Errors.forbidden('You cannot manage a member with this role');
+      if (!canAssignRole(actorRole, role)) throw Errors.forbidden('You cannot assign this role');
+      if (current.role === role) return { member: current, changed: false };
 
-    if (member.role === role) return this.getMember(tenant, memberId);
-    if (member.role === 'ORGANIZATION_OWNER' && (await this.members.countActiveOwners(tenant)) <= 1) {
-      throw Errors.conflict(LAST_OWNER_MESSAGE);
-    }
+      if (current.role === 'ORGANIZATION_OWNER' && (await this.members.countActiveOwners(tenant).session(session)) <= 1) {
+        throw Errors.conflict(LAST_OWNER_MESSAGE);
+      }
+      await this.members.updateById(tenant, memberId, { $set: { role } }, session);
+      return { member: current, changed: true };
+    });
 
-    await this.members.updateById(tenant, memberId, { $set: { role } });
+    if (!changed) return this.getMember(tenant, memberId);
     await this.ctx.audit.recordFromRequest(req, {
       action: AUDIT_ACTIONS.MEMBER_ROLE_UPDATE,
       resourceType: 'OrganizationMember',
@@ -69,17 +77,23 @@ export class MemberService {
   }
 
   async remove(req: Request, tenant: TenantContext, actor: AuthContext, memberId: string): Promise<void> {
-    const member = await this.members.findOne(tenant, { _id: memberId, status: 'ACTIVE' }).lean();
-    if (!member) throw Errors.notFound('Member');
-    if (member.userId.equals(actor.userId)) throw Errors.forbidden('You cannot remove yourself');
-    if (!canManageMember(tenant.role, member.role)) throw Errors.forbidden('You cannot manage a member with this role');
-    if (member.role === 'ORGANIZATION_OWNER' && (await this.members.countActiveOwners(tenant)) <= 1) {
-      throw Errors.conflict(LAST_OWNER_MESSAGE);
-    }
-
-    await this.members.updateById(tenant, memberId, {
-      $set: { status: 'REMOVED', removedAt: new Date(), removedBy: actor.userId },
+    const member = await this.withMembershipLock(tenant, actor, PERMISSIONS.MEMBERS_REMOVE, async (session, actorRole) => {
+      const current = await this.members.findOne(tenant, { _id: memberId, status: 'ACTIVE' }).session(session).lean();
+      if (!current) throw Errors.notFound('Member');
+      if (current.userId.equals(actor.userId)) throw Errors.forbidden('You cannot remove yourself');
+      if (!canManageMember(actorRole, current.role)) throw Errors.forbidden('You cannot manage a member with this role');
+      if (current.role === 'ORGANIZATION_OWNER' && (await this.members.countActiveOwners(tenant).session(session)) <= 1) {
+        throw Errors.conflict(LAST_OWNER_MESSAGE);
+      }
+      await this.members.updateById(
+        tenant,
+        memberId,
+        { $set: { status: 'REMOVED', removedAt: new Date(), removedBy: actor.userId } },
+        session,
+      );
+      return current;
     });
+
     await this.ctx.audit.recordFromRequest(req, {
       action: AUDIT_ACTIONS.MEMBER_REMOVE,
       resourceType: 'OrganizationMember',
@@ -206,27 +220,31 @@ export class MemberService {
     const existing = await this.members.findOne(scope, { userId: actor.userId }).lean();
     if (existing?.status === 'ACTIVE') throw Errors.conflict('You are already a member of this organization');
 
-    // Claim the invitation first so it can only ever be accepted once.
-    const claimed = await InvitationModel.findOneAndUpdate(
-      { _id: invitation._id, organizationId: invitation.organizationId, status: 'PENDING' },
-      { $set: { status: 'ACCEPTED', acceptedAt: new Date(), acceptedBy: actor.userId } },
-    );
-    if (!claimed) throw Errors.notFound('Invitation');
+    // Claiming the invitation and granting membership commit together, or not at all.
+    const membership = await withTransaction(async (session) => {
+      await OrganizationModel.updateOne({ _id: invitation.organizationId }, { $inc: { membershipVersion: 1 } }, { session });
+      const claimed = await InvitationModel.findOneAndUpdate(
+        { _id: invitation._id, organizationId: invitation.organizationId, status: 'PENDING' },
+        { $set: { status: 'ACCEPTED', acceptedAt: new Date(), acceptedBy: actor.userId } },
+        { session },
+      );
+      if (!claimed) throw Errors.notFound('Invitation');
 
-    const membership = await OrganizationMemberModel.findOneAndUpdate(
-      { organizationId: invitation.organizationId, userId: actor.userId },
-      {
-        $set: {
-          role: invitation.role,
-          status: 'ACTIVE',
-          invitedBy: invitation.invitedBy,
-          joinedAt: new Date(),
-          removedAt: null,
-          removedBy: null,
+      return OrganizationMemberModel.findOneAndUpdate(
+        { organizationId: invitation.organizationId, userId: actor.userId },
+        {
+          $set: {
+            role: invitation.role,
+            status: 'ACTIVE',
+            invitedBy: invitation.invitedBy,
+            joinedAt: new Date(),
+            removedAt: null,
+            removedBy: null,
+          },
         },
-      },
-      { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true },
-    ).lean();
+        { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true, session },
+      ).lean();
+    });
 
     await this.ctx.audit.recordFromRequest(req, {
       action: AUDIT_ACTIONS.INVITATION_ACCEPT,
@@ -240,6 +258,38 @@ export class MemberService {
       id: String(membership!._id),
       role: membership!.role,
       permissions: permissionsForRole(membership!.role),
+    });
+  }
+
+  /**
+   * Runs a membership change in a transaction that first writes the organization document.
+   * Concurrent ownership changes in the same organization therefore conflict, and MongoDB
+   * retries the loser against fresh data — closing the "two admins demote the last two
+   * owners at once" write-skew race that snapshot isolation alone would allow.
+   *
+   * The actor's own role is re-read inside the transaction: the role resolved by the tenant
+   * middleware may be stale if a concurrent change demoted the actor in the meantime.
+   */
+  private withMembershipLock<T>(
+    tenant: TenantContext,
+    actor: AuthContext,
+    permission: Permission,
+    fn: (session: ClientSession, actorRole: OrganizationRole) => Promise<T>,
+  ): Promise<T> {
+    return withTransaction(async (session) => {
+      await OrganizationModel.updateOne({ _id: tenant.organizationId }, { $inc: { membershipVersion: 1 } }, { session });
+
+      let actorRole: OrganizationRole = 'ORGANIZATION_OWNER'; // platform support access
+      if (!tenant.isSupportAccess) {
+        const own = await this.members
+          .findOne(tenant, { userId: actor.userId, status: 'ACTIVE' })
+          .session(session)
+          .lean();
+        if (!own) throw Errors.organizationAccessDenied();
+        if (!permissionsForRole(own.role).includes(permission)) throw Errors.forbidden();
+        actorRole = own.role;
+      }
+      return fn(session, actorRole);
     });
   }
 

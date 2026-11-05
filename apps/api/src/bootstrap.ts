@@ -1,7 +1,7 @@
 import type { Redis } from 'ioredis';
 import { createAppContext, type AppContext } from './app-context';
 import type { ServerConfig } from './config';
-import { connectDatabase, disconnectDatabase } from './lib/database';
+import { assertTransactionSupport, connectDatabase, disconnectDatabase } from './lib/database';
 import { createLogger, type Logger } from './lib/logger';
 import { connectRedis, createRedisConnection } from './lib/redis';
 import { createQueues, type QueueRegistry } from './queues';
@@ -29,6 +29,7 @@ export async function bootstrap(config: ServerConfig, name: 'api' | 'worker'): P
     autoIndex: !config.isProduction,
     logger,
   });
+  await assertTransactionSupport();
 
   let redis: Redis | undefined;
   let queues: QueueRegistry | undefined;

@@ -36,6 +36,30 @@ export async function connectDatabase(options: DatabaseOptions): Promise<typeof 
   });
 }
 
+/**
+ * Multi-document transactions require a replica set or sharded cluster (Atlas always is).
+ * Fails fast at startup instead of failing later inside an ownership change.
+ */
+export async function assertTransactionSupport(): Promise<void> {
+  const db = mongoose.connection.db;
+  if (!db) throw new Error('Database is not connected');
+  const hello = (await db.admin().command({ hello: 1 })) as { setName?: string; msg?: string };
+  if (!hello.setName && hello.msg !== 'isdbgrid') {
+    throw new Error(
+      'MongoDB must be a replica set (or Atlas) because the API uses transactions. ' +
+        'For a local mongod, start it with --replSet rs0 and run rs.initiate() once (see docs/DEVELOPMENT.md).',
+    );
+  }
+}
+
+/**
+ * Runs `fn` in a transaction, retrying automatically on transient conflicts. Every write
+ * inside must pass `{ session }`.
+ */
+export function withTransaction<T>(fn: (session: mongoose.ClientSession) => Promise<T>): Promise<T> {
+  return mongoose.connection.transaction(fn);
+}
+
 export async function disconnectDatabase(): Promise<void> {
   await mongoose.disconnect();
 }

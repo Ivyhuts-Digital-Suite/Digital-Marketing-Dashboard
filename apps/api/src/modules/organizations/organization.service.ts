@@ -5,6 +5,7 @@ import type { OrganizationWithMembershipDto } from '@mp/types';
 import type { CreateOrganizationInput, UpdateOrganizationInput } from '@mp/validators';
 import type { AppContext } from '../../app-context';
 import { randomToken } from '../../lib/crypto';
+import { withTransaction } from '../../lib/database';
 import { Errors } from '../../lib/errors';
 import type { AuthContext } from '../../middleware/authenticate';
 import type { TenantContext } from '../../middleware/organization-context';
@@ -30,26 +31,18 @@ export class OrganizationService {
   /** Creates an organization and makes the creator its ORGANIZATION_OWNER. */
   async create(req: Request, actor: AuthContext, input: CreateOrganizationInput): Promise<OrganizationWithMembershipDto> {
     const slug = await this.resolveSlug(input.slug, input.name);
-    const organization = await OrganizationModel.create({
-      name: input.name,
-      slug,
-      timezone: input.timezone,
-      currency: input.currency,
-      createdBy: actor.userId,
+    // The organization and its owner membership commit atomically.
+    const { organization, membership } = await withTransaction(async (session) => {
+      const [org] = await OrganizationModel.create(
+        [{ name: input.name, slug, timezone: input.timezone, currency: input.currency, createdBy: actor.userId }],
+        { session },
+      );
+      const [owner] = await OrganizationMemberModel.create(
+        [{ organizationId: org!._id, userId: actor.userId, role: 'ORGANIZATION_OWNER' }],
+        { session },
+      );
+      return { organization: org!, membership: owner! };
     });
-
-    let membership;
-    try {
-      membership = await OrganizationMemberModel.create({
-        organizationId: organization._id,
-        userId: actor.userId,
-        role: 'ORGANIZATION_OWNER',
-      });
-    } catch (error) {
-      // Standalone MongoDB has no multi-document transactions; compensate instead.
-      await OrganizationModel.deleteOne({ _id: organization._id });
-      throw error;
-    }
 
     await this.ctx.audit.recordFromRequest(req, {
       action: AUDIT_ACTIONS.ORGANIZATION_CREATE,
