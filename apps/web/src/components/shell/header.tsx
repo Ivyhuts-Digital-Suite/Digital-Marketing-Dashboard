@@ -10,6 +10,7 @@ import { useWorkspace } from '@/lib/session';
 import { Avatar } from '@/components/ui/primitives';
 import { MenuItem, MenuSeparator, PopoverMenu } from '@/components/ui/menu';
 import { EmptyState } from '@/components/ui/states';
+import { AlertsPopoverContent, useOpenAlertCount } from '@/features/analytics/alerts';
 import { ThemeToggle } from './theme';
 
 function Breadcrumbs() {
@@ -41,6 +42,9 @@ function Breadcrumbs() {
 }
 
 function Notifications() {
+  const { can } = useWorkspace();
+  const canSeeAlerts = can('campaigns:read');
+  const openAlerts = useOpenAlertCount(canSeeAlerts);
   return (
     <PopoverMenu
       label="Notifications"
@@ -50,24 +54,28 @@ function Notifications() {
         <button
           type="button"
           {...props}
-          aria-label="Notifications"
-          className="inline-flex size-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          aria-label={openAlerts ? `Notifications, ${openAlerts} open alert${openAlerts === 1 ? '' : 's'}` : 'Notifications'}
+          className="relative inline-flex size-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
         >
           <Bell className="size-4" />
+          {openAlerts > 0 && (
+            <span className="absolute right-1 top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white" aria-hidden>
+              {openAlerts > 9 ? '9+' : openAlerts}
+            </span>
+          )}
         </button>
       )}
     >
-      {() => (
-        <div>
-          <p className="border-b border-border px-3 py-2.5 text-sm font-semibold text-foreground">Notifications</p>
-          <EmptyState
-            icon={Bell}
-            title="You're all caught up"
-            description="Alerts about campaigns, leads and AI insights will appear here once those modules are live."
-            className="py-8"
-          />
-        </div>
-      )}
+      {(close) =>
+        canSeeAlerts ? (
+          <AlertsPopoverContent onNavigate={close} />
+        ) : (
+          <div>
+            <p className="border-b border-border px-3 py-2.5 text-sm font-semibold text-foreground">Notifications</p>
+            <EmptyState icon={Bell} title="You're all caught up" description="Your role does not include campaign performance alerts." className="py-8" />
+          </div>
+        )
+      }
     </PopoverMenu>
   );
 }

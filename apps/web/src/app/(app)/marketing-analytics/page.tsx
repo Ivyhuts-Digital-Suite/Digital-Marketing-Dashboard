@@ -1,8 +1,14 @@
 import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { Suspense } from 'react';
+import { LoadingState } from '@/components/ui/states';
+import { MarketingOverviewPage } from '@/features/analytics/overview-page';
 
 export const metadata: Metadata = { title: 'Marketing Analytics' };
 
 export default function Page() {
-  return <ModulePlaceholder href="/marketing-analytics" />;
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <MarketingOverviewPage />
+    </Suspense>
+  );
 }

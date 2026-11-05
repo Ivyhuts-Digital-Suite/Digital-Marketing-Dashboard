@@ -6,6 +6,7 @@ import { ArrowRight, ChartColumn, Circle, CircleCheck, History, Plug, ShieldChec
 import { ROLE_LABELS } from '@mp/shared';
 import { useWorkspace } from '@/lib/session';
 import { ActivityChart, ACTIVITY_DAYS } from '@/features/dashboard/activity-chart';
+import { AdvertisingSummaryCard } from '@/features/analytics/summary-card';
 import { describeAuditAction, timeAgo } from '@/features/workspace/audit-format';
 import { useAuditLogs, useIntegrationCatalog, useInvitations, useMembers } from '@/features/workspace/queries';
 import { PageContainer, PageHeader } from '@/components/layout/page';
@@ -160,20 +161,14 @@ export default function DashboardPage() {
         )}
         <div className="space-y-6">
           <SetupChecklist connected={connected} teamSize={members.data?.length} />
-          <Card>
-            <CardHeader title="Advertising performance" />
-            <EmptyState
-              icon={ChartColumn}
-              title="No advertising data yet"
-              description="Performance metrics appear here after a Google Ads or Meta Ads account is connected and synced."
-              action={
-                <ButtonLink href="/workspace/integrations" variant="secondary" size="sm">
-                  View integrations
-                </ButtonLink>
-              }
-              className="py-8"
-            />
-          </Card>
+          {can('campaigns:read') ? (
+            <AdvertisingSummaryCard />
+          ) : (
+            <Card>
+              <CardHeader title="Advertising performance" />
+              <EmptyState icon={ChartColumn} title="Not available for your role" description="Campaign performance requires campaign read access." className="py-8" />
+            </Card>
+          )}
         </div>
       </div>
     </PageContainer>

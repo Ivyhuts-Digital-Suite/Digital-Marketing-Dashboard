@@ -1,8 +1,14 @@
 import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { Suspense } from 'react';
+import { LoadingState } from '@/components/ui/states';
+import { PlatformAnalyticsPage } from '@/features/analytics/platform-page';
 
 export const metadata: Metadata = { title: 'Meta Ads' };
 
 export default function Page() {
-  return <ModulePlaceholder href="/campaigns/meta-ads" />;
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <PlatformAnalyticsPage provider="META_ADS" />
+    </Suspense>
+  );
 }

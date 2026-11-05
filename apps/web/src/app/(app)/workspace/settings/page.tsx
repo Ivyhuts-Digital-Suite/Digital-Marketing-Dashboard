@@ -11,6 +11,7 @@ import { SESSION_QUERY_KEY, useWorkspace } from '@/lib/session';
 import { describeAuditAction } from '@/features/workspace/audit-format';
 import { CURRENCIES, timezones } from '@/features/organizations/create-organization-form';
 import { useAuditLogs } from '@/features/workspace/queries';
+import { AnalyticsSettingsSection } from '@/features/analytics/settings-section';
 import { useThemePreference } from '@/components/shell/theme';
 import { PageContainer, PageHeader } from '@/components/layout/page';
 import { Button } from '@/components/ui/button';
@@ -335,12 +336,13 @@ export default function SettingsPage() {
   const { can } = useWorkspace();
   return (
     <PageContainer className="max-w-4xl">
-      <PageHeader title="Settings" description="Organization, profile, security and audit settings." />
+      <PageHeader title="Settings" description="Organization, profile, security, analytics and audit settings." />
       <div className="space-y-6">
         <OrganizationSettings />
         <ProfileSettings />
         <SecuritySettings />
         <AppearanceSettings />
+        {can('campaigns:read') && <AnalyticsSettingsSection />}
         {can('audit:read') && <AuditLogSection />}
         {can('organization:archive') && <DangerZone />}
       </div>

@@ -21,14 +21,31 @@ describe('navigation', () => {
   it('matches the most specific entry', () => {
     expect(matchNavItem('/campaigns/google-ads')?.item.title).toBe('Google Ads');
     expect(matchNavItem('/campaigns')?.item.title).toBe('All Campaigns');
+    expect(matchNavItem('/campaigns/0123456789abcdef01234567')?.item.title).toBe('All Campaigns');
+    expect(matchNavItem('/marketing-analytics/alerts')?.item.title).toBe('Performance Alerts');
     expect(matchNavItem('/nowhere')).toBeUndefined();
   });
 
-  it('has unique hrefs and marks every non-workspace module except the dashboard as planned', () => {
+  it('has unique hrefs and marks only built modules as available', () => {
     const items = NAVIGATION.flatMap((s) => s.items);
     expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
     const available = items.filter((i) => i.status === 'available').map((i) => i.href);
-    expect(available).toEqual(['/dashboard', '/workspace/organizations', '/workspace/team', '/workspace/integrations', '/workspace/settings']);
+    expect(available).toEqual([
+      '/dashboard',
+      '/marketing-analytics',
+      '/marketing-analytics/alerts',
+      '/campaigns',
+      '/campaigns/google-ads',
+      '/campaigns/meta-ads',
+      '/campaigns/budget',
+      '/workspace/organizations',
+      '/workspace/team',
+      '/workspace/integrations',
+      '/workspace/settings',
+    ]);
+    // Later milestones stay honest placeholders.
+    expect(items.find((i) => i.href === '/campaigns/creatives')?.status).toBe('planned');
+    expect(items.find((i) => i.href === '/crm/leads')?.status).toBe('planned');
   });
 });
 

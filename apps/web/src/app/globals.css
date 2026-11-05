@@ -29,6 +29,9 @@
   --danger-soft: oklch(0.95 0.03 25);
   --ring: oklch(0.6 0.17 265);
   --chart-1: oklch(0.55 0.19 265);
+  /* Platform identity (validated categorical pair: blue / orange, CVD-safe on both surfaces). */
+  --chart-google: #2a78d6;
+  --chart-meta: #eb6834;
 }
 
 .dark {
@@ -53,6 +56,8 @@
   --danger-soft: oklch(0.32 0.06 25);
   --ring: oklch(0.7 0.15 265);
   --chart-1: oklch(0.7 0.15 265);
+  --chart-google: #3987e5;
+  --chart-meta: #d95926;
 }
 
 @theme inline {
@@ -77,6 +82,8 @@
   --color-danger-soft: var(--danger-soft);
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
+  --color-chart-google: var(--chart-google);
+  --color-chart-meta: var(--chart-meta);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
