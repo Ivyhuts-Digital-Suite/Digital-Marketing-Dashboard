@@ -28,6 +28,10 @@ export const AUDIT_ACTIONS = {
   INTEGRATION_REAUTH_REQUIRED: 'integration.reauth_required',
   INTEGRATION_CREDENTIALS_ROTATED: 'integration.credentials_rotated',
   INTEGRATION_DISCONNECT: 'integration.disconnect',
+  PERFORMANCE_SYNC_REQUESTED: 'performance.sync_requested',
+  PERFORMANCE_EXPORT: 'performance.export',
+  ANALYTICS_SETTINGS_UPDATE: 'analytics.settings_update',
+  ALERT_ACKNOWLEDGE: 'alert.acknowledge',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -40,5 +44,8 @@ export const AUDIT_RESOURCE_TYPES = [
   'Invitation',
   'Integration',
   'AdAccount',
+  'Campaign',
+  'AnalyticsSettings',
+  'PerformanceAlert',
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];

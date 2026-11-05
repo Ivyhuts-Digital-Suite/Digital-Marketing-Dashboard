@@ -37,6 +37,9 @@ export const PERMISSIONS = {
   AI_RECOMMENDATIONS_READ: 'ai:recommendations_read',
   AI_EXECUTE: 'ai:execute',
 
+  // Analytics configuration: conversion definitions, alert thresholds, alert acknowledgement
+  ANALYTICS_MANAGE: 'analytics:manage',
+
   // Reports
   REPORTS_READ: 'reports:read',
   REPORTS_MANAGE: 'reports:manage',

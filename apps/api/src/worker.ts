@@ -3,6 +3,8 @@ import { bootstrap, handleProcessSignals } from './bootstrap';
 import { loadConfigOrExit } from './config';
 import { SyncEngine } from './modules/integrations/sync/sync-engine';
 import { startIntegrationWorkers } from './modules/integrations/sync/sync-processors';
+import { AlertService } from './modules/performance/alerts/alert.service';
+import { PerformanceSyncService } from './modules/performance/sync/performance-sync.service';
 import { QUEUE_NAMES, type EmailJobData } from './queues';
 
 /**
@@ -35,18 +37,30 @@ async function main() {
     logger: ctx.logger,
     queues: ctx.queues.integrations,
   });
+  const alerts = new AlertService(ctx.logger, ctx.audit);
+  const performance = new PerformanceSyncService({
+    providers: ctx.integrations.providers,
+    tokens: ctx.integrations.tokens,
+    logger: ctx.logger,
+    cache: ctx.analyticsCache,
+    alerts,
+    config: config.performance,
+  });
   const integrationWorkers = startIntegrationWorkers({
     connection: ctx.redis,
     engine,
+    performance,
+    alerts,
     queues: ctx.queues.integrations,
     logger: ctx.logger,
   });
-  await ctx.queues.integrations.ensureSchedule(config.integrations.syncIntervalMinutes);
+  await ctx.queues.integrations.ensureSchedule(config.integrations.syncIntervalMinutes, config.performance.syncIntervalMinutes);
 
   ctx.logger.info(
     {
       queues: [QUEUE_NAMES.EMAIL, ...integrationWorkers.map((w) => w.name)],
       syncIntervalMinutes: config.integrations.syncIntervalMinutes,
+      performanceSyncIntervalMinutes: config.performance.syncIntervalMinutes,
       providers: {
         googleAds: ctx.integrations.providers.unavailableReason('GOOGLE_ADS') ?? 'available',
         metaAds: ctx.integrations.providers.unavailableReason('META_ADS') ?? 'available',

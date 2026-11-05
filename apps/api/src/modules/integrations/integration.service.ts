@@ -180,6 +180,19 @@ export class IntegrationService {
     const added = requested.filter((id) => !previouslySelected.has(id));
     const removed = [...previouslySelected].filter((id) => !requested.includes(id));
     const queued = await this.enqueueResourceSync(tenant, integration, added, 'initial');
+    // New accounts also get their historical performance backfill.
+    for (const adAccountId of added) {
+      await this.ctx.queues?.integrations.enqueuePerformance(integration.provider, {
+        organizationId: String(tenant.organizationId),
+        integrationId: String(integration._id),
+        adAccountId,
+        mode: 'backfill',
+        trigger: 'initial',
+      });
+      if (this.ctx.queues) {
+        await AdAccountModel.updateOne({ _id: adAccountId, organizationId: tenant.organizationId }, { $set: { 'performanceSync.status': 'QUEUED' } });
+      }
+    }
 
     await this.ctx.audit.recordFromRequest(req, {
       action: AUDIT_ACTIONS.INTEGRATION_ACCOUNTS_SELECTED,

@@ -17,6 +17,7 @@ import {
   type SyncContext,
 } from '../types';
 import { META_REQUIRED_SCOPES, MetaGraphClient, type MetaClientConfig } from './meta.client';
+import { MetaInsightsReporter } from '../../../performance/reporting/meta-insights.reporter';
 
 /** Full re-reads catch deletions, which `updated_time` filtering cannot see. */
 const FULL_SYNC_INTERVAL_MS = 24 * 3600 * 1000;
@@ -122,9 +123,11 @@ export class MetaAdsProvider implements AdvertisingProvider {
   readonly resources = ['campaigns', 'adSets', 'ads'] as const;
 
   readonly graph: MetaGraphClient;
+  readonly reporter: MetaInsightsReporter;
 
   constructor(config: MetaClientConfig, fetchImpl: FetchLike = fetch, private readonly sleep?: (ms: number) => Promise<void>) {
     this.graph = new MetaGraphClient(config, fetchImpl);
+    this.reporter = new MetaInsightsReporter(this.graph, config.graphApiVersion, sleep);
   }
 
   buildAuthorizationUrl({ state }: { state: string; codeChallenge: string | null }): string {

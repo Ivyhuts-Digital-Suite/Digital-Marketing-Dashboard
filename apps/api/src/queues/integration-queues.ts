@@ -2,6 +2,7 @@ import { Queue, type JobsOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { IntegrationProvider, SyncResource } from '@mp/shared';
 import type { SyncTrigger } from '../modules/integrations/models/sync-state.schema';
+import type { PerformanceJobData } from '../modules/performance/sync/performance-sync.service';
 
 /** One queue per provider × resource, so each has its own worker, concurrency and backlog. */
 export const INTEGRATION_QUEUES = {
@@ -11,11 +12,20 @@ export const INTEGRATION_QUEUES = {
   META_CAMPAIGNS: 'meta-campaign-sync',
   META_AD_SETS: 'meta-adset-sync',
   META_ADS: 'meta-ad-sync',
+  GOOGLE_PERFORMANCE: 'google-ads-performance-sync',
+  META_PERFORMANCE: 'meta-insights-sync',
   SCHEDULER: 'integration-sync-scheduler',
 } as const;
 
 export type IntegrationQueueName = (typeof INTEGRATION_QUEUES)[keyof typeof INTEGRATION_QUEUES];
-export type SyncQueueName = Exclude<IntegrationQueueName, typeof INTEGRATION_QUEUES.SCHEDULER>;
+export type SyncQueueName = Exclude<
+  IntegrationQueueName,
+  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE
+>;
+
+export function performanceQueueFor(provider: IntegrationProvider) {
+  return provider === 'GOOGLE_ADS' ? INTEGRATION_QUEUES.GOOGLE_PERFORMANCE : INTEGRATION_QUEUES.META_PERFORMANCE;
+}
 
 export function queueFor(provider: IntegrationProvider, resource: SyncResource): SyncQueueName {
   if (provider === 'GOOGLE_ADS') {
@@ -56,8 +66,9 @@ export const SYNC_JOB_OPTIONS: JobsOptions = {
 
 export interface FailedSyncJob {
   id: string;
-  queue: SyncQueueName;
-  resource: SyncResource;
+  queue: IntegrationQueueName;
+  /** Metadata resource (`campaigns`, `adSets`…) or `performance:<mode>` for metrics jobs. */
+  resource: string;
   integrationId: string;
   adAccountId: string | null;
   trigger: SyncTrigger;
@@ -102,6 +113,19 @@ export class IntegrationQueues {
     return { queued: !existing, jobId: job.id };
   }
 
+  /**
+   * Enqueues a performance sync for one account. One pending job per account: while a
+   * backfill is queued, scheduled incremental requests fold into it.
+   */
+  async enqueuePerformance(provider: IntegrationProvider, data: PerformanceJobData): Promise<{ queued: boolean; jobId: string | undefined }> {
+    const name = performanceQueueFor(provider);
+    const dedupeId = `${name}__${data.organizationId}__${data.adAccountId}`;
+    const queue = this.queues[name];
+    const existing = await queue.getDeduplicationJobId(dedupeId);
+    const job = await queue.add(data.mode, data, { deduplication: { id: dedupeId } });
+    return { queued: !existing, jobId: job.id };
+  }
+
   /** Recent failed sync jobs for one organization (jobs are filtered by their tenant ID). */
   async failedJobs(organizationId: string, limit = 50): Promise<FailedSyncJob[]> {
     const results: FailedSyncJob[] = [];
@@ -109,12 +133,12 @@ export class IntegrationQueues {
       if (key === 'SCHEDULER') continue;
       const jobs = await this.queues[name].getFailed(0, 200);
       for (const job of jobs) {
-        const data = job.data as SyncJobData;
+        const data = job.data as SyncJobData & { mode?: string };
         if (data?.organizationId !== organizationId) continue;
         results.push({
           id: String(job.id),
-          queue: name as SyncQueueName,
-          resource: data.resource,
+          queue: name as IntegrationQueueName,
+          resource: data.resource ?? `performance:${data.mode}`,
           integrationId: data.integrationId,
           adAccountId: data.adAccountId ?? null,
           trigger: data.trigger,
@@ -128,12 +152,20 @@ export class IntegrationQueues {
   }
 
   /** Registers (or updates) the repeating scheduler job. Idempotent across restarts. */
-  async ensureSchedule(intervalMinutes: number): Promise<void> {
-    await this.queues[INTEGRATION_QUEUES.SCHEDULER].upsertJobScheduler(
+  async ensureSchedule(intervalMinutes: number, performanceIntervalMinutes?: number): Promise<void> {
+    const scheduler = this.queues[INTEGRATION_QUEUES.SCHEDULER];
+    await scheduler.upsertJobScheduler(
       'scheduled-integration-sync',
       { every: intervalMinutes * 60_000 },
       { name: 'enqueue-scheduled-syncs', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } },
     );
+    if (performanceIntervalMinutes) {
+      await scheduler.upsertJobScheduler(
+        'scheduled-performance-sync',
+        { every: performanceIntervalMinutes * 60_000 },
+        { name: 'enqueue-performance-syncs', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } },
+      );
+    }
   }
 
   async close(): Promise<void> {

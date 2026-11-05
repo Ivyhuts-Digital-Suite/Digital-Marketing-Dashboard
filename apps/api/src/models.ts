@@ -10,3 +10,7 @@ export { OAuthStateModel } from './modules/integrations/models/oauth-state.model
 export { AdAccountModel } from './modules/integrations/models/ad-account.model';
 export { AdGroupModel, AdModel, CampaignModel } from './modules/integrations/models/ad-entities.model';
 export { AuditLogModel } from './modules/audit/audit-log.model';
+export { PerformanceMetricModel } from './modules/performance/models/performance-metric.model';
+export { PerformanceSyncRunModel } from './modules/performance/models/performance-sync-run.model';
+export { PerformanceAlertModel } from './modules/performance/models/performance-alert.model';
+export { AnalyticsSettingsModel } from './modules/performance/models/analytics-settings.model';

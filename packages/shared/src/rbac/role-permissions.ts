@@ -18,6 +18,7 @@ export const ROLE_PERMISSIONS: Record<OrganizationRole, readonly Permission[]> =
     P.AI_ANALYZE,
     P.AI_RECOMMENDATIONS_READ,
     P.AI_EXECUTE,
+    P.ANALYTICS_MANAGE,
     P.REPORTS_READ,
     P.REPORTS_MANAGE,
   ],

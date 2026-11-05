@@ -8,7 +8,36 @@ import {
 } from '@mp/shared';
 import { createSchema } from '../../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../../lib/mongoose/tenant-guard.plugin';
-import { syncStateSchema, type SyncState } from './sync-state.schema';
+import { syncStateSchema, type SyncError, type SyncState } from './sync-state.schema';
+
+export interface PerformanceSyncState {
+  status: 'IDLE' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED' | 'RATE_LIMITED';
+  lastAttemptAt: Date | null;
+  lastSuccessfulAt: Date | null;
+  /** Earliest and latest day with complete data on record. */
+  coveredFrom: string | null;
+  coveredTo: string | null;
+  backfillCompletedAt: Date | null;
+  lastRunId: Types.ObjectId | null;
+  recordsImported: number | null;
+  lastError: SyncError | null;
+  lockedUntil: Date | null;
+  lockToken: string | null;
+}
+
+export const EMPTY_PERFORMANCE_SYNC: PerformanceSyncState = {
+  status: 'IDLE',
+  lastAttemptAt: null,
+  lastSuccessfulAt: null,
+  coveredFrom: null,
+  coveredTo: null,
+  backfillCompletedAt: null,
+  lastRunId: null,
+  recordsImported: null,
+  lastError: null,
+  lockedUntil: null,
+  lockToken: null,
+};
 
 /**
  * An advertising account discovered through an Integration: a Google Ads customer
@@ -44,6 +73,8 @@ export interface AdAccount {
   /** Per-resource sync state, keyed by SyncResource (campaigns, adSets, ads). Stored as a MongoDB map. */
   sync: Partial<Record<SyncResource, SyncState>>;
   lastSyncedAt: Date | null;
+  /** Performance (metrics) synchronization state — see PerformanceSyncService. */
+  performanceSync: PerformanceSyncState;
   lastDiscoveredAt: Date | null;
   metadata: Record<string, unknown>;
   archivedAt: Date | null;
@@ -74,6 +105,25 @@ const adAccountSchema = createSchema<AdAccount>({
   unavailableReason: { type: String, default: null, maxlength: 500 },
   sync: { type: Map, of: syncStateSchema, default: () => ({}) },
   lastSyncedAt: { type: Date, default: null },
+  performanceSync: {
+    type: new Schema<PerformanceSyncState>(
+      {
+        status: { type: String, default: 'IDLE' },
+        lastAttemptAt: { type: Date, default: null },
+        lastSuccessfulAt: { type: Date, default: null },
+        coveredFrom: { type: String, default: null },
+        coveredTo: { type: String, default: null },
+        backfillCompletedAt: { type: Date, default: null },
+        lastRunId: { type: Schema.Types.ObjectId, default: null },
+        recordsImported: { type: Number, default: null },
+        lastError: { type: Schema.Types.Mixed, default: null },
+        lockedUntil: { type: Date, default: null },
+        lockToken: { type: String, default: null },
+      },
+      { _id: false },
+    ),
+    default: () => ({ ...EMPTY_PERFORMANCE_SYNC }),
+  },
   lastDiscoveredAt: { type: Date, default: null },
   metadata: { type: Schema.Types.Mixed, default: {} },
   archivedAt: { type: Date, default: null },

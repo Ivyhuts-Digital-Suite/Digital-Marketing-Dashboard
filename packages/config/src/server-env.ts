@@ -95,6 +95,12 @@ const rawServerEnvSchema = z.object({
     z.coerce.number().int().min(15).max(1440).default(360),
   ),
 
+  // Performance reporting
+  PERFORMANCE_BACKFILL_DAYS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(1095).default(90)),
+  PERFORMANCE_REFETCH_DAYS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(28).default(7)),
+  PERFORMANCE_SYNC_INTERVAL_MINUTES: z.preprocess(blankToUndefined, z.coerce.number().int().min(30).max(1440).default(360)),
+  ANALYTICS_CACHE_TTL_SECONDS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(86_400).default(600)),
+
   // AI providers (planned)
   OPENAI_API_KEY: optionalString,
   ANTHROPIC_API_KEY: optionalString,
@@ -242,6 +248,15 @@ export interface ServerConfig {
       | { configured: false; graphApiVersion: string };
     syncIntervalMinutes: number;
   };
+  performance: {
+    /** Days of history imported when an account is first selected. */
+    backfillDays: number;
+    /** Recent days re-fetched on every incremental run (conversion attribution delay). */
+    refetchDays: number;
+    syncIntervalMinutes: number;
+    /** 0 disables the analytics cache. */
+    cacheTtlSeconds: number;
+  };
   /** Present only when TOKEN_ENCRYPTION_KEY is set. The first key encrypts; all keys decrypt. */
   tokenVault: { keys: Buffer[] } | null;
   ai: { openaiApiKey?: string; anthropicApiKey?: string; geminiApiKey?: string };
@@ -326,6 +341,12 @@ function toConfig(env: RawServerEnv): ServerConfig {
             }
           : { configured: false, graphApiVersion: env.META_GRAPH_API_VERSION },
       syncIntervalMinutes: env.INTEGRATION_SYNC_INTERVAL_MINUTES,
+    },
+    performance: {
+      backfillDays: env.PERFORMANCE_BACKFILL_DAYS,
+      refetchDays: env.PERFORMANCE_REFETCH_DAYS,
+      syncIntervalMinutes: env.PERFORMANCE_SYNC_INTERVAL_MINUTES,
+      cacheTtlSeconds: env.ANALYTICS_CACHE_TTL_SECONDS,
     },
     tokenVault: env.TOKEN_ENCRYPTION_KEY
       ? {

@@ -10,6 +10,7 @@ import { AccessTokenManager } from './modules/integrations/credentials/access-to
 import { IntegrationCredentialService } from './modules/integrations/credentials/credential.service';
 import { createProviderRegistry, type ProviderRegistry } from './modules/integrations/providers/registry';
 import { createMailer } from './lib/mailer';
+import { AnalyticsCache } from './lib/cache/analytics-cache';
 
 /** Advertising-integration runtime shared by the API and the worker. */
 export interface IntegrationsRuntime {
@@ -33,6 +34,8 @@ export interface AppContext {
   tokens: TokenService;
   audit: AuditService;
   integrations: IntegrationsRuntime;
+  /** Organization-scoped Redis cache for analytics responses (no-op without Redis). */
+  analyticsCache: AnalyticsCache;
 }
 
 export function createAppContext(options: {
@@ -63,5 +66,6 @@ export function createAppContext(options: {
       providers,
       tokens: new AccessTokenManager(credentials, providers, audit, logger),
     },
+    analyticsCache: new AnalyticsCache(redis, config.performance.cacheTtlSeconds, logger),
   };
 }

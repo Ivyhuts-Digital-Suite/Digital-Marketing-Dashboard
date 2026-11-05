@@ -3,6 +3,7 @@ import type { SecretValue } from '../../../lib/vault/secret';
 import type { TokenSet } from '../credentials/credential.service';
 import type { AdAccount } from '../models/ad-account.model';
 import type { Budget } from '../models/ad-entities.model';
+import type { PerformanceReporter } from '../../performance/reporting/types';
 
 /**
  * The contract every advertising provider implements. The OAuth flow, account selection,
@@ -27,6 +28,8 @@ export interface AdvertisingProvider {
   revoke(tokens: TokenSet): Promise<void>;
   discoverAccounts(accessToken: SecretValue): Promise<DiscoveredAccount[]>;
   syncResource(resource: Exclude<SyncResource, 'accounts'>, context: SyncContext): Promise<ResourceSyncResult>;
+  /** Performance (metrics) reporting for selected accounts. */
+  readonly reporter: PerformanceReporter;
 }
 
 export interface AuthorizationResult {

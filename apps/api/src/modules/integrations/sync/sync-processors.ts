@@ -2,21 +2,24 @@ import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../../lib/logger';
 import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData } from '../../../queues/integration-queues';
+import type { AlertService } from '../../performance/alerts/alert.service';
+import { enqueuePerformanceSyncs } from '../../performance/sync/performance-scheduler';
+import type { PerformanceJobData, PerformanceSyncService } from '../../performance/sync/performance-sync.service';
 import { type SyncEngine, SyncPermanentError, SyncRateLimitedError } from './sync-engine';
 import { enqueueScheduledSyncs } from './scheduler';
 
 /**
- * BullMQ processor for one sync job. Maps engine errors onto queue semantics:
+ * Wraps a sync runner as a BullMQ processor and maps its errors onto queue semantics:
  * - rate limited → move the job to delayed (Retry-After / usage-header based) without
  *   consuming an attempt, so throttling never exhausts retries;
  * - permanent    → UnrecoverableError: fail now, no further attempts;
  * - anything else → rethrow: BullMQ retries with exponential backoff.
  */
-export function createSyncProcessor(engine: SyncEngine) {
-  return async (job: Job<SyncJobData>, token?: string) => {
+export function createProcessor<D>(run: (data: D, attempt: { isFinal: boolean }) => Promise<unknown>) {
+  return async (job: Job<D>, token?: string) => {
     const attempts = job.opts.attempts ?? 1;
     try {
-      return await engine.run(job.data, { isFinal: job.attemptsMade + 1 >= attempts });
+      return await run(job.data, { isFinal: job.attemptsMade + 1 >= attempts });
     } catch (error) {
       if (error instanceof SyncRateLimitedError) {
         await job.moveToDelayed(Date.now() + error.retryAfterMs, token);
@@ -28,8 +31,13 @@ export function createSyncProcessor(engine: SyncEngine) {
   };
 }
 
+/** Processor for metadata sync jobs (campaigns, ad groups, ads, account discovery). */
+export function createSyncProcessor(engine: SyncEngine) {
+  return createProcessor<SyncJobData>((data, attempt) => engine.run(data, attempt));
+}
+
 /** Per-queue concurrency: Meta throttles per ad account and per app, so it runs narrower. */
-const CONCURRENCY: Record<string, number> = {
+const METADATA_CONCURRENCY: Record<string, number> = {
   [INTEGRATION_QUEUES.GOOGLE_ACCOUNTS]: 2,
   [INTEGRATION_QUEUES.GOOGLE_CAMPAIGNS]: 4,
   [INTEGRATION_QUEUES.META_ACCOUNTS]: 2,
@@ -38,41 +46,59 @@ const CONCURRENCY: Record<string, number> = {
   [INTEGRATION_QUEUES.META_ADS]: 3,
 };
 
+const PERFORMANCE_CONCURRENCY: Record<string, number> = {
+  [INTEGRATION_QUEUES.GOOGLE_PERFORMANCE]: 3,
+  [INTEGRATION_QUEUES.META_PERFORMANCE]: 2,
+};
+
 /** Starts one worker per integration queue plus the scheduler worker. */
 export function startIntegrationWorkers(options: {
   connection: Redis;
   engine: SyncEngine;
+  performance?: PerformanceSyncService;
+  alerts?: AlertService;
   queues: IntegrationQueues;
   logger: Logger;
 }): Worker[] {
-  const { connection, engine, queues, logger } = options;
-  const processor = createSyncProcessor(engine);
+  const { connection, engine, performance, alerts, queues, logger } = options;
   const prefix = queues.prefix ? { prefix: queues.prefix } : {};
-
-  const workers = Object.entries(CONCURRENCY).map(([name, concurrency]) => {
-    const worker = new Worker<SyncJobData>(name, processor, {
+  const newWorker = <D>(name: string, processor: (job: Job<D>, token?: string) => Promise<unknown>, concurrency: number, lockMinutes: number) => {
+    const worker = new Worker<D>(name, processor, {
       connection: connection.duplicate({ maxRetriesPerRequest: null }),
       concurrency,
-      lockDuration: 5 * 60_000,
+      lockDuration: lockMinutes * 60_000,
       ...prefix,
     });
-    worker.on('completed', (job, result) =>
-      logger.info({ queue: name, jobId: job.id, organizationId: job.data.organizationId, result }, 'Sync job completed'),
-    );
+    const orgOf = (job: Job<D> | undefined) => (job?.data as { organizationId?: string } | undefined)?.organizationId;
+    worker.on('completed', (job, result) => logger.info({ queue: name, jobId: job.id, organizationId: orgOf(job), result }, 'Sync job completed'));
     worker.on('failed', (job, error) =>
-      logger.warn(
-        { queue: name, jobId: job?.id, organizationId: job?.data.organizationId, attemptsMade: job?.attemptsMade, err: { message: error.message } },
-        'Sync job failed',
-      ),
+      logger.warn({ queue: name, jobId: job?.id, organizationId: orgOf(job), attemptsMade: job?.attemptsMade, err: { message: error.message } }, 'Sync job failed'),
     );
     return worker;
-  });
+  };
+
+  const metadata = createSyncProcessor(engine);
+  const workers: Worker[] = Object.entries(METADATA_CONCURRENCY).map(([name, concurrency]) => newWorker(name, metadata, concurrency, 5));
+
+  if (performance) {
+    const processor = createProcessor<PerformanceJobData>((data, attempt) => performance.run(data, attempt));
+    // Backfills of large accounts take minutes; the lock must comfortably outlive a chunk.
+    for (const [name, concurrency] of Object.entries(PERFORMANCE_CONCURRENCY)) workers.push(newWorker(name, processor, concurrency, 15));
+  }
 
   workers.push(
-    new Worker(
+    newWorker(
       INTEGRATION_QUEUES.SCHEDULER,
-      async () => enqueueScheduledSyncs(queues, logger),
-      { connection: connection.duplicate({ maxRetriesPerRequest: null }), concurrency: 1, ...prefix },
+      async (job: Job) => {
+        if (job.name === 'enqueue-performance-syncs') {
+          const summary = await enqueuePerformanceSyncs(queues, logger);
+          const staleAccounts = alerts ? await alerts.evaluateStaleness() : 0;
+          return { ...summary, staleAccounts };
+        }
+        return enqueueScheduledSyncs(queues, logger);
+      },
+      1,
+      5,
     ),
   );
   return workers;

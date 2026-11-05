@@ -17,6 +17,7 @@ import { createIntegrationRouter } from './modules/integrations/integration.rout
 import { createMemberRouter } from './modules/members/member.routes';
 import { createOrganizationRouter } from './modules/organizations/organization.routes';
 import { createUserRouter } from './modules/users/user.routes';
+import { createAnalyticsRouters } from './modules/performance/performance.routes';
 
 export interface AppOptions {
   rateLimits?: Partial<RateLimitSettings>;
@@ -55,6 +56,10 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   // Applies auth per route: its OAuth callbacks are unauthenticated provider redirects.
   api.use('/integrations', createIntegrationRouter(ctx));
   api.use('/audit-logs', auth, requireOrganization(ctx), createAuditRouter(ctx));
+  const { analyticsRouter, campaignsRouter, performanceRouter } = createAnalyticsRouters(ctx);
+  api.use('/analytics', analyticsRouter);
+  api.use('/campaigns', campaignsRouter);
+  api.use('/performance', performanceRouter);
 
   app.use(API_PREFIX, api);
   app.use(notFoundHandler);
