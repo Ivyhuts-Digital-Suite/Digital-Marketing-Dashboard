@@ -129,8 +129,28 @@ the OAuth credential upsert run in transactions. Ownership changes first write t
 organization document (`membershipVersion`), so concurrent changes conflict and retry instead
 of both passing a "more than one owner" check (write skew).
 
+## Performance analytics (M3)
+
+```
+packages/shared/src/analytics/   metric registry · calculations · date presets · conversions · alert config
+modules/performance/
+  reporting/      PerformanceReporter contract · google-ads.reporter (GAQL) · meta-insights.reporter
+  sync/           PerformanceSyncService (ranges, chunks, idempotent upserts, partition replacement, leases) · scheduler
+  analytics/      AnalyticsService (KPIs, trends, campaigns, platforms, budget) · aggregation · ExportService (CSV)
+  alerts/         AlertService (rules, dedupe, cooldown, staleness)
+  models/         PerformanceMetric · PerformanceSyncRun · PerformanceAlert · AnalyticsSettings
+  settings.service.ts · conversion-mapping.ts · performance.routes.ts (/analytics, /campaigns, /performance)
+lib/cache/analytics-cache.ts     organization-scoped Redis cache with version-key invalidation
+apps/web/src/features/analytics/ overview, campaigns, detail, platform, budget, alerts, settings
+```
+
+- **One fact table, explicit grain.** Daily rows per entity and optional breakdown; totals come only from campaign-level unbroken rows; money in integer micros, never summed across currencies. See [PERFORMANCE_DATA_ARCHITECTURE.md](PERFORMANCE_DATA_ARCHITECTURE.md).
+- **Reporters per provider** behind `PerformanceReporter`, attached to each `AdvertisingProvider`. See [GOOGLE_ADS_REPORTING.md](GOOGLE_ADS_REPORTING.md) and [META_ADS_REPORTING.md](META_ADS_REPORTING.md).
+- **Shared math.** Derivations, comparisons and date presets live in `@mp/shared`, so the API and web compute identically. See [METRIC_DEFINITIONS.md](METRIC_DEFINITIONS.md) and [ANALYTICS_ENGINE.md](ANALYTICS_ENGINE.md).
+- **Worker-side ingestion** on dedicated queues with resumable backfill and a re-fetch window. See [PERFORMANCE_SYNCHRONIZATION.md](PERFORMANCE_SYNCHRONIZATION.md).
+
 ## Out of scope so far (by design)
 
-Campaign creation/editing, budget changes, pause/resume, performance analytics, CRM
-entities, AI agents, reports, email verification and password reset. The permission catalog,
+Campaign creation/editing, budget changes, pause/resume, lead ingestion, CRM entities,
+AI agents and AI analysis, report builder, email verification and password reset. The permission catalog,
 provider interface and queue registry are shaped so these slot in without restructuring.

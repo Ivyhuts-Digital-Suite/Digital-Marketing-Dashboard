@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { CalendarX2, ChartColumn, CircleAlert, Hourglass, Plug } from 'lucide-react';
 import type { AnalyticsDataState } from '@mp/types';
 import { ButtonLink } from '@/components/ui/button';
@@ -96,9 +97,9 @@ export function DataStateBanner({ state }: { state: AnalyticsDataState | undefin
       {state.failedAccounts > 0 && (
         <Alert tone="warning" title="Some accounts failed to synchronize">
           The latest synchronization failed for {state.failedAccounts} account{state.failedAccounts === 1 ? '' : 's'}; their figures may be out of date.{' '}
-          <a href="/workspace/integrations" className="font-medium text-primary hover:underline">
+          <Link href="/workspace/integrations" className="font-medium text-primary hover:underline">
             Review connections
-          </a>
+          </Link>
         </Alert>
       )}
     </div>

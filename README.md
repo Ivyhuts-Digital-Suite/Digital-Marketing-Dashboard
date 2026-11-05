@@ -3,12 +3,20 @@
 Multi-tenant platform combining **digital advertising management** (Google Ads, Meta Ads),
 a **sales CRM** and **AI marketing intelligence**.
 
-Current state: **Milestone 02 — Foundation hardening & advertising integrations.** On top of
-the M1 foundation (authentication, organizations, RBAC, tenant isolation, audit logging),
-organizations can connect **Google Ads** and **Meta Ads** through OAuth, select accounts, and
-synchronize campaign / ad group / ad set / ad metadata in the background (read-only). OAuth
-tokens are encrypted at rest. Analytics, CRM and AI modules are later milestones and appear
-in the UI as clearly marked placeholders.
+Current state: **Milestone 03 — Campaign performance engine & marketing analytics.** On top
+of the M1 foundation (authentication, organizations, RBAC, tenant isolation, audit logging)
+and M2 integrations (Google Ads and Meta Ads OAuth, account selection, read-only metadata
+sync, encrypted tokens), the platform imports **daily performance data** (historical
+backfill, incremental refresh with late-conversion re-fetch) and provides **Marketing
+Analytics**, **All Campaigns** with campaign detail, **Google Ads** and **Meta Ads** analytics,
+**budget monitoring**, rule-based **performance alerts** and **CSV exports**. Everything is
+read-only towards the ad platforms.
+
+> Live Google Ads / Meta reporting is **pending verification**: no provider credentials are
+> configured in this environment. The pipeline is tested with fake provider responses and
+> the UI was reviewed with clearly labeled synthetic fixtures, never presented as real data.
+
+CRM and AI modules are later milestones and appear in the UI as clearly marked placeholders.
 
 ## Quick start
 

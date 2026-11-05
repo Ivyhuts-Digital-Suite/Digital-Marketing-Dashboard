@@ -92,6 +92,14 @@ Failure:
 | `GET /integrations/:integrationId/ad-accounts` | ✓ + org | `integrations:read` | |
 | `POST /integrations/:integrationId/disconnect` · `DELETE /integrations/:integrationId` | ✓ + org | `integrations:manage` | Revokes at the provider, destroys credentials, deselects accounts; audited |
 
+| `GET /analytics/overview` · `/trends` · `/platform-comparison` · `/google` · `/meta` · `/budget` · `/campaigns` · `/metric-definitions` | ✓ + org | `campaigns:read` | Filters `preset, from, to, compare, providers, accountIds, currency` (+ `granularity` for trends; `search, statuses, sort, order, page, limit` for campaigns). See [ANALYTICS_ENGINE.md](ANALYTICS_ENGINE.md) |
+| `GET /analytics/settings` · `PUT /analytics/settings` | ✓ + org | `campaigns:read` · `analytics:manage` | Conversion / lead definitions and alert thresholds; PUT recomputes stored conversions and is audited |
+| `GET /campaigns` · `/campaigns/:campaignId` · `/:campaignId/performance` · `/:campaignId/ad-groups` · `/:campaignId/advertisements` | ✓ + org | `campaigns:read` | Campaign list (paginated, `meta.pagination`) and detail |
+| `POST /performance/sync` | ✓ + org | `integrations:manage` | `{ accountIds?, mode: incremental\|backfill\|manual, from?, to? }` → `202 { accounts, queued, alreadyQueued }`; 503 without Redis; manual ≤ 370 days; audited |
+| `GET /performance/sync/status` | ✓ + org | `campaigns:read` | Per selected account: status, coverage, last success, last error, latest run |
+| `GET /performance/alerts` · `POST /performance/alerts/:alertId/acknowledge` | ✓ + org | `campaigns:read` · `analytics:manage` | `?status&types&page&limit`; acknowledge is audited |
+| `GET /performance/export?type=accounts\|campaigns\|ad_groups\|ads\|daily\|platforms` | ✓ + org | `campaigns:read` + `reports:read` | CSV (UTF-8 BOM) honouring the analytics filters and `campaignId`; audited |
+
 Tokens never appear in any response. Provider access is **read-only**; there are no
 endpoints that change campaigns, budgets or ads.
 | `GET /audit-logs` | ✓ + org | `audit:read` | `?page&limit&action&resourceType&since` |

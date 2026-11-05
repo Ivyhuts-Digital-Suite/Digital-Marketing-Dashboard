@@ -86,6 +86,12 @@ All three credential variables or none. Setup: [META_ADS_INTEGRATION.md](META_AD
 | Variable | Default | Description |
 |---|---|---|
 | `INTEGRATION_SYNC_INTERVAL_MINUTES` | `360` | Scheduled incremental sync interval (15–1440). Read by the worker. |
+| `PERFORMANCE_BACKFILL_DAYS` | `90` | Days of history imported on an ad account's first performance sync (1–1095). Interrupted backfills resume where they stopped. |
+| `PERFORMANCE_REFETCH_DAYS` | `7` | Most recent days re-fetched on every incremental sync, so late-attributed conversions and provider adjustments are picked up (1–28). |
+| `PERFORMANCE_SYNC_INTERVAL_MINUTES` | `360` | Scheduled performance sync interval (30–1440). Read by the worker. |
+| `ANALYTICS_CACHE_TTL_SECONDS` | `600` | TTL of the Redis analytics cache (organization-scoped keys, invalidated after every successful sync and settings change). `0` disables caching. Without Redis, analytics are computed per request. |
+
+See [PERFORMANCE_SYNCHRONIZATION.md](PERFORMANCE_SYNCHRONIZATION.md) and [ANALYTICS_ENGINE.md](ANALYTICS_ENGINE.md).
 
 ## AI providers — planned (AI milestone)
 

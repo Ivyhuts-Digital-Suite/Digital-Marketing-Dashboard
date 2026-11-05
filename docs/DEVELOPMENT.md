@@ -69,10 +69,11 @@ clear message if the deployment does not support transactions.
 - **Provider integrations** are tested against simulated Google/Meta backends
   (`test/fakes/*`): no network calls, and **never reported as a live connection**.
 - **Real Redis:** `TEST_REDIS_URL=redis://127.0.0.1:6379 npm test` runs the BullMQ suite
-  against a real server; without it those 9 tests are reported as skipped.
+  against a real server; without it those suites are reported as skipped.
 - **Packages**: unit tests for env validation (`config`), the RBAC matrix (`shared`) and
   schemas (`validators`).
-- **Web**: unit tests for redirect safety, navigation, form-error mapping and chart bucketing.
+- **Web**: unit tests for redirect safety, navigation, form-error mapping, chart bucketing, analytics formatting, empty-state classification and trend pivoting.
+- **Browser review** (`e2e/`): `ui-review.mjs` (M1/M2 flows) and `analytics-review.mjs` (analytics pages, 96 checks). The analytics review needs data: `npx tsx e2e/seed-performance-fixture.mts <apiUrl> <mongoUri> <email> <password>` seeds **labeled synthetic** Google/Meta data and refuses any database whose name does not contain `ui_review`. Drop that database afterwards.
 
 | Suite | Covers |
 |---|---|
@@ -85,7 +86,10 @@ clear message if the deployment does not support transactions.
 | `integration-management.test.ts` | account selection rules, permissions, cross-tenant isolation, disconnect (provider revoke + credential destruction), no-Redis behaviour |
 | `sync-engine.test.ts` | Google full/incremental sync, pagination, budgets, removals, idempotency, token refresh + single-flight, `invalid_grant` → reauth, rate limits, transient retries, permanent errors, leases, forged cross-tenant jobs, Meta paging/budgets/incremental filter/usage backoff/error codes |
 | `vault.test.ts` | AES-GCM round-trip, AAD tenant binding, tamper detection, rotation + re-encryption, SecretValue redaction in logs |
-| `queues-redis.test.ts` | real Redis: end-to-end worker sync, Meta job chain, deduplication, backoff retries, rate-limit delay without attempts, permanent failure visibility per tenant, scheduler, idempotent schedule |
+| `queues-redis.test.ts` | real Redis: end-to-end worker sync, Meta job chain, deduplication, backoff retries, rate-limit delay without attempts, permanent failure visibility per tenant, scheduler, performance backfill through the performance worker, idempotent schedules |
+| `performance-sync.test.ts` | performance backfill / resume / incremental re-fetch, idempotent upserts, partition replacement, partial failures, rate limits, Meta action de-duplication, Google lead categories |
+| `analytics-api.test.ts` | KPIs, currency separation, comparisons, trends, campaigns list/detail, platform pages, budget, alerts + acknowledge, settings recompute, exports, permissions, tenant isolation |
+| `analytics-cache.test.ts` | stable cache keys, Redis-down fallback, real-Redis caching per organization and invalidation |
 | `security-health.test.ts` | health/readiness (incl. Redis down → 503), envelopes, headers, NoSQL/prototype injection, body limits, CORS, CSRF origin check |
 | `database.test.ts` | connection lifecycle + fail-fast, hidden fields, unique indexes, tenant guard, append-only audit log, critical audit writes |
 | `unit.test.ts` | redaction, mailer delivery strategy |

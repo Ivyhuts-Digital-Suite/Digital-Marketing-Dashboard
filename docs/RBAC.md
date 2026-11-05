@@ -46,6 +46,7 @@ SR = Sales Representative, V = Viewer.
 | `ai:analyze` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `ai:recommendations_read` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `ai:execute` | ✓ | ✓ | ✓ | | | | |
+| `analytics:manage` | ✓ | ✓ | ✓ | | | | |
 | `reports:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `reports:manage` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `audit:read` | ✓ | ✓ | | | | | |
@@ -70,6 +71,18 @@ grants, and no endpoint uses it. Campaign creation is not implemented.
 2. Grant it to roles in `role-permissions.ts`.
 3. Guard routes with `requirePermission(...)`; gate UI with `useWorkspace().can(...)`.
 4. Update this matrix and `packages/shared/test/rbac.test.ts`.
+
+## Analytics permissions
+
+| Action | Permission | Roles |
+|---|---|---|
+| View analytics, campaigns, budgets, alerts, sync status, settings | `campaigns:read` | Owner, Admin, Marketing Manager, Marketing Analyst, Sales Manager, Viewer |
+| Export CSV | `campaigns:read` **and** `reports:read` | as above |
+| Change conversion definitions and alert thresholds; acknowledge alerts | `analytics:manage` | Owner, Admin, Marketing Manager |
+| Request a performance sync | `integrations:manage` | Owner, Admin, Marketing Manager |
+
+The web app hides controls a member cannot use (sync, acknowledge, settings save, export);
+the API enforces the same permissions.
 
 ## Integration permissions
 

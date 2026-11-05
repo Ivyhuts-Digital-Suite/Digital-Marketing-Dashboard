@@ -203,7 +203,7 @@ describe('CSV export', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.headers['content-disposition']).toMatch(/attachment; filename="campaigns_/);
-    const lines = res.text.replace(/^﻿/, '').trim().split('\r\n');
+    const lines = res.text.replace(/^\uFEFF/, '').trim().split('\r\n');
     expect(lines[0]).toContain('Campaign,Campaign ID,Platform,Account,Status');
     expect(lines.find((l) => l.startsWith('Brand Search'))).toContain('175.00');
     expect(lines.some((l) => l.startsWith('"\'=HYPERLINK(""http://evil"")"'))).toBe(true);
