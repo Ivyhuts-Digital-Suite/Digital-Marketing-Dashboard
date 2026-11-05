@@ -17,6 +17,11 @@ import { FakeFetch, json } from './fakes/fake-fetch';
 import { googleAdsError, installGoogleFake } from './fakes/google-fake';
 import { installMetaFake } from './fakes/meta-fake';
 import { buildIntegrationContext, useTestDatabase } from './helpers';
+import { installGooglePerformanceFake } from './fakes/performance-fakes';
+import { AlertService } from '../src/modules/performance/alerts/alert.service';
+import { PerformanceMetricModel } from '../src/modules/performance/models/performance-metric.model';
+import { PerformanceSyncService } from '../src/modules/performance/sync/performance-sync.service';
+import { enqueuePerformanceSyncs } from '../src/modules/performance/sync/performance-scheduler';
 
 /**
  * BullMQ against a REAL Redis (TEST_REDIS_URL). Skipped — and reported as skipped, not
@@ -39,11 +44,21 @@ describe.skipIf(!redisUrl)('integration queues on real Redis', () => {
     fake = new FakeFetch();
     installGoogleFake(fake);
     installMetaFake(fake);
+    installGooglePerformanceFake(fake);
     // Fast retries for tests; production uses 30s exponential backoff.
     queues = new IntegrationQueues(connection, { prefix: `test-${randomUUID()}`, jobOptions: { attempts: 3, backoff: { type: 'fixed', delay: 50 } } });
     ctx = buildIntegrationContext(fake.fetch);
     const engine = new SyncEngine({ providers: ctx.integrations.providers, tokens: ctx.integrations.tokens, logger, queues });
-    workers = startIntegrationWorkers({ connection, engine, queues, logger });
+    const alerts = new AlertService(logger, ctx.audit);
+    const performance = new PerformanceSyncService({
+      providers: ctx.integrations.providers,
+      tokens: ctx.integrations.tokens,
+      logger,
+      cache: ctx.analyticsCache,
+      alerts,
+      config: { backfillDays: 5, refetchDays: 2, syncIntervalMinutes: 360, cacheTtlSeconds: 0 },
+    });
+    workers = startIntegrationWorkers({ connection, engine, performance, alerts, queues, logger });
     await Promise.all(workers.map((w) => w.waitUntilReady()));
   });
 
@@ -203,11 +218,27 @@ describe.skipIf(!redisUrl)('integration queues on real Redis', () => {
     await waitFor(async () => (await AdAccountModel.findOne({ _id: active.account._id, organizationId: active.organizationId }).lean())?.sync.ads?.status === 'SUCCEEDED');
   });
 
+  it('runs a performance backfill through the performance queue and worker', async () => {
+    const { organizationId, account, data } = await seed('GOOGLE_ADS');
+    const base = data('campaigns');
+    const job = { organizationId: base.organizationId, integrationId: base.integrationId, adAccountId: base.adAccountId!, mode: 'backfill' as const, trigger: 'initial' as const };
+    const first = await queues.enqueuePerformance('GOOGLE_ADS', job);
+    expect(first.queued).toBe(true);
+    await waitFor(async () => (await AdAccountModel.findOne({ _id: account._id, organizationId }).lean())?.performanceSync?.status === 'SUCCEEDED');
+    expect(await PerformanceMetricModel.countDocuments({ organizationId, level: 'CAMPAIGN', breakdownType: null })).toBe(10);
+    const state = (await AdAccountModel.findOne({ _id: account._id, organizationId }).lean())!.performanceSync;
+    expect(state.backfillCompletedAt).toBeInstanceOf(Date);
+
+    // The scheduler now enqueues an incremental run for this account (not another backfill).
+    const summary = await enqueuePerformanceSyncs(queues, logger);
+    expect(summary.incrementals).toBeGreaterThanOrEqual(1);
+  });
+
   it('registers the repeating schedule idempotently', async () => {
-    await queues.ensureSchedule(360);
-    await queues.ensureSchedule(360);
+    await queues.ensureSchedule(360, 360);
+    await queues.ensureSchedule(360, 360);
     const schedulers = await queues.queues[INTEGRATION_QUEUES.SCHEDULER].getJobSchedulers();
-    expect(schedulers).toHaveLength(1);
+    expect(schedulers).toHaveLength(2);
     expect(Number(schedulers[0]?.every)).toBe(360 * 60_000);
   });
 });
