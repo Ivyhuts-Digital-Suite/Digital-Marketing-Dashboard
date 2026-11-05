@@ -1,6 +1,8 @@
 import { Worker } from 'bullmq';
 import { bootstrap, handleProcessSignals } from './bootstrap';
 import { loadConfigOrExit } from './config';
+import { SyncEngine } from './modules/integrations/sync/sync-engine';
+import { startIntegrationWorkers } from './modules/integrations/sync/sync-processors';
 import { QUEUE_NAMES, type EmailJobData } from './queues';
 
 /**
@@ -10,7 +12,7 @@ import { QUEUE_NAMES, type EmailJobData } from './queues';
 async function main() {
   const config = loadConfigOrExit();
   const { ctx, shutdown } = await bootstrap(config, 'worker');
-  if (!ctx.redis) {
+  if (!ctx.redis || !ctx.queues) {
     ctx.logger.error('REDIS_URL is required to run the worker');
     await shutdown('no-redis');
     process.exit(1);
@@ -23,15 +25,38 @@ async function main() {
     },
     { connection: ctx.redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 5 },
   );
-  emailWorker.on('completed', (job) => ctx.logger.info({ jobId: job.id, queue: job.queueName }, 'Job completed'));
   emailWorker.on('failed', (job, error) =>
-    ctx.logger.error({ jobId: job?.id, queue: job?.queueName, err: { message: error.message } }, 'Job failed'),
+    ctx.logger.error({ jobId: job?.id, queue: job?.queueName, err: { message: error.message } }, 'Email job failed'),
   );
 
-  ctx.logger.info({ queues: [QUEUE_NAMES.EMAIL] }, 'Worker started');
+  const engine = new SyncEngine({
+    providers: ctx.integrations.providers,
+    tokens: ctx.integrations.tokens,
+    logger: ctx.logger,
+    queues: ctx.queues.integrations,
+  });
+  const integrationWorkers = startIntegrationWorkers({
+    connection: ctx.redis,
+    engine,
+    queues: ctx.queues.integrations,
+    logger: ctx.logger,
+  });
+  await ctx.queues.integrations.ensureSchedule(config.integrations.syncIntervalMinutes);
+
+  ctx.logger.info(
+    {
+      queues: [QUEUE_NAMES.EMAIL, ...integrationWorkers.map((w) => w.name)],
+      syncIntervalMinutes: config.integrations.syncIntervalMinutes,
+      providers: {
+        googleAds: ctx.integrations.providers.unavailableReason('GOOGLE_ADS') ?? 'available',
+        metaAds: ctx.integrations.providers.unavailableReason('META_ADS') ?? 'available',
+      },
+    },
+    'Worker started',
+  );
 
   handleProcessSignals(ctx.logger, async (signal) => {
-    await emailWorker.close();
+    await Promise.all([emailWorker.close(), ...integrationWorkers.map((w) => w.close())]);
     await shutdown(signal);
   });
 }

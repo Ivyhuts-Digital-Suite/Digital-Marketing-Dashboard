@@ -66,16 +66,34 @@ const rawServerEnvSchema = z.object({
   JWT_ACCESS_EXPIRES_IN: duration('15m'),
   JWT_REFRESH_EXPIRES_IN: duration('30d'),
 
-  // Google Ads (planned integration)
+  // Integration credential vault
+  TOKEN_ENCRYPTION_KEY: optionalString,
+  TOKEN_ENCRYPTION_PREVIOUS_KEYS: optionalString,
+
+  // Google Ads
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
   GOOGLE_DEVELOPER_TOKEN: optionalString,
   GOOGLE_REDIRECT_URI: optionalUrl,
+  GOOGLE_ADS_API_VERSION: z.preprocess(
+    blankToUndefined,
+    z.string().regex(/^vd+$/, 'Must look like v26').default('v26'),
+  ),
 
-  // Meta (planned integration)
+  // Meta
   META_APP_ID: optionalString,
   META_APP_SECRET: optionalString,
   META_REDIRECT_URI: optionalUrl,
+  META_GRAPH_API_VERSION: z.preprocess(
+    blankToUndefined,
+    z.string().regex(/^vd+.d+$/, 'Must look like v26.0').default('v26.0'),
+  ),
+
+  // Synchronization
+  INTEGRATION_SYNC_INTERVAL_MINUTES: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(15).max(1440).default(360),
+  ),
 
   // AI providers (planned)
   OPENAI_API_KEY: optionalString,
@@ -98,6 +116,26 @@ const rawServerEnvSchema = z.object({
 });
 
 type RawServerEnv = z.infer<typeof rawServerEnvSchema>;
+
+const KEY_FORMAT_MESSAGE = 'Must be 32 random bytes encoded as 64 hex characters or base64 (see docs/OAUTH_SECURITY.md)';
+
+/** Decodes a 256-bit key from hex or base64/base64url. Returns null when it is not exactly 32 bytes. */
+export function decodeEncryptionKey(value: string): Buffer | null {
+  const trimmed = value.trim();
+  const bytes = /^[0-9a-f]{64}$/i.test(trimmed)
+    ? Buffer.from(trimmed, 'hex')
+    : /^[A-Za-z0-9+/_-]{43,44}={0,2}$/.test(trimmed)
+      ? Buffer.from(trimmed.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
+      : null;
+  return bytes && bytes.length === 32 ? bytes : null;
+}
+
+function splitList(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
 
 const CREDENTIAL_GROUPS: Array<{ name: string; keys: Array<keyof RawServerEnv> }> = [
   {
@@ -129,6 +167,27 @@ const serverEnvSchema = rawServerEnvSchema.superRefine((env, ctx) => {
         ctx.addIssue({ code: 'custom', path: [key], message: 'Required when STORAGE_PROVIDER=s3' });
       }
     }
+  }
+
+  if (env.TOKEN_ENCRYPTION_KEY !== undefined && !decodeEncryptionKey(env.TOKEN_ENCRYPTION_KEY)) {
+    ctx.addIssue({ code: 'custom', path: ['TOKEN_ENCRYPTION_KEY'], message: KEY_FORMAT_MESSAGE });
+  }
+  for (const [index, key] of splitList(env.TOKEN_ENCRYPTION_PREVIOUS_KEYS).entries()) {
+    if (!decodeEncryptionKey(key)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TOKEN_ENCRYPTION_PREVIOUS_KEYS'],
+        message: `Entry ${index + 1}: ${KEY_FORMAT_MESSAGE}`,
+      });
+    }
+  }
+  const providerConfigured = env.GOOGLE_CLIENT_ID !== undefined || env.META_APP_ID !== undefined;
+  if (providerConfigured && env.TOKEN_ENCRYPTION_KEY === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['TOKEN_ENCRYPTION_KEY'],
+      message: 'Required when an advertising provider is configured (OAuth tokens are encrypted at rest)',
+    });
   }
 
   if (env.JWT_ACCESS_SECRET && env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
@@ -169,12 +228,22 @@ export interface ServerConfig {
   };
   integrations: {
     googleAds:
-      | { configured: true; clientId: string; clientSecret: string; developerToken: string; redirectUri: string }
-      | { configured: false };
+      | {
+          configured: true;
+          clientId: string;
+          clientSecret: string;
+          developerToken: string;
+          redirectUri: string;
+          apiVersion: string;
+        }
+      | { configured: false; apiVersion: string };
     meta:
-      | { configured: true; appId: string; appSecret: string; redirectUri: string }
-      | { configured: false };
+      | { configured: true; appId: string; appSecret: string; redirectUri: string; graphApiVersion: string }
+      | { configured: false; graphApiVersion: string };
+    syncIntervalMinutes: number;
   };
+  /** Present only when TOKEN_ENCRYPTION_KEY is set. The first key encrypts; all keys decrypt. */
+  tokenVault: { keys: Buffer[] } | null;
   ai: { openaiApiKey?: string; anthropicApiKey?: string; geminiApiKey?: string };
   storage:
     | { provider: 'local' }
@@ -243,13 +312,28 @@ function toConfig(env: RawServerEnv): ServerConfig {
               clientSecret: env.GOOGLE_CLIENT_SECRET,
               developerToken: env.GOOGLE_DEVELOPER_TOKEN,
               redirectUri: env.GOOGLE_REDIRECT_URI,
+              apiVersion: env.GOOGLE_ADS_API_VERSION,
             }
-          : { configured: false },
+          : { configured: false, apiVersion: env.GOOGLE_ADS_API_VERSION },
       meta:
         env.META_APP_ID && env.META_APP_SECRET && env.META_REDIRECT_URI
-          ? { configured: true, appId: env.META_APP_ID, appSecret: env.META_APP_SECRET, redirectUri: env.META_REDIRECT_URI }
-          : { configured: false },
+          ? {
+              configured: true,
+              appId: env.META_APP_ID,
+              appSecret: env.META_APP_SECRET,
+              redirectUri: env.META_REDIRECT_URI,
+              graphApiVersion: env.META_GRAPH_API_VERSION,
+            }
+          : { configured: false, graphApiVersion: env.META_GRAPH_API_VERSION },
+      syncIntervalMinutes: env.INTEGRATION_SYNC_INTERVAL_MINUTES,
     },
+    tokenVault: env.TOKEN_ENCRYPTION_KEY
+      ? {
+          keys: [env.TOKEN_ENCRYPTION_KEY, ...splitList(env.TOKEN_ENCRYPTION_PREVIOUS_KEYS)].map(
+            (key) => decodeEncryptionKey(key)!,
+          ),
+        }
+      : null,
     ai,
     storage:
       env.STORAGE_PROVIDER === 's3'

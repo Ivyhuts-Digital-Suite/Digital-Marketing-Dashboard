@@ -52,7 +52,8 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   api.use('/users', auth, createUserRouter(ctx, limiters));
   api.use('/organizations', auth, createOrganizationRouter(ctx));
   api.use('/organization-members', auth, createMemberRouter(ctx));
-  api.use('/integrations', auth, requireOrganization(ctx), createIntegrationRouter(ctx));
+  // Applies auth per route: its OAuth callbacks are unauthenticated provider redirects.
+  api.use('/integrations', createIntegrationRouter(ctx));
   api.use('/audit-logs', auth, requireOrganization(ctx), createAuditRouter(ctx));
 
   app.use(API_PREFIX, api);

@@ -20,6 +20,13 @@ export const AUDIT_ACTIONS = {
   INVITATION_CREATE: 'invitation.create',
   INVITATION_REVOKE: 'invitation.revoke',
   INVITATION_ACCEPT: 'invitation.accept',
+  INTEGRATION_CONNECT_STARTED: 'integration.connect_started',
+  INTEGRATION_CONNECTED: 'integration.connected',
+  INTEGRATION_CONNECT_FAILED: 'integration.connect_failed',
+  INTEGRATION_ACCOUNTS_SELECTED: 'integration.accounts_selected',
+  INTEGRATION_SYNC_REQUESTED: 'integration.sync_requested',
+  INTEGRATION_REAUTH_REQUIRED: 'integration.reauth_required',
+  INTEGRATION_CREDENTIALS_ROTATED: 'integration.credentials_rotated',
   INTEGRATION_DISCONNECT: 'integration.disconnect',
 } as const;
 

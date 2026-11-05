@@ -1,13 +1,14 @@
 import { Types } from 'mongoose';
 import { describe, expect, it } from 'vitest';
 import { ORGANIZATION_HEADER } from '@mp/shared';
-import { IntegrationModel } from '../src/modules/integrations/integration.model';
+import { IntegrationModel } from '../src/modules/integrations/models/integration.model';
 import {
   addMember,
   buildApp,
   buildContext,
   createOrganization,
   registerUser,
+  INTEGRATION_TEST_ENV,
   testConfig,
   useTestDatabase,
 } from './helpers';
@@ -27,36 +28,19 @@ describe('integration catalog', () => {
     ]);
   });
 
-  it('reports COMING_SOON when credentials exist, and connect is honestly not implemented', async () => {
-    const configured = buildApp(
-      buildContext(
-        testConfig({
-          GOOGLE_CLIENT_ID: 'client-id',
-          GOOGLE_CLIENT_SECRET: 'client-secret',
-          GOOGLE_DEVELOPER_TOKEN: 'dev-token',
-          GOOGLE_REDIRECT_URI: 'http://localhost:4000/api/v1/integrations/google/callback',
-        }),
-      ),
-    );
+  it('reports providers as AVAILABLE when credentials and the vault key are configured', async () => {
+    const configured = buildApp(buildContext(testConfig(INTEGRATION_TEST_ENV)));
     const owner = await registerUser(configured);
     const org = await createOrganization(owner);
-
     const catalog = await owner.agent.get('/api/v1/integrations').set(ORGANIZATION_HEADER, org.id);
-    const google = catalog.body.data.providers.find((p: { provider: string }) => p.provider === 'GOOGLE_ADS');
-    expect(google.availability).toBe('COMING_SOON');
-
-    const connect = await owner.agent
-      .post('/api/v1/integrations/providers/GOOGLE_ADS/connect')
-      .set(ORGANIZATION_HEADER, org.id);
-    expect(connect.status).toBe(501);
-    expect(connect.body.error.code).toBe('NOT_IMPLEMENTED');
+    expect(catalog.body.data.providers.map((p: { availability: string }) => p.availability)).toEqual(['AVAILABLE', 'AVAILABLE']);
   });
 
-  it('validates the provider parameter', async () => {
+  it('returns 404 for unknown provider routes', async () => {
     const owner = await registerUser(app);
     const org = await createOrganization(owner);
-    const res = await owner.agent.post('/api/v1/integrations/providers/TIKTOK/connect').set(ORGANIZATION_HEADER, org.id);
-    expect(res.status).toBe(400);
+    const res = await owner.agent.post('/api/v1/integrations/tiktok/connect').set(ORGANIZATION_HEADER, org.id);
+    expect(res.status).toBe(404);
   });
 
   it('disconnecting requires integrations:manage and is audited', async () => {

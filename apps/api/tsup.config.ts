@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/server.ts', 'src/worker.ts', 'src/scripts/sync-indexes.ts', 'src/scripts/grant-super-admin.ts'],
+  entry: ['src/server.ts', 'src/worker.ts', 'src/scripts/sync-indexes.ts', 'src/scripts/grant-super-admin.ts', 'src/scripts/rotate-token-key.ts'],
   format: ['esm'],
   platform: 'node',
   target: 'node22',

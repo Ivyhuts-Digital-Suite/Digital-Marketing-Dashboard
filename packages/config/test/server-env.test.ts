@@ -8,6 +8,8 @@ const VALID = {
   JWT_REFRESH_SECRET: 'b'.repeat(40),
 };
 
+const KEY = 'f'.repeat(64);
+
 function issuesFor(env: Record<string, string | undefined>) {
   try {
     loadServerConfig(env);
@@ -71,7 +73,7 @@ describe('loadServerConfig', () => {
   });
 
   it('rejects partially configured credential groups', () => {
-    const error = issuesFor({ ...VALID, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' });
+    const error = issuesFor({ ...VALID, TOKEN_ENCRYPTION_KEY: KEY, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' });
     expect(error.issues.map((i) => i.variable).sort()).toEqual(['GOOGLE_DEVELOPER_TOKEN', 'GOOGLE_REDIRECT_URI']);
     expect(issuesFor({ ...VALID, SMTP_USER: 'user' }).issues.map((i) => i.variable)).toContain('SMTP_PASSWORD');
     expect(issuesFor({ ...VALID, STORAGE_PROVIDER: 's3' }).issues).toHaveLength(4);
@@ -81,6 +83,7 @@ describe('loadServerConfig', () => {
     const config = loadServerConfig({
       ...VALID,
       NODE_ENV: 'production',
+      TOKEN_ENCRYPTION_KEY: KEY,
       META_APP_ID: 'app',
       META_APP_SECRET: 'secret',
       META_REDIRECT_URI: 'https://api.example.com/meta/callback',
@@ -92,9 +95,43 @@ describe('loadServerConfig', () => {
       appId: 'app',
       appSecret: 'secret',
       redirectUri: 'https://api.example.com/meta/callback',
+      graphApiVersion: 'v26.0',
     });
+    expect(config.tokenVault?.keys[0]).toHaveLength(32);
     expect(config.auth.secureCookies).toBe(true);
     expect(config.cors.allowedOrigins).toEqual(['https://app.example.com', 'https://admin.example.com']);
+  });
+});
+
+describe('token encryption key', () => {
+  it('is required as soon as an advertising provider is configured', () => {
+    const error = issuesFor({ ...VALID, META_APP_ID: 'a', META_APP_SECRET: 's', META_REDIRECT_URI: 'https://x.test/cb' });
+    expect(error.issues.map((i) => i.variable)).toEqual(['TOKEN_ENCRYPTION_KEY']);
+  });
+
+  it('is optional without providers, so the app starts with integrations unavailable', () => {
+    expect(loadServerConfig(VALID).tokenVault).toBeNull();
+  });
+
+  it('accepts 32-byte hex or base64 keys and rejects weak ones', () => {
+    expect(loadServerConfig({ ...VALID, TOKEN_ENCRYPTION_KEY: KEY }).tokenVault?.keys[0]).toHaveLength(32);
+    expect(loadServerConfig({ ...VALID, TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') }).tokenVault).not.toBeNull();
+    for (const weak of ['changeme', 'a'.repeat(32), Buffer.alloc(16).toString('hex')]) {
+      expect(issuesFor({ ...VALID, TOKEN_ENCRYPTION_KEY: weak }).issues[0]?.variable).toBe('TOKEN_ENCRYPTION_KEY');
+    }
+  });
+
+  it('loads previous keys for rotation and validates each', () => {
+    const config = loadServerConfig({ ...VALID, TOKEN_ENCRYPTION_KEY: KEY, TOKEN_ENCRYPTION_PREVIOUS_KEYS: `${'b'.repeat(64)}, ${'c'.repeat(64)}` });
+    expect(config.tokenVault?.keys).toHaveLength(3);
+    expect(issuesFor({ ...VALID, TOKEN_ENCRYPTION_KEY: KEY, TOKEN_ENCRYPTION_PREVIOUS_KEYS: 'short' }).issues[0]?.variable).toBe('TOKEN_ENCRYPTION_PREVIOUS_KEYS');
+  });
+
+  it('centralizes API versions with validated defaults', () => {
+    const config = loadServerConfig(VALID);
+    expect(config.integrations.googleAds.apiVersion).toBe('v26');
+    expect(config.integrations.meta.graphApiVersion).toBe('v26.0');
+    expect(issuesFor({ ...VALID, META_GRAPH_API_VERSION: '26' }).issues[0]?.variable).toBe('META_GRAPH_API_VERSION');
   });
 });
 

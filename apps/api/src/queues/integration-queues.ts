@@ -1,0 +1,142 @@
+import { Queue, type JobsOptions } from 'bullmq';
+import type { Redis } from 'ioredis';
+import type { IntegrationProvider, SyncResource } from '@mp/shared';
+import type { SyncTrigger } from '../modules/integrations/models/sync-state.schema';
+
+/** One queue per provider × resource, so each has its own worker, concurrency and backlog. */
+export const INTEGRATION_QUEUES = {
+  GOOGLE_ACCOUNTS: 'google-ads-account-sync',
+  GOOGLE_CAMPAIGNS: 'google-ads-campaign-sync',
+  META_ACCOUNTS: 'meta-account-sync',
+  META_CAMPAIGNS: 'meta-campaign-sync',
+  META_AD_SETS: 'meta-adset-sync',
+  META_ADS: 'meta-ad-sync',
+  SCHEDULER: 'integration-sync-scheduler',
+} as const;
+
+export type IntegrationQueueName = (typeof INTEGRATION_QUEUES)[keyof typeof INTEGRATION_QUEUES];
+export type SyncQueueName = Exclude<IntegrationQueueName, typeof INTEGRATION_QUEUES.SCHEDULER>;
+
+export function queueFor(provider: IntegrationProvider, resource: SyncResource): SyncQueueName {
+  if (provider === 'GOOGLE_ADS') {
+    if (resource === 'accounts') return INTEGRATION_QUEUES.GOOGLE_ACCOUNTS;
+    if (resource === 'campaigns') return INTEGRATION_QUEUES.GOOGLE_CAMPAIGNS;
+  } else {
+    if (resource === 'accounts') return INTEGRATION_QUEUES.META_ACCOUNTS;
+    if (resource === 'campaigns') return INTEGRATION_QUEUES.META_CAMPAIGNS;
+    if (resource === 'adSets') return INTEGRATION_QUEUES.META_AD_SETS;
+    if (resource === 'ads') return INTEGRATION_QUEUES.META_ADS;
+  }
+  throw new Error(`No queue for ${provider} ${resource}`);
+}
+
+/**
+ * Job payloads carry only identifiers. The worker re-loads every record within the
+ * job's organization scope (and its credentials by organization + integration), so a job
+ * can never reach another tenant's data, and no secret ever sits in Redis.
+ */
+export interface SyncJobData {
+  organizationId: string;
+  integrationId: string;
+  /** Absent for account discovery. */
+  adAccountId?: string;
+  resource: SyncResource;
+  trigger: SyncTrigger;
+  /** Continue with the provider's next resource after success (campaigns → ad sets → ads). */
+  chain: boolean;
+}
+
+export const SYNC_JOB_OPTIONS: JobsOptions = {
+  attempts: 6,
+  backoff: { type: 'exponential', delay: 30_000 },
+  removeOnComplete: { age: 24 * 3600, count: 5_000 },
+  // Failed jobs stay visible for a week (see /integrations/sync-jobs/failed).
+  removeOnFail: { age: 7 * 24 * 3600, count: 10_000 },
+};
+
+export interface FailedSyncJob {
+  id: string;
+  queue: SyncQueueName;
+  resource: SyncResource;
+  integrationId: string;
+  adAccountId: string | null;
+  trigger: SyncTrigger;
+  attemptsMade: number;
+  failedReason: string;
+  failedAt: string | null;
+}
+
+export interface IntegrationQueueOptions {
+  /** Redis key prefix (BullMQ default "bull"); tests use a unique prefix per run. */
+  prefix?: string;
+  jobOptions?: Partial<JobsOptions>;
+}
+
+export class IntegrationQueues {
+  readonly queues: Record<IntegrationQueueName, Queue>;
+  readonly prefix: string | undefined;
+
+  constructor(connection: Redis, options: IntegrationQueueOptions = {}) {
+    this.prefix = options.prefix;
+    const defaultJobOptions = { ...SYNC_JOB_OPTIONS, ...options.jobOptions };
+    this.queues = Object.fromEntries(
+      Object.values(INTEGRATION_QUEUES).map((name) => [
+        name,
+        new Queue(name, { connection, defaultJobOptions, ...(options.prefix && { prefix: options.prefix }) }),
+      ]),
+    ) as Record<IntegrationQueueName, Queue>;
+  }
+
+  /**
+   * Enqueues a sync job. While a job for the same account and resource is still waiting or
+   * running, the deduplication key makes further requests no-ops (no duplicate work).
+   * Returns whether a new job was created.
+   */
+  async enqueue(provider: IntegrationProvider, data: SyncJobData): Promise<{ queued: boolean; jobId: string | undefined }> {
+    const name = queueFor(provider, data.resource);
+    const target = data.adAccountId ?? data.integrationId;
+    const dedupeId = `${name}__${data.organizationId}__${target}`;
+    const queue = this.queues[name];
+    const existing = await queue.getDeduplicationJobId(dedupeId);
+    const job = await queue.add(data.resource, data, { deduplication: { id: dedupeId } });
+    return { queued: !existing, jobId: job.id };
+  }
+
+  /** Recent failed sync jobs for one organization (jobs are filtered by their tenant ID). */
+  async failedJobs(organizationId: string, limit = 50): Promise<FailedSyncJob[]> {
+    const results: FailedSyncJob[] = [];
+    for (const [key, name] of Object.entries(INTEGRATION_QUEUES)) {
+      if (key === 'SCHEDULER') continue;
+      const jobs = await this.queues[name].getFailed(0, 200);
+      for (const job of jobs) {
+        const data = job.data as SyncJobData;
+        if (data?.organizationId !== organizationId) continue;
+        results.push({
+          id: String(job.id),
+          queue: name as SyncQueueName,
+          resource: data.resource,
+          integrationId: data.integrationId,
+          adAccountId: data.adAccountId ?? null,
+          trigger: data.trigger,
+          attemptsMade: job.attemptsMade,
+          failedReason: (job.failedReason ?? 'Unknown error').slice(0, 500),
+          failedAt: job.finishedOn ? new Date(job.finishedOn).toISOString() : null,
+        });
+      }
+    }
+    return results.sort((a, b) => (b.failedAt ?? '').localeCompare(a.failedAt ?? '')).slice(0, limit);
+  }
+
+  /** Registers (or updates) the repeating scheduler job. Idempotent across restarts. */
+  async ensureSchedule(intervalMinutes: number): Promise<void> {
+    await this.queues[INTEGRATION_QUEUES.SCHEDULER].upsertJobScheduler(
+      'scheduled-integration-sync',
+      { every: intervalMinutes * 60_000 },
+      { name: 'enqueue-scheduled-syncs', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } },
+    );
+  }
+
+  async close(): Promise<void> {
+    await Promise.all(Object.values(this.queues).map((queue) => queue.close()));
+  }
+}

@@ -2,8 +2,8 @@ import { Types } from 'mongoose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ORGANIZATION_HEADER, type OrganizationRole } from '@mp/shared';
 import type { OrganizationWithMembershipDto } from '@mp/types';
-import { AdAccountModel } from '../src/modules/integrations/ad-account.model';
-import { IntegrationModel } from '../src/modules/integrations/integration.model';
+import { AdAccountModel } from '../src/modules/integrations/models/ad-account.model';
+import { IntegrationModel } from '../src/modules/integrations/models/integration.model';
 import { OrganizationMemberModel } from '../src/modules/members/member.model';
 import { addMember, buildApp, createOrganization, registerUser, useTestDatabase, type TestUser } from './helpers';
 

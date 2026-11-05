@@ -1,7 +1,16 @@
 import { Schema, type SchemaDefinition, type SchemaOptions } from 'mongoose';
 
 /** Fields that must never leave the database layer, even through accidental toJSON(). */
-const HIDDEN_FIELDS = ['passwordHash', 'refreshTokenHash', 'previousRefreshTokenHash', 'tokenHash'];
+const HIDDEN_FIELDS = [
+  'passwordHash',
+  'refreshTokenHash',
+  'previousRefreshTokenHash',
+  'tokenHash',
+  // Encrypted integration credentials and OAuth verifiers.
+  'accessToken',
+  'refreshToken',
+  'codeVerifier',
+];
 
 export interface BaseSchemaOptions {
   timestamps?: SchemaOptions['timestamps'];

@@ -13,7 +13,9 @@
     "user:grant-super-admin": "tsx src/scripts/grant-super-admin.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "vault:rotate": "tsx src/scripts/rotate-token-key.ts",
+    "test:redis": "vitest run test/queues-redis.test.ts"
   },
   "dependencies": {
     "@mp/config": "0.1.0",

@@ -1,12 +1,14 @@
 import { Queue, type JobsOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
+import { IntegrationQueues } from './integration-queues';
 
 /**
  * Background job infrastructure (BullMQ on Redis).
  *
  * Queues are created only when REDIS_URL is configured. Producers must handle the
  * "no queues" case (run inline or degrade) so the API works without Redis in development.
- * Future milestones add queues for ad-platform sync, report generation and AI analysis.
+ * Integration sync queues live in ./integration-queues.ts; report generation and AI
+ * analysis queues arrive in later milestones.
  */
 export const QUEUE_NAMES = {
   EMAIL: 'email',
@@ -23,6 +25,7 @@ export interface EmailJobData {
 
 export interface QueueRegistry {
   email: Queue<EmailJobData>;
+  integrations: IntegrationQueues;
   close(): Promise<void>;
 }
 
@@ -39,10 +42,12 @@ export function createQueues(connection: Redis): QueueRegistry {
     connection,
     defaultJobOptions: DEFAULT_JOB_OPTIONS,
   });
+  const integrations = new IntegrationQueues(connection);
   return {
     email,
+    integrations,
     async close() {
-      await email.close();
+      await Promise.all([email.close(), integrations.close()]);
     },
   };
 }

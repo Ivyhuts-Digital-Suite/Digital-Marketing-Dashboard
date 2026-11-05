@@ -1,6 +1,7 @@
 import type {
   AdAccountStatus,
   AuditAction,
+  ConnectionState,
   AuditResourceType,
   IntegrationProvider,
   IntegrationStatus,
@@ -11,6 +12,9 @@ import type {
   Permission,
   PlatformRole,
   ProviderAvailability,
+  ProviderSlug,
+  SyncResource,
+  SyncStatus,
   UserStatus,
 } from '@mp/shared';
 
@@ -76,25 +80,56 @@ export interface CreatedInvitationDto {
   acceptUrl?: string;
 }
 
+export interface SyncErrorDto {
+  code: string;
+  message: string;
+  occurredAt: IsoDate;
+  retryable: boolean;
+}
+
+export interface SyncStateDto {
+  status: SyncStatus;
+  trigger: 'initial' | 'scheduled' | 'manual' | null;
+  lastStartedAt: IsoDate | null;
+  lastCompletedAt: IsoDate | null;
+  lastSuccessfulAt: IsoDate | null;
+  itemsSynced: number | null;
+  consecutiveFailures: number;
+  lastError: SyncErrorDto | null;
+}
+
 export interface IntegrationDto {
   id: string;
   organizationId: string;
   provider: IntegrationProvider;
   status: IntegrationStatus;
+  /** What the UI shows; derived from status and sync state. */
+  connectionState: ConnectionState;
   displayName: string;
-  externalAccountId: string | null;
+  providerUser: { id: string; name: string | null; email: string | null } | null;
+  /** Scopes / permissions actually granted by the user. */
   scopes: string[];
-  lastSyncedAt: IsoDate | null;
+  tokenExpiresAt: IsoDate | null;
   connectedAt: IsoDate | null;
+  connectedBy: { id: string; name: string } | null;
+  lastError: SyncErrorDto | null;
+  accountSync: SyncStateDto;
+  accounts: { discovered: number; selected: number };
+  lastSyncedAt: IsoDate | null;
   createdAt: IsoDate;
 }
 
 export interface IntegrationCatalogEntryDto {
   provider: IntegrationProvider;
+  slug: ProviderSlug;
   name: string;
   description: string;
   channels: string[];
   availability: ProviderAvailability;
+  /** Why the provider is unavailable (missing credentials), when it is. */
+  unavailableReason: string | null;
+  /** False when REDIS_URL is not set: connections work but background sync cannot run. */
+  backgroundSyncAvailable: boolean;
   connections: IntegrationDto[];
 }
 
@@ -108,7 +143,32 @@ export interface AdAccountDto {
   currency: string | null;
   timezone: string | null;
   status: AdAccountStatus;
+  providerStatus: string | null;
+  isManager: boolean;
+  testAccount: boolean;
+  parentExternalId: string | null;
+  /** External IDs from the accessible root down to this account (Google manager hierarchy). */
+  hierarchyPath: string[];
+  business: { id: string; name: string | null } | null;
+  selected: boolean;
+  /** Manager accounts and closed accounts cannot be selected for synchronization. */
+  selectable: boolean;
+  unavailableReason: string | null;
+  sync: Partial<Record<SyncResource, SyncStateDto>>;
+  counts: { campaigns: number; adGroups: number; ads: number };
+  lastSyncedAt: IsoDate | null;
   createdAt: IsoDate;
+}
+
+export interface IntegrationAccountsDto {
+  integration: IntegrationDto;
+  accounts: AdAccountDto[];
+}
+
+export interface ConnectStartDto {
+  /** Provider consent URL. The browser navigates here; the provider redirects back to the callback. */
+  authorizationUrl: string;
+  expiresAt: IsoDate;
 }
 
 export interface AuditLogDto {

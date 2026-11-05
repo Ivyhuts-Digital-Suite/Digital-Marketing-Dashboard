@@ -10,6 +10,12 @@ import { createApp, type AppOptions } from '../src/app';
 import { createAppContext, type AppContext } from '../src/app-context';
 import { createLogger } from '../src/lib/logger';
 import { createMailer } from '../src/lib/mailer';
+import { GoogleAdsProvider, type GoogleAdsProviderConfig } from '../src/modules/integrations/providers/google/google-ads.provider';
+import type { MetaClientConfig } from '../src/modules/integrations/providers/meta/meta.client';
+import { MetaAdsProvider } from '../src/modules/integrations/providers/meta/meta.provider';
+import { staticProviderRegistry } from '../src/modules/integrations/providers/registry';
+import type { QueueRegistry } from '../src/queues';
+import type { FakeFetch } from './fakes/fake-fetch';
 import '../src/models';
 
 export const TEST_PASSWORD = 'Correct-Horse-42-Battery';
@@ -33,6 +39,44 @@ export function buildContext(config: ServerConfig = testConfig(), extra: Partial
     ...createAppContext({ config, logger, mailer: createMailer(config, logger, undefined, null) }),
     ...extra,
   };
+}
+
+/** A real 256-bit test key (hex). Never used outside tests. */
+export const TEST_TOKEN_KEY = 'a3f1c9e27b5d4086f2e8a1c3b7d9e0f4a6c8b2d1e3f5a7c9b0d2e4f6a8c1b3d5';
+
+/** Both providers configured, with redirect URIs on the web origin (as in production). */
+export const INTEGRATION_TEST_ENV: Record<string, string> = {
+  TOKEN_ENCRYPTION_KEY: TEST_TOKEN_KEY,
+  GOOGLE_CLIENT_ID: 'test-google-client.apps.googleusercontent.com',
+  GOOGLE_CLIENT_SECRET: 'test-google-client-secret',
+  GOOGLE_DEVELOPER_TOKEN: 'test-developer-token',
+  GOOGLE_REDIRECT_URI: 'http://localhost:3000/api/v1/integrations/google/callback',
+  META_APP_ID: '1234567890',
+  META_APP_SECRET: 'test-meta-app-secret',
+  META_REDIRECT_URI: 'http://localhost:3000/api/v1/integrations/meta/callback',
+};
+
+/**
+ * Context with both providers wired to a fake HTTP backend (no network). Optionally with
+ * real queues (integration tests against Redis).
+ */
+export function buildIntegrationContext(
+  fetchImpl: FakeFetch['fetch'],
+  options: { queues?: QueueRegistry; env?: Record<string, string> } = {},
+): AppContext {
+  const config = testConfig({ ...INTEGRATION_TEST_ENV, ...options.env });
+  const logger = createLogger({ level: 'silent' });
+  const providers = staticProviderRegistry([
+    new GoogleAdsProvider(config.integrations.googleAds as GoogleAdsProviderConfig, fetchImpl),
+    new MetaAdsProvider(config.integrations.meta as MetaClientConfig, fetchImpl, async () => undefined),
+  ]);
+  return createAppContext({
+    config,
+    logger,
+    providers,
+    queues: options.queues,
+    mailer: createMailer(config, logger, undefined, null),
+  });
 }
 
 /** Large limits so suites are not throttled; rate-limit tests build their own app. */

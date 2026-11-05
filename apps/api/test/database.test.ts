@@ -8,7 +8,7 @@ import { AppendOnlyError } from '../src/lib/mongoose/append-only.plugin';
 import { TenantGuardError } from '../src/lib/mongoose/tenant-guard.plugin';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { AuditLogModel } from '../src/modules/audit/audit-log.model';
-import { IntegrationModel } from '../src/modules/integrations/integration.model';
+import { IntegrationModel } from '../src/modules/integrations/models/integration.model';
 import { OrganizationMemberModel } from '../src/modules/members/member.model';
 import { UserModel } from '../src/modules/users/user.model';
 import '../src/models';
