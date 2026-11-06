@@ -8,3 +8,4 @@ export * from './rbac/role-permissions';
 export * from './analytics';
 export * from './leads';
 export * from './crm';
+export * from './ai';

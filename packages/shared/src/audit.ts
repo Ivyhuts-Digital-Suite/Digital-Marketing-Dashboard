@@ -79,6 +79,20 @@ export const AUDIT_ACTIONS = {
   CRM_EXPORT: 'crm.export',
   CRM_RETENTION_UPDATE: 'crm.retention_update',
   CRM_RETENTION_RUN: 'crm.retention_run',
+  // AI intelligence (M6). Metadata never contains prompts, outputs, personal data or secrets.
+  AI_TASK_CREATE: 'ai.task_create',
+  AI_TASK_CANCEL: 'ai.task_cancel',
+  AI_TASK_COMPLETE: 'ai.task_complete',
+  AI_BRAIN_UPDATE: 'ai.brain_update',
+  AI_BRAIN_ITEM_CREATE: 'ai.brain_item_create',
+  AI_BRAIN_ITEM_UPDATE: 'ai.brain_item_update',
+  AI_BRAIN_ITEM_DELETE: 'ai.brain_item_delete',
+  AI_BRAIN_VERIFY: 'ai.brain_verify',
+  AI_DOCUMENT_DECISION: 'ai.document_decision',
+  AI_RECOMMENDATION_DECISION: 'ai.recommendation_decision',
+  AI_SETTINGS_UPDATE: 'ai.settings_update',
+  AI_EXECUTION_INSPECT: 'ai.execution_inspect',
+  AI_DOCUMENT_EXPORT: 'ai.document_export',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -105,5 +119,14 @@ export const AUDIT_RESOURCE_TYPES = [
   'Meeting',
   'Note',
   'CrmSettings',
+  'AiTask',
+  'MarketingBrain',
+  'BrainItem',
+  'ResearchReport',
+  'Strategy',
+  'AnalysisReport',
+  'Recommendation',
+  'AiSettings',
+  'AiExecution',
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];

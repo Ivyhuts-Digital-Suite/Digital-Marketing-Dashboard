@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { aiEnvIssues, toAiConfig, type AiConfig } from './ai-env';
+
+export { DEFAULT_ANTHROPIC_MODEL, AI_PROVIDER_IDS, type AiConfig, type AiPrice, type AiProviderName } from './ai-env';
 import { DURATION_PATTERN, parseDurationToSeconds } from './duration';
 
 /**
@@ -110,10 +113,31 @@ const rawServerEnvSchema = z.object({
   LEAD_RAW_PAYLOAD_RETENTION_DAYS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(730).default(90)),
   LEAD_FORM_RATE_LIMIT_PER_MINUTE: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(600).default(10)),
 
-  // AI providers (planned)
+  // AI providers and intelligence (M6) — see docs/AI_PROVIDER_CONFIGURATION.md
   OPENAI_API_KEY: optionalString,
   ANTHROPIC_API_KEY: optionalString,
   GOOGLE_GEMINI_API_KEY: optionalString,
+  ANTHROPIC_MODEL: optionalString,
+  OPENAI_MODEL: optionalString,
+  GEMINI_MODEL: optionalString,
+  AI_DEFAULT_PROVIDER: optionalString,
+  AI_AGENT_MODELS: optionalString,
+  AI_FALLBACK_PROVIDERS: optionalString,
+  AI_REQUEST_TIMEOUT_MS: z.preprocess(blankToUndefined, z.coerce.number().int().min(5_000).max(600_000).default(120_000)),
+  AI_MAX_RETRIES: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(5).default(2)),
+  AI_MAX_OUTPUT_TOKENS: z.preprocess(blankToUndefined, z.coerce.number().int().min(256).max(64_000).default(8_000)),
+  AI_TEMPERATURE: z.preprocess(blankToUndefined, z.coerce.number().min(0).max(2).optional()),
+  AI_PRICING: optionalString,
+  AI_DEFAULT_MONTHLY_TOKEN_BUDGET: z.preprocess(blankToUndefined, z.coerce.number().int().min(1_000).optional()),
+  AI_DEFAULT_MONTHLY_COST_BUDGET_USD: z.preprocess(blankToUndefined, z.coerce.number().min(0.01).optional()),
+  AI_MAX_CONCURRENT_RUNS_PER_ORG: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(20).default(2)),
+  AI_MAX_RUNS_PER_HOUR_PER_ORG: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(1_000).default(30)),
+  AI_BRAIN_REFRESH_HOURS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(168).default(24)),
+  AI_TEST_PROVIDER_ENABLED: z.preprocess(blankToUndefined, z.enum(['true', 'false']).default('false')),
+  AI_TEST_PROVIDER_DELAY_MS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(60_000).optional()),
+  RESEARCH_SEARCH_PROVIDER: z.preprocess(blankToUndefined, z.enum(['none', 'tavily', 'brave']).default('none')),
+  TAVILY_API_KEY: optionalString,
+  BRAVE_SEARCH_API_KEY: optionalString,
 
   // Storage
   STORAGE_PROVIDER: z.preprocess(blankToUndefined, z.enum(['local', 's3']).default('local')),
@@ -163,6 +187,7 @@ const CREDENTIAL_GROUPS: Array<{ name: string; keys: Array<keyof RawServerEnv> }
 ];
 
 const serverEnvSchema = rawServerEnvSchema.superRefine((env, ctx) => {
+  for (const issue of aiEnvIssues(env)) ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message });
   for (const group of CREDENTIAL_GROUPS) {
     const present = group.keys.filter((key) => env[key] !== undefined);
     if (present.length > 0 && present.length < group.keys.length) {
@@ -280,7 +305,7 @@ export interface ServerConfig {
     formRateLimitPerMinute: number;
   };
   tokenVault: { keys: Buffer[] } | null;
-  ai: { openaiApiKey?: string; anthropicApiKey?: string; geminiApiKey?: string };
+  ai: AiConfig;
   storage:
     | { provider: 'local' }
     | { provider: 's3'; accessKey: string; secretKey: string; bucket: string; region: string };
@@ -313,12 +338,7 @@ function toConfig(env: RawServerEnv): ServerConfig {
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-  // Optional fields are only spread when present so the config object never carries undefined secrets.
-  const ai: ServerConfig['ai'] = {
-    ...(env.OPENAI_API_KEY && { openaiApiKey: env.OPENAI_API_KEY }),
-    ...(env.ANTHROPIC_API_KEY && { anthropicApiKey: env.ANTHROPIC_API_KEY }),
-    ...(env.GOOGLE_GEMINI_API_KEY && { geminiApiKey: env.GOOGLE_GEMINI_API_KEY }),
-  };
+  const ai = toAiConfig(env);
 
   return {
     env: env.NODE_ENV,

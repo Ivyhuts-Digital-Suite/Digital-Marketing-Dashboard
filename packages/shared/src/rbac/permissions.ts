@@ -78,9 +78,22 @@ export const PERMISSIONS = {
   CRM_RETENTION_MANAGE: 'crm:retention_manage',
 
   // AI
-  AI_ANALYZE: 'ai:analyze',
-  AI_RECOMMENDATIONS_READ: 'ai:recommendations_read',
-  AI_EXECUTE: 'ai:execute',
+  /** View Marketing Brain, research, strategies, analyses and recommendations (within record access). */
+  AI_READ: 'ai:read',
+  /** Run AI analyses and Marketing Brain refreshes. */
+  AI_USE: 'ai:use',
+  /** Edit and verify Marketing Brain facts. */
+  AI_MANAGE: 'ai:manage',
+  /** Create, save and archive research. */
+  AI_RESEARCH_MANAGE: 'ai:research_manage',
+  /** Generate, revise and archive strategies. */
+  AI_STRATEGY_MANAGE: 'ai:strategy_manage',
+  /** Accept / reject recommendations and strategy proposals (approval only, never execution). */
+  AI_RECOMMENDATIONS_REVIEW: 'ai:recommendations_review',
+  /** AI execution history, usage and cost. */
+  AI_USAGE_READ: 'ai:usage_read',
+  /** Budgets, agent configuration and redacted execution inspection. */
+  AI_SETTINGS_MANAGE: 'ai:settings_manage',
 
   // Analytics configuration: conversion definitions, alert thresholds, alert acknowledgement
   ANALYTICS_MANAGE: 'analytics:manage',
