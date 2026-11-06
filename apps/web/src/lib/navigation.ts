@@ -25,6 +25,7 @@ import {
   UsersRound,
   Wallet,
   WandSparkles,
+  Webhook,
   type LucideIcon,
 } from 'lucide-react';
 import { PERMISSIONS, type Permission } from '@mp/shared';
@@ -142,11 +143,17 @@ export const NAVIGATION: NavSection[] = [
         title: 'Leads',
         href: '/crm/leads',
         icon: UserPlus,
-        status: 'planned',
-        milestone: 'CRM',
+        status: 'available',
         permission: PERMISSIONS.LEADS_READ,
-        description: 'Inbound leads from ad platforms and forms.',
-        capabilities: ['Lead capture from Meta and Google lead forms', 'Assignment and qualification', 'Source attribution'],
+        description: 'Individual leads from lead forms, website forms and manual entry, with attribution.',
+      },
+      {
+        title: 'Lead Sources',
+        href: '/crm/lead-sources',
+        icon: Webhook,
+        status: 'available',
+        permission: PERMISSIONS.LEADS_READ,
+        description: 'Website forms, Google Ads lead forms and Meta lead ads, with ingestion monitoring.',
       },
       {
         title: 'Pipeline',
