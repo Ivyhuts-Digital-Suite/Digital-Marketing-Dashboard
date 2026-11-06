@@ -7,6 +7,8 @@ export interface MetaClientConfig {
   appSecret: string;
   redirectUri: string;
   graphApiVersion: string;
+  /** Additional OAuth scopes (Lead Ads permissions when META_LEAD_ADS_ENABLED=true). */
+  extraScopes?: readonly string[];
 }
 
 /** Read-only scopes. Both require Meta App Review (Advanced Access) for users outside the app's roles. */
@@ -123,7 +125,7 @@ export class MetaGraphClient {
       redirect_uri: this.config.redirectUri,
       state,
       response_type: 'code',
-      scope: META_SCOPES.join(','),
+      scope: [...META_SCOPES, ...(this.config.extraScopes ?? [])].join(','),
       auth_type: 'rerequest',
     }).toString();
     return url.toString();
@@ -199,6 +201,19 @@ export class MetaGraphClient {
     url.searchParams.set('appsecret_proof', this.appSecretProof(accessToken));
     url.searchParams.delete('access_token');
     return (await this.send<T>(url.toString(), { method: 'GET', headers: { Authorization: `Bearer ${accessToken.reveal()}` } })).body;
+  }
+
+  /** Form-encoded POST (e.g. Page webhook subscription). The token stays in the header. */
+  async post<T>(path: string, accessToken: SecretValue, params: Record<string, string> = {}): Promise<T> {
+    const url = new URL(`${this.graphUrl}${path}`);
+    url.searchParams.set('appsecret_proof', this.appSecretProof(accessToken));
+    return (
+      await this.send<T>(url.toString(), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken.reveal()}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(params).toString(),
+      })
+    ).body;
   }
 
   /**

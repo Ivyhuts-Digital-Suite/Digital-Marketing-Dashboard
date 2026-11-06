@@ -28,7 +28,17 @@ export const PERMISSIONS = {
 
   // Leads & CRM
   LEADS_READ: 'leads:read',
+  /** Manual lead entry and API imports. */
+  LEADS_CREATE: 'leads:create',
+  /** Edit contact details, status, owner and notes. */
+  LEADS_UPDATE: 'leads:update',
+  /** Duplicate resolution, attribution overrides, raw provider payload access, ingestion retries. */
   LEADS_MANAGE: 'leads:manage',
+  LEADS_EXPORT: 'leads:export',
+  /** Erasure of a lead's personal data (data-subject requests). */
+  LEADS_DELETE: 'leads:delete',
+  /** Configure lead sources: website forms, Google lead form webhooks, Meta Lead Ads pages. */
+  LEAD_SOURCES_MANAGE: 'lead_sources:manage',
   CRM_READ: 'crm:read',
   CRM_MANAGE: 'crm:manage',
 

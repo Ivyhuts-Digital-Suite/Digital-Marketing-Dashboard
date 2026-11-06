@@ -101,6 +101,15 @@ const rawServerEnvSchema = z.object({
   PERFORMANCE_SYNC_INTERVAL_MINUTES: z.preprocess(blankToUndefined, z.coerce.number().int().min(30).max(1440).default(360)),
   ANALYTICS_CACHE_TTL_SECONDS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(86_400).default(600)),
 
+  // Lead ingestion
+  /** Meta webhook verification token (the "Verify token" entered in the Meta app dashboard). */
+  META_WEBHOOK_VERIFY_TOKEN: optionalString,
+  /** Request the Lead Ads permissions during Meta OAuth (the app must have them, see docs). */
+  META_LEAD_ADS_ENABLED: z.preprocess(blankToUndefined, z.enum(['true', 'false']).default('false')),
+  LEAD_POLL_INTERVAL_MINUTES: z.preprocess(blankToUndefined, z.coerce.number().int().min(15).max(1440).default(60)),
+  LEAD_RAW_PAYLOAD_RETENTION_DAYS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(730).default(90)),
+  LEAD_FORM_RATE_LIMIT_PER_MINUTE: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(600).default(10)),
+
   // AI providers (planned)
   OPENAI_API_KEY: optionalString,
   ANTHROPIC_API_KEY: optionalString,
@@ -258,6 +267,18 @@ export interface ServerConfig {
     cacheTtlSeconds: number;
   };
   /** Present only when TOKEN_ENCRYPTION_KEY is set. The first key encrypts; all keys decrypt. */
+  leads: {
+    /** Meta webhook verify token; the Meta webhook is disabled without it. */
+    metaWebhookVerifyToken: string | undefined;
+    /** Whether Meta OAuth requests the Lead Ads permissions. */
+    metaLeadAdsEnabled: boolean;
+    /** Interval of the polling safety net for provider lead sources. */
+    pollIntervalMinutes: number;
+    /** Encrypted raw provider payloads are deleted after this many days. */
+    rawPayloadRetentionDays: number;
+    /** Public website-form submissions per client IP per form per minute. */
+    formRateLimitPerMinute: number;
+  };
   tokenVault: { keys: Buffer[] } | null;
   ai: { openaiApiKey?: string; anthropicApiKey?: string; geminiApiKey?: string };
   storage:
@@ -347,6 +368,13 @@ function toConfig(env: RawServerEnv): ServerConfig {
       refetchDays: env.PERFORMANCE_REFETCH_DAYS,
       syncIntervalMinutes: env.PERFORMANCE_SYNC_INTERVAL_MINUTES,
       cacheTtlSeconds: env.ANALYTICS_CACHE_TTL_SECONDS,
+    },
+    leads: {
+      metaWebhookVerifyToken: env.META_WEBHOOK_VERIFY_TOKEN,
+      metaLeadAdsEnabled: env.META_LEAD_ADS_ENABLED === 'true',
+      pollIntervalMinutes: env.LEAD_POLL_INTERVAL_MINUTES,
+      rawPayloadRetentionDays: env.LEAD_RAW_PAYLOAD_RETENTION_DAYS,
+      formRateLimitPerMinute: env.LEAD_FORM_RATE_LIMIT_PER_MINUTE,
     },
     tokenVault: env.TOKEN_ENCRYPTION_KEY
       ? {

@@ -4,3 +4,4 @@ export * from './users';
 export * from './organizations';
 export * from './integrations';
 export * from './analytics';
+export * from './leads';

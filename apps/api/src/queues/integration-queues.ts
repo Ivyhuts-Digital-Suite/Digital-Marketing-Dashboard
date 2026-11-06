@@ -14,14 +14,27 @@ export const INTEGRATION_QUEUES = {
   META_ADS: 'meta-ad-sync',
   GOOGLE_PERFORMANCE: 'google-ads-performance-sync',
   META_PERFORMANCE: 'meta-insights-sync',
+  /** Lead ingestion: processing of received events and provider polling. */
+  LEADS: 'lead-ingestion',
   SCHEDULER: 'integration-sync-scheduler',
 } as const;
 
 export type IntegrationQueueName = (typeof INTEGRATION_QUEUES)[keyof typeof INTEGRATION_QUEUES];
 export type SyncQueueName = Exclude<
   IntegrationQueueName,
-  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE
+  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS
 >;
+
+/** Lead jobs carry identifiers only; payloads stay (encrypted) in MongoDB. */
+export interface LeadEventJobData {
+  organizationId: string;
+  eventId: string;
+}
+
+export interface LeadPollJobData {
+  organizationId: string;
+  sourceId: string;
+}
 
 export function performanceQueueFor(provider: IntegrationProvider) {
   return provider === 'GOOGLE_ADS' ? INTEGRATION_QUEUES.GOOGLE_PERFORMANCE : INTEGRATION_QUEUES.META_PERFORMANCE;
@@ -126,11 +139,28 @@ export class IntegrationQueues {
     return { queued: !existing, jobId: job.id };
   }
 
+  /**
+   * Queues processing of one ingestion event. The job ID is derived from the event, so a
+   * repeated dispatch (webhook retry, recovery scan) never creates a second job while one exists.
+   */
+  async enqueueLeadEvent(data: LeadEventJobData): Promise<void> {
+    await this.queues[INTEGRATION_QUEUES.LEADS].add('process-event', data, { jobId: `lead-event__${data.eventId}`, attempts: 6, backoff: { type: 'exponential', delay: 15_000 } });
+  }
+
+  /** Queues a poll of one provider lead source (deduplicated per source). */
+  async enqueueLeadPoll(data: LeadPollJobData): Promise<{ queued: boolean }> {
+    const queue = this.queues[INTEGRATION_QUEUES.LEADS];
+    const dedupeId = `lead-poll__${data.organizationId}__${data.sourceId}`;
+    const existing = await queue.getDeduplicationJobId(dedupeId);
+    await queue.add('poll-source', data, { deduplication: { id: dedupeId }, attempts: 3 });
+    return { queued: !existing };
+  }
+
   /** Recent failed sync jobs for one organization (jobs are filtered by their tenant ID). */
   async failedJobs(organizationId: string, limit = 50): Promise<FailedSyncJob[]> {
     const results: FailedSyncJob[] = [];
     for (const [key, name] of Object.entries(INTEGRATION_QUEUES)) {
-      if (key === 'SCHEDULER') continue;
+      if (key === 'SCHEDULER' || key === 'LEADS') continue;
       const jobs = await this.queues[name].getFailed(0, 200);
       for (const job of jobs) {
         const data = job.data as SyncJobData & { mode?: string };
@@ -152,7 +182,7 @@ export class IntegrationQueues {
   }
 
   /** Registers (or updates) the repeating scheduler job. Idempotent across restarts. */
-  async ensureSchedule(intervalMinutes: number, performanceIntervalMinutes?: number): Promise<void> {
+  async ensureSchedule(intervalMinutes: number, performanceIntervalMinutes?: number, leadPollIntervalMinutes?: number): Promise<void> {
     const scheduler = this.queues[INTEGRATION_QUEUES.SCHEDULER];
     await scheduler.upsertJobScheduler(
       'scheduled-integration-sync',
@@ -164,6 +194,19 @@ export class IntegrationQueues {
         'scheduled-performance-sync',
         { every: performanceIntervalMinutes * 60_000 },
         { name: 'enqueue-performance-syncs', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } },
+      );
+    }
+    if (leadPollIntervalMinutes) {
+      await scheduler.upsertJobScheduler(
+        'scheduled-lead-polling',
+        { every: leadPollIntervalMinutes * 60_000 },
+        { name: 'enqueue-lead-polls', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } },
+      );
+      // Recovery of unfinished events and raw-payload retention.
+      await scheduler.upsertJobScheduler(
+        'lead-maintenance',
+        { every: 5 * 60_000 },
+        { name: 'lead-maintenance', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } },
       );
     }
   }

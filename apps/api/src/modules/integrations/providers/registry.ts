@@ -2,6 +2,7 @@ import type { IntegrationProvider } from '@mp/shared';
 import type { ServerConfig } from '../../../config';
 import { GoogleAdsProvider } from './google/google-ads.provider';
 import { MetaAdsProvider } from './meta/meta.provider';
+import { META_LEAD_SCOPES } from '../../leads/sources/meta-lead-ads';
 import type { FetchLike } from './provider-error';
 import type { AdvertisingProvider } from './types';
 
@@ -36,7 +37,7 @@ export function createProviderRegistry(config: ServerConfig, fetchImpl: FetchLik
   } else if (!vaultReady) {
     reasons.set('META_ADS', 'TOKEN_ENCRYPTION_KEY is not configured on this server.');
   } else {
-    providers.set('META_ADS', new MetaAdsProvider(meta, fetchImpl));
+    providers.set('META_ADS', new MetaAdsProvider({ ...meta, ...(config.leads.metaLeadAdsEnabled && { extraScopes: META_LEAD_SCOPES }) }, fetchImpl));
   }
 
   return {

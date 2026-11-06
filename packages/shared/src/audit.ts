@@ -32,6 +32,23 @@ export const AUDIT_ACTIONS = {
   PERFORMANCE_EXPORT: 'performance.export',
   ANALYTICS_SETTINGS_UPDATE: 'analytics.settings_update',
   ALERT_ACKNOWLEDGE: 'alert.acknowledge',
+  LEAD_CREATE: 'lead.create',
+  LEAD_INGEST: 'lead.ingest',
+  LEAD_MERGE_SUBMISSION: 'lead.merge_submission',
+  LEAD_UPDATE: 'lead.update',
+  LEAD_ASSIGN: 'lead.assign',
+  LEAD_ATTRIBUTION_UPDATE: 'lead.attribution_update',
+  LEAD_DUPLICATE_RESOLVE: 'lead.duplicate_resolve',
+  LEAD_RAW_PAYLOAD_VIEW: 'lead.raw_payload_view',
+  LEAD_ERASE: 'lead.erase',
+  LEAD_EXPORT: 'lead.export',
+  LEAD_IMPORT: 'lead.import',
+  LEAD_SOURCE_CREATE: 'lead_source.create',
+  LEAD_SOURCE_UPDATE: 'lead_source.update',
+  LEAD_SOURCE_KEY_ROTATE: 'lead_source.key_rotate',
+  LEAD_SOURCE_PAGE_SUBSCRIBE: 'lead_source.page_subscribe',
+  LEAD_INGESTION_RETRY: 'lead_ingestion.retry',
+  LEAD_ATTRIBUTION_SETTINGS_UPDATE: 'lead_attribution.settings_update',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -47,5 +64,8 @@ export const AUDIT_RESOURCE_TYPES = [
   'Campaign',
   'AnalyticsSettings',
   'PerformanceAlert',
+  'Lead',
+  'LeadSource',
+  'LeadIngestionEvent',
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];

@@ -6,3 +6,4 @@ export * from './rbac/roles';
 export * from './rbac/permissions';
 export * from './rbac/role-permissions';
 export * from './analytics';
+export * from './leads';

@@ -14,3 +14,7 @@ export { PerformanceMetricModel } from './modules/performance/models/performance
 export { PerformanceSyncRunModel } from './modules/performance/models/performance-sync-run.model';
 export { PerformanceAlertModel } from './modules/performance/models/performance-alert.model';
 export { AnalyticsSettingsModel } from './modules/performance/models/analytics-settings.model';
+export { LeadModel } from './modules/leads/models/lead.model';
+export { LeadIdentityModel } from './modules/leads/models/lead-identity.model';
+export { LeadSourceModel } from './modules/leads/models/lead-source.model';
+export { LeadIngestionEventModel } from './modules/leads/models/lead-ingestion-event.model';

@@ -1,7 +1,7 @@
 import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../../lib/logger';
-import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData } from '../../../queues/integration-queues';
+import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData, type LeadEventJobData, type LeadPollJobData } from '../../../queues/integration-queues';
 import type { AlertService } from '../../performance/alerts/alert.service';
 import { enqueuePerformanceSyncs } from '../../performance/sync/performance-scheduler';
 import type { PerformanceJobData, PerformanceSyncService } from '../../performance/sync/performance-sync.service';
@@ -51,16 +51,25 @@ const PERFORMANCE_CONCURRENCY: Record<string, number> = {
   [INTEGRATION_QUEUES.META_PERFORMANCE]: 2,
 };
 
+/** Lead ingestion handlers (module wiring lives in modules/leads). */
+export interface LeadWorkerHandlers {
+  processEvent: (data: LeadEventJobData, attempt: { isFinal: boolean }) => Promise<unknown>;
+  pollSource: (data: LeadPollJobData) => Promise<unknown>;
+  enqueuePolls: () => Promise<unknown>;
+  maintenance: () => Promise<unknown>;
+}
+
 /** Starts one worker per integration queue plus the scheduler worker. */
 export function startIntegrationWorkers(options: {
   connection: Redis;
   engine: SyncEngine;
   performance?: PerformanceSyncService;
   alerts?: AlertService;
+  leads?: LeadWorkerHandlers;
   queues: IntegrationQueues;
   logger: Logger;
 }): Worker[] {
-  const { connection, engine, performance, alerts, queues, logger } = options;
+  const { connection, engine, performance, alerts, leads, queues, logger } = options;
   const prefix = queues.prefix ? { prefix: queues.prefix } : {};
   const newWorker = <D>(name: string, processor: (job: Job<D>, token?: string) => Promise<unknown>, concurrency: number, lockMinutes: number) => {
     const worker = new Worker<D>(name, processor, {
@@ -86,10 +95,26 @@ export function startIntegrationWorkers(options: {
     for (const [name, concurrency] of Object.entries(PERFORMANCE_CONCURRENCY)) workers.push(newWorker(name, processor, concurrency, 15));
   }
 
+  if (leads) {
+    const processEvent = createProcessor<LeadEventJobData>((data, attempt) => leads.processEvent(data, attempt));
+    const pollSource = createProcessor<LeadPollJobData>((data) => leads.pollSource(data));
+    workers.push(
+      newWorker(
+        INTEGRATION_QUEUES.LEADS,
+        (job: Job<LeadEventJobData | LeadPollJobData>, token?: string) =>
+          job.name === 'poll-source' ? pollSource(job as Job<LeadPollJobData>, token) : processEvent(job as Job<LeadEventJobData>, token),
+        5,
+        5,
+      ),
+    );
+  }
+
   workers.push(
     newWorker(
       INTEGRATION_QUEUES.SCHEDULER,
       async (job: Job) => {
+        if (job.name === 'enqueue-lead-polls') return leads?.enqueuePolls();
+        if (job.name === 'lead-maintenance') return leads?.maintenance();
         if (job.name === 'enqueue-performance-syncs') {
           const summary = await enqueuePerformanceSyncs(queues, logger);
           const staleAccounts = alerts ? await alerts.evaluateStaleness() : 0;

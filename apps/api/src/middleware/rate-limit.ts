@@ -30,6 +30,29 @@ export interface RateLimiters {
  * instances; otherwise they are per-process (fine for a single instance / development).
  * Brute-force protection is layered with per-account lockout in AuthService.
  */
+/** A single named limiter (Redis-backed when available) with an optional custom key. */
+export function createRateLimiter(
+  name: string,
+  options: { windowMs: number; limit: number; keyGenerator?: Options['keyGenerator'] },
+  redis?: Redis,
+): RequestHandler {
+  const settings: Partial<Options> = {
+    windowMs: options.windowMs,
+    limit: options.limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, _res, next) => next(Errors.rateLimited()),
+    ...(options.keyGenerator && { keyGenerator: options.keyGenerator }),
+  };
+  if (redis) {
+    settings.store = new RedisStore({
+      prefix: `rl:${name}:`,
+      sendCommand: (command: string, ...args: string[]) => redis.call(command, ...args) as Promise<RedisReply>,
+    });
+  }
+  return rateLimit(settings);
+}
+
 export function createRateLimiters(settings: RateLimitSettings, redis?: Redis): RateLimiters {
   const make = (name: string, windowMs: number, limit: number): RequestHandler => {
     const options: Partial<Options> = {

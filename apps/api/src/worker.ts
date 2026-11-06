@@ -5,6 +5,8 @@ import { SyncEngine } from './modules/integrations/sync/sync-engine';
 import { startIntegrationWorkers } from './modules/integrations/sync/sync-processors';
 import { AlertService } from './modules/performance/alerts/alert.service';
 import { PerformanceSyncService } from './modules/performance/sync/performance-sync.service';
+import { LeadPollingService } from './modules/leads/events/lead-polling.service';
+import { createLeadModule } from './modules/leads/lead.routes';
 import { QUEUE_NAMES, type EmailJobData } from './queues';
 
 /**
@@ -46,15 +48,29 @@ async function main() {
     alerts,
     config: config.performance,
   });
+  const leadModule = createLeadModule(ctx);
+  const leadQueues = ctx.queues.integrations;
   const integrationWorkers = startIntegrationWorkers({
     connection: ctx.redis,
     engine,
     performance,
     alerts,
+    leads: {
+      processEvent: (data, attempt) => leadModule.events.process(data.organizationId, data.eventId, attempt),
+      pollSource: (data) => leadModule.polling.poll(data.organizationId, data.sourceId),
+      enqueuePolls: () => LeadPollingService.enqueueAll(leadQueues, ctx.logger),
+      maintenance: async () => ({
+        recovered: await leadModule.events.recover(),
+        payloadsPurged: await leadModule.events.purgeRawPayloads(config.leads.rawPayloadRetentionDays),
+      }),
+    },
     queues: ctx.queues.integrations,
     logger: ctx.logger,
   });
-  await ctx.queues.integrations.ensureSchedule(config.integrations.syncIntervalMinutes, config.performance.syncIntervalMinutes);
+  await ctx.queues.integrations.ensureSchedule(config.integrations.syncIntervalMinutes, config.performance.syncIntervalMinutes, config.leads.pollIntervalMinutes);
+  // Startup recovery: anything received but unfinished before a restart is processed again.
+  const recovered = await leadModule.events.recover();
+  if (recovered) ctx.logger.info({ recovered }, 'Re-queued unfinished lead ingestion events');
 
   ctx.logger.info(
     {

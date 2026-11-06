@@ -18,6 +18,7 @@ import { createMemberRouter } from './modules/members/member.routes';
 import { createOrganizationRouter } from './modules/organizations/organization.routes';
 import { createUserRouter } from './modules/users/user.routes';
 import { createAnalyticsRouters } from './modules/performance/performance.routes';
+import { createLeadModule, createLeadRouters, createLeadWebhookRouter, createPublicFormRouter } from './modules/leads/lead.routes';
 
 export interface AppOptions {
   rateLimits?: Partial<RateLimitSettings>;
@@ -38,6 +39,14 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   app.use(requestId());
   app.use(requestLogger(ctx.logger));
   app.use(helmet());
+
+  // External callers (client websites, Google, Meta) — mounted before the dashboard's CORS and
+  // CSRF origin checks, which only trust the web app. They use their own body parsing, rate
+  // limits and per-form CORS, and never accept cookies or organization IDs.
+  const leadModule = createLeadModule(ctx);
+  app.use(`${API_PREFIX}/public/forms`, createPublicFormRouter(ctx, leadModule));
+  app.use(`${API_PREFIX}/webhooks`, createLeadWebhookRouter(ctx, leadModule));
+
   app.use(cors(corsOptions(config.cors.allowedOrigins)));
   app.use(express.json({ limit: BODY_LIMIT, strict: true }));
   app.use(cookieParser());
@@ -60,6 +69,10 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   api.use('/analytics', analyticsRouter);
   api.use('/campaigns', campaignsRouter);
   api.use('/performance', performanceRouter);
+  const { leadsRouter, sourcesRouter, ingestionRouter } = createLeadRouters(ctx, leadModule);
+  api.use('/leads', leadsRouter);
+  api.use('/lead-sources', sourcesRouter);
+  api.use('/lead-ingestion', ingestionRouter);
 
   app.use(API_PREFIX, api);
   app.use(notFoundHandler);
