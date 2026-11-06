@@ -1,8 +1,14 @@
 import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { Suspense } from 'react';
+import { LoadingState } from '@/components/ui/states';
+import { ActivitiesPage } from '@/features/crm/activities';
 
-export const metadata: Metadata = { title: 'Activities' };
+export const metadata: Metadata = { title: 'Tasks & meetings' };
 
 export default function Page() {
-  return <ModulePlaceholder href="/crm/activities" />;
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <ActivitiesPage />
+    </Suspense>
+  );
 }

@@ -25,6 +25,8 @@ describe('navigation', () => {
     expect(matchNavItem('/marketing-analytics/alerts')?.item.title).toBe('Performance Alerts');
     expect(matchNavItem('/crm/leads/0123456789abcdef01234567')?.item.title).toBe('Leads');
     expect(matchNavItem('/crm/leads/reconciliation')?.item.title).toBe('Leads');
+    expect(matchNavItem('/crm/deals/0123456789abcdef01234567')?.item.title).toBe('Deals');
+    expect(matchNavItem('/crm')?.item.title).toBe('CRM Overview');
     expect(matchNavItem('/nowhere')).toBeUndefined();
   });
 
@@ -40,8 +42,16 @@ describe('navigation', () => {
       '/campaigns/google-ads',
       '/campaigns/meta-ads',
       '/campaigns/budget',
+      '/crm',
       '/crm/leads',
       '/crm/lead-sources',
+      '/crm/contacts',
+      '/crm/companies',
+      '/crm/deals',
+      '/crm/pipeline',
+      '/crm/activities',
+      '/crm/reports',
+      '/crm/settings',
       '/workspace/organizations',
       '/workspace/team',
       '/workspace/integrations',
@@ -49,8 +59,7 @@ describe('navigation', () => {
     ]);
     // Later milestones stay honest placeholders.
     expect(items.find((i) => i.href === '/campaigns/creatives')?.status).toBe('planned');
-    expect(items.find((i) => i.href === '/crm/pipeline')?.status).toBe('planned');
-    expect(items.find((i) => i.href === '/crm/contacts')?.status).toBe('planned');
+    expect(items.find((i) => i.href === '/intelligence/ai-analyst')?.status).toBe('planned');
   });
 });
 

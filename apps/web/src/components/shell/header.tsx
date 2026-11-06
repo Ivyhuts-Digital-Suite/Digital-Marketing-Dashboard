@@ -1,23 +1,29 @@
-'use client';
+"use client";
 
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useQueryClient } from '@tanstack/react-query';
-import { Bell, ChevronRight, LogOut, Menu, Settings } from 'lucide-react';
-import { apiRequest } from '@/lib/api-client';
-import { matchNavItem } from '@/lib/navigation';
-import { useWorkspace } from '@/lib/session';
-import { Avatar } from '@/components/ui/primitives';
-import { MenuItem, MenuSeparator, PopoverMenu } from '@/components/ui/menu';
-import { EmptyState } from '@/components/ui/states';
-import { AlertsPopoverContent, useOpenAlertCount } from '@/features/analytics/alerts';
-import { ThemeToggle } from './theme';
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { Bell, ChevronRight, LogOut, Menu, Settings } from "lucide-react";
+import { apiRequest } from "@/lib/api-client";
+import { matchNavItem } from "@/lib/navigation";
+import { useWorkspace } from "@/lib/session";
+import { Avatar } from "@/components/ui/primitives";
+import { MenuItem, MenuSeparator, PopoverMenu } from "@/components/ui/menu";
+import { EmptyState } from "@/components/ui/states";
+import {
+  AlertsPopoverContent,
+  useOpenAlertCount,
+} from "@/features/analytics/alerts";
+import { ThemeToggle } from "./theme";
+import { TaskReminders, useReminderCount } from "@/features/crm/reminders";
 
 function Breadcrumbs() {
   const pathname = usePathname();
   const { organization } = useWorkspace();
   const match = matchNavItem(pathname);
-  const crumbs = [organization.name, match?.section, match?.item.title].filter(Boolean) as string[];
+  const crumbs = [organization.name, match?.section, match?.item.title].filter(
+    Boolean,
+  ) as string[];
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
@@ -25,14 +31,28 @@ function Breadcrumbs() {
         {crumbs.map((crumb, index) => {
           const last = index === crumbs.length - 1;
           return (
-            <li key={`${crumb}-${index}`} className={last ? 'min-w-0' : 'hidden min-w-0 items-center gap-1.5 sm:flex'}>
+            <li
+              key={`${crumb}-${index}`}
+              className={
+                last ? "min-w-0" : "hidden min-w-0 items-center gap-1.5 sm:flex"
+              }
+            >
               <span
-                className={last ? 'block truncate font-medium text-foreground' : 'truncate text-muted'}
-                aria-current={last ? 'page' : undefined}
+                className={
+                  last
+                    ? "block truncate font-medium text-foreground"
+                    : "truncate text-muted"
+                }
+                aria-current={last ? "page" : undefined}
               >
                 {crumb}
               </span>
-              {!last && <ChevronRight className="size-3.5 shrink-0 text-subtle" aria-hidden />}
+              {!last && (
+                <ChevronRight
+                  className="size-3.5 shrink-0 text-subtle"
+                  aria-hidden
+                />
+              )}
             </li>
           );
         })}
@@ -43,8 +63,16 @@ function Breadcrumbs() {
 
 function Notifications() {
   const { can } = useWorkspace();
-  const canSeeAlerts = can('campaigns:read');
+  const canSeeAlerts = can("campaigns:read");
   const openAlerts = useOpenAlertCount(canSeeAlerts);
+  const reminders = useReminderCount();
+  const badge = openAlerts + reminders;
+  const label = [
+    openAlerts && `${openAlerts} open alert${openAlerts === 1 ? "" : "s"}`,
+    reminders && `${reminders} task reminder${reminders === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <PopoverMenu
       label="Notifications"
@@ -54,28 +82,41 @@ function Notifications() {
         <button
           type="button"
           {...props}
-          aria-label={openAlerts ? `Notifications, ${openAlerts} open alert${openAlerts === 1 ? '' : 's'}` : 'Notifications'}
+          aria-label={label ? `Notifications, ${label}` : "Notifications"}
           className="relative inline-flex size-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
         >
           <Bell className="size-4" />
-          {openAlerts > 0 && (
-            <span className="absolute right-1 top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white" aria-hidden>
-              {openAlerts > 9 ? '9+' : openAlerts}
+          {badge > 0 && (
+            <span
+              className="absolute right-1 top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white"
+              aria-hidden
+            >
+              {badge > 9 ? "9+" : badge}
             </span>
           )}
         </button>
       )}
     >
-      {(close) =>
-        canSeeAlerts ? (
-          <AlertsPopoverContent onNavigate={close} />
-        ) : (
-          <div>
-            <p className="border-b border-border px-3 py-2.5 text-sm font-semibold text-foreground">Notifications</p>
-            <EmptyState icon={Bell} title="You're all caught up" description="Your role does not include campaign performance alerts." className="py-8" />
-          </div>
-        )
-      }
+      {(close) => (
+        <>
+          <TaskReminders onNavigate={close} />
+          {canSeeAlerts ? (
+            <AlertsPopoverContent onNavigate={close} />
+          ) : can("tasks:read") ? null : (
+            <div>
+              <p className="border-b border-border px-3 py-2.5 text-sm font-semibold text-foreground">
+                Notifications
+              </p>
+              <EmptyState
+                icon={Bell}
+                title="You're all caught up"
+                description="Your role does not include campaign performance alerts."
+                className="py-8"
+              />
+            </div>
+          )}
+        </>
+      )}
     </PopoverMenu>
   );
 }
@@ -87,9 +128,9 @@ function UserMenu() {
   const { user } = session;
 
   const signOut = async () => {
-    await apiRequest('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    await apiRequest("/auth/logout", { method: "POST" }).catch(() => undefined);
     queryClient.clear();
-    router.replace('/login');
+    router.replace("/login");
   };
 
   return (
@@ -109,14 +150,16 @@ function UserMenu() {
       {(close) => (
         <>
           <div className="px-2.5 py-2">
-            <p className="truncate text-sm font-medium text-foreground">{user.name}</p>
+            <p className="truncate text-sm font-medium text-foreground">
+              {user.name}
+            </p>
             <p className="truncate text-xs text-muted">{user.email}</p>
           </div>
           <MenuSeparator />
           <MenuItem
             onSelect={() => {
               close();
-              router.push('/workspace/settings#profile');
+              router.push("/workspace/settings#profile");
             }}
           >
             <Settings className="size-4 text-muted" aria-hidden />

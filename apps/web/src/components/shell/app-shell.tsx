@@ -42,9 +42,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <div className="flex min-h-dvh flex-col lg:pl-(--sidebar-width)">
+      <div className="flex min-h-dvh min-w-0 flex-col lg:pl-(--sidebar-width)">
         <Header onOpenNavigation={() => setMobileOpen(true)} />
-        <main id="main" className="flex-1">
+        <main id="main" className="min-w-0 flex-1">
           {children}
         </main>
       </div>

@@ -17,6 +17,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/form';
 import { Alert, Badge, Card, CardHeader } from '@/components/ui/primitives';
 import { ErrorState, LoadingState } from '@/components/ui/states';
+import { LeadConversionCard } from '@/features/crm/conversion';
 import { useEraseLead, useLead, useLeadAttribution, useRawPayloads, useResolveDuplicate, useUpdateLead } from './api';
 import { CampaignPicker } from './campaign-picker';
 import { NoLeadAccess } from './leads-list-page';
@@ -505,6 +506,7 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
         </div>
 
         <div className="space-y-5">
+          <LeadConversionCard leadId={leadId} erased={l.erased} />
           <StatusOwnerCard lead={l} canEdit={canEdit} />
           <Card>
             <CardHeader title="Source & ingestion" />
