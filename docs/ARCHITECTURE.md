@@ -149,8 +149,28 @@ apps/web/src/features/analytics/ overview, campaigns, detail, platform, budget, 
 - **Shared math.** Derivations, comparisons and date presets live in `@mp/shared`, so the API and web compute identically. See [METRIC_DEFINITIONS.md](METRIC_DEFINITIONS.md) and [ANALYTICS_ENGINE.md](ANALYTICS_ENGINE.md).
 - **Worker-side ingestion** on dedicated queues with resumable backfill and a re-fetch window. See [PERFORMANCE_SYNCHRONIZATION.md](PERFORMANCE_SYNCHRONIZATION.md).
 
+## Lead ingestion and attribution (M4)
+
+```
+packages/shared/src/leads/       vocabulary · normalization (email, phone, UTM, click IDs) · channel classification · touch selection
+modules/leads/
+  ingestion/      LeadInput contract · normalization · LeadIngestionService (match → create | merge | flag, transactions)
+  sources/        website-forms · google-lead-forms (webhook + lead_form_submission_data) · meta-lead-ads (webhook, retrieval, Pages)
+  events/         LeadEventService (durable events, lease, retry, recovery, retention) · LeadPollingService
+  attribution/    LeadAttributionService (evidence-based first/last touch, manual)
+  models/         Lead · LeadIdentity · LeadSource · LeadIngestionEvent
+  lead.service.ts · lead-source.service.ts · lead.routes.ts (dashboard, /public/forms, /webhooks)
+apps/web/src/features/leads/     list, detail, manual entry, sources & monitoring, reconciliation
+```
+
+- **One pipeline, many adapters.** Every source produces a `LeadInput`; normalization, matching, attribution and persistence are shared. See [LEAD_INGESTION_ARCHITECTURE.md](LEAD_INGESTION_ARCHITECTURE.md).
+- **Store first, process after.** Deliveries are durable events before any processing; the worker (or inline processing without Redis) completes them, and recovery re-dispatches anything unfinished.
+- **External callers are isolated.** Public form and webhook routers are mounted before the dashboard's CORS/CSRF middleware, with their own parsing, rate limits and authentication (per-form origins, `X-Hub-Signature-256`, `google_key`); the organization always comes from server-side configuration.
+- **Evidence-based attribution** kept separate from platform-reported conversions. See [LEAD_ATTRIBUTION.md](LEAD_ATTRIBUTION.md) and [LEAD_DATA_PRIVACY.md](LEAD_DATA_PRIVACY.md).
+
 ## Out of scope so far (by design)
 
-Campaign creation/editing, budget changes, pause/resume, lead ingestion, CRM entities,
-AI agents and AI analysis, report builder, email verification and password reset. The permission catalog,
+Campaign creation/editing, budget changes, pause/resume, CRM contacts / companies / deals /
+pipelines / tasks, email or messaging automation, AI scoring, agents and analysis, report
+builder, email verification and password reset. The permission catalog,
 provider interface and queue registry are shaped so these slot in without restructuring.

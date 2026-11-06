@@ -99,6 +99,17 @@ Failure:
 | `GET /performance/sync/status` | ✓ + org | `campaigns:read` | Per selected account: status, coverage, last success, last error, latest run |
 | `GET /performance/alerts` · `POST /performance/alerts/:alertId/acknowledge` | ✓ + org | `campaigns:read` · `analytics:manage` | `?status&types&page&limit`; acknowledge is audited |
 | `GET /performance/export?type=accounts\|campaigns\|ad_groups\|ads\|daily\|platforms` | ✓ + org | `campaigns:read` + `reports:read` | CSV (UTF-8 BOM) honouring the analytics filters and `campaignId`; audited |
+| `GET /leads` · `GET /leads/:leadId` | ✓ + org | `leads:read` | Filters `search, sourceTypes, providers, sourceIds, campaignIds, attributionStatuses, statuses, owners, duplicate, from, to`; `sort, order, page, limit` |
+| `POST /leads` · `POST /leads/import` | ✓ + org | `leads:create` | Manual entry (never auto-merged; possible duplicates flagged) · batch import ≤ 100, idempotent on `externalId` |
+| `PATCH /leads/:leadId` | ✓ + org | `leads:update` | Optional `version` → 409 on concurrent edits; audited (field names only) |
+| `POST /leads/:leadId/attribution` · `POST /leads/:leadId/duplicate-resolution` · `GET /leads/:leadId/raw-payloads` | ✓ + org | `leads:manage` | Audited |
+| `DELETE /leads/:leadId` | ✓ + org | `leads:delete` | Erasure of personal data; audited |
+| `GET /leads/export` | ✓ + org | `leads:export` | CSV, same filters as the list; audited |
+| `GET /leads/reconciliation?from&to` · `GET`/`PUT /leads/attribution-settings` | ✓ + org | `leads:read` (+ `campaigns:read`) / `leads:manage` | |
+| `/lead-sources` (`GET`, `POST`, `PATCH /:id`, `POST /:id/rotate-key`, `POST /:id/meta/subscribe`, `POST /:id/poll`, `GET /meta/pages`) | ✓ + org | `leads:read` / `lead_sources:manage` | Status, health, webhook configuration |
+| `GET /lead-ingestion/events` · `POST /lead-ingestion/events/:eventId/retry` | ✓ + org | `leads:manage` | Ingestion log and manual retry |
+| `GET /public/forms/:formKey` · `POST /public/forms/:formKey/submissions` | **public** | – | Per-form CORS, rate limit, spam hooks; 202 on receipt. See [WEBSITE_FORM_INTEGRATION.md](WEBSITE_FORM_INTEGRATION.md) |
+| `GET`/`POST /webhooks/meta/leadgen` · `POST /webhooks/google-ads/leads/:sourceKey` | **provider** | – | Verification token / `X-Hub-Signature-256` / `google_key`. Mounted before the dashboard CORS/CSRF middleware |
 
 Tokens never appear in any response. Provider access is **read-only**; there are no
 endpoints that change campaigns, budgets or ads.

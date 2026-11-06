@@ -40,7 +40,12 @@ SR = Sales Representative, V = Viewer.
 | `campaigns:pause_resume` | ✓ | ✓ | ✓ | | | | |
 | `campaigns:create` | *reserved — granted to no role* | | | | | | |
 | `leads:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `leads:manage` | ✓ | ✓ | | | ✓ | ✓ | |
+| `leads:create` | ✓ | ✓ | ✓ | | ✓ | ✓ | |
+| `leads:update` | ✓ | ✓ | ✓ | | ✓ | ✓ | |
+| `leads:manage` | ✓ | ✓ | ✓ | | ✓ | | |
+| `leads:export` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
+| `leads:delete` | ✓ | ✓ | | | | | |
+| `lead_sources:manage` | ✓ | ✓ | ✓ | | | | |
 | `crm:read` | ✓ | ✓ | | | ✓ | ✓ | ✓ |
 | `crm:manage` | ✓ | ✓ | | | ✓ | ✓ | |
 | `ai:analyze` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
@@ -83,6 +88,23 @@ grants, and no endpoint uses it. Campaign creation is not implemented.
 
 The web app hides controls a member cannot use (sync, acknowledge, settings save, export);
 the API enforces the same permissions.
+
+## Lead permissions (M4)
+
+| Action | Permission |
+|---|---|
+| View leads, lead detail, sources and health, reconciliation (+ `campaigns:read`) | `leads:read` |
+| Manual entry, API import | `leads:create` |
+| Edit contact details, status, owner, notes, consent | `leads:update` |
+| Duplicate resolution, attribution overrides and recalculation, attribution settings, raw provider payloads, ingestion log and retries | `leads:manage` |
+| CSV export (audited) | `leads:export` |
+| Erase a lead's personal data (audited) | `leads:delete` |
+| Create / change lead sources, rotate webhook keys, link Meta Pages, poll | `lead_sources:manage` |
+
+Least privilege: Sales Representatives create and work leads but cannot export, resolve
+duplicates or see raw payloads (`leads:manage` was removed from them in M4, since it now
+covers raw payload access). Marketing Analysts read and export. Only Owners and Admins
+erase.
 
 ## Integration permissions
 

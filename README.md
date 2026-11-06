@@ -16,7 +16,19 @@ read-only towards the ad platforms.
 > configured in this environment. The pipeline is tested with fake provider responses and
 > the UI was reviewed with clearly labeled synthetic fixtures, never presented as real data.
 
-CRM and AI modules are later milestones and appear in the UI as clearly marked placeholders.
+**Milestone 04 — Lead ingestion & attribution** adds individual leads from **website forms**
+(public endpoint with per-form CORS, rate limits and spam hooks), **Google Ads lead forms**
+(webhook + API polling), **Meta lead ads** (signed webhooks + Graph retrieval), **manual entry**
+and **API import**, all through one normalization / de-duplication / attribution pipeline with
+durable, retryable ingestion. The Leads section has list, detail, sources & monitoring and a
+reconciliation of CRM leads against platform-reported leads.
+
+> Live Google and Meta **lead** delivery is also pending verification for the same reason
+> (no credentials); website forms and manual entry were verified end to end in a browser.
+
+Full CRM (contacts, companies, deals, pipeline) and AI modules are later milestones and appear
+in the UI as clearly marked placeholders. Run `npm run dev:worker` alongside `npm run dev`:
+background synchronization and lead processing run in the worker.
 
 ## Quick start
 

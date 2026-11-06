@@ -73,7 +73,7 @@ clear message if the deployment does not support transactions.
 - **Packages**: unit tests for env validation (`config`), the RBAC matrix (`shared`) and
   schemas (`validators`).
 - **Web**: unit tests for redirect safety, navigation, form-error mapping, chart bucketing, analytics formatting, empty-state classification and trend pivoting.
-- **Browser review** (`e2e/`): `ui-review.mjs` (M1/M2 flows) and `analytics-review.mjs` (analytics pages, 96 checks). The analytics review needs data: `npx tsx e2e/seed-performance-fixture.mts <apiUrl> <mongoUri> <email> <password>` seeds **labeled synthetic** Google/Meta data and refuses any database whose name does not contain `ui_review`. Drop that database afterwards.
+- **Browser review** (`e2e/`): `ui-review.mjs` (M1/M2 flows), `analytics-review.mjs` (analytics pages, 96 checks) and `leads-review.mjs` (Leads section, 53 checks; seed with `npx tsx e2e/seed-lead-fixture.mts <apiUrl> <webOrigin> <mongoUri> <ownerEmail> <viewerEmail> <password>`, which drives the real API pipeline and also refuses databases without `ui_review` in the name). The analytics review needs data: `npx tsx e2e/seed-performance-fixture.mts <apiUrl> <mongoUri> <email> <password>` seeds **labeled synthetic** Google/Meta data and refuses any database whose name does not contain `ui_review`. Drop that database afterwards.
 
 | Suite | Covers |
 |---|---|
@@ -90,6 +90,8 @@ clear message if the deployment does not support transactions.
 | `performance-sync.test.ts` | performance backfill / resume / incremental re-fetch, idempotent upserts, partition replacement, partial failures, rate limits, Meta action de-duplication, Google lead categories |
 | `analytics-api.test.ts` | KPIs, currency separation, comparisons, trends, campaigns list/detail, platform pages, budget, alerts + acknowledge, settings recompute, exports, permissions, tenant isolation |
 | `analytics-cache.test.ts` | stable cache keys, Redis-down fallback, real-Redis caching per organization and invalidation |
+| `leads.test.ts` | website forms (CORS, origin, spam, consent, custom fields, rate limit, org-ID spoofing), dedupe (email/phone/possible, concurrency, cross-org), Google webhook (key, idempotency, test data, raw payload encryption) and API polling, Meta webhook (verification, signatures, retrieval, permission failure + retry, polling, Page uniqueness), manual entry, permissions, optimistic concurrency, raw payload access, export, duplicate merge, attribution model change, erasure, tenant isolation, monitoring, reconciliation, crash recovery, retention, no PII in logs |
+| `leads-queue-redis.test.ts` | real Redis: webhook → queue → worker, job de-duplication, rate-limit hand-back, scheduled polling, recovery through maintenance |
 | `security-health.test.ts` | health/readiness (incl. Redis down → 503), envelopes, headers, NoSQL/prototype injection, body limits, CORS, CSRF origin check |
 | `database.test.ts` | connection lifecycle + fail-fast, hidden fields, unique indexes, tenant guard, append-only audit log, critical audit writes |
 | `unit.test.ts` | redaction, mailer delivery strategy |

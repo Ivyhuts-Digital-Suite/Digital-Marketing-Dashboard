@@ -93,6 +93,18 @@ All three credential variables or none. Setup: [META_ADS_INTEGRATION.md](META_AD
 
 See [PERFORMANCE_SYNCHRONIZATION.md](PERFORMANCE_SYNCHRONIZATION.md) and [ANALYTICS_ENGINE.md](ANALYTICS_ENGINE.md).
 
+## Lead ingestion
+
+| Variable | Default | Description |
+|---|---|---|
+| `META_WEBHOOK_VERIFY_TOKEN` | — | Random string entered as the *Verify token* of the Meta app's Page webhook. Without it the Meta leadgen webhook refuses verification. Signatures are checked with `META_APP_SECRET`. |
+| `META_LEAD_ADS_ENABLED` | `false` | `true` adds `leads_retrieval`, `pages_show_list`, `pages_read_engagement`, `pages_manage_metadata`, `pages_manage_ads` to the Meta OAuth request. Enable only after the Meta app has these permissions (App Review for people outside the app's roles). |
+| `LEAD_POLL_INTERVAL_MINUTES` | `60` | Interval of the polling safety net for Google lead form sources (with selected accounts) and Meta Pages (15–1440). Read by the worker. |
+| `LEAD_RAW_PAYLOAD_RETENTION_DAYS` | `90` | Raw provider/form payloads (encrypted with `TOKEN_ENCRYPTION_KEY`) are purged after this many days (1–730). |
+| `LEAD_FORM_RATE_LIMIT_PER_MINUTE` | `10` | Public website-form submissions per client IP per form per minute (Redis-backed when `REDIS_URL` is set). |
+
+See [LEAD_INGESTION_ARCHITECTURE.md](LEAD_INGESTION_ARCHITECTURE.md), [META_LEAD_ADS_INGESTION.md](META_LEAD_ADS_INGESTION.md) and [LEAD_DATA_PRIVACY.md](LEAD_DATA_PRIVACY.md).
+
 ## AI providers — planned (AI milestone)
 
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_GEMINI_API_KEY`. Optional and independent;
