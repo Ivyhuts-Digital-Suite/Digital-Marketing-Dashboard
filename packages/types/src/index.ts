@@ -2,3 +2,4 @@ export * from './api';
 export * from './domain';
 export * from './analytics';
 export * from './leads';
+export * from './crm';

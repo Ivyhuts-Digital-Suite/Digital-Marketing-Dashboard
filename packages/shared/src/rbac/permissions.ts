@@ -39,8 +39,43 @@ export const PERMISSIONS = {
   LEADS_DELETE: 'leads:delete',
   /** Configure lead sources: website forms, Google lead form webhooks, Meta Lead Ads pages. */
   LEAD_SOURCES_MANAGE: 'lead_sources:manage',
-  CRM_READ: 'crm:read',
-  CRM_MANAGE: 'crm:manage',
+
+  // CRM (M5). Record-level visibility: without CRM_ACCESS_ALL a member sees only CRM records
+  // (leads, contacts, companies, deals, tasks, meetings) they own, are assigned or that were
+  // shared with them.
+  CONTACTS_READ: 'contacts:read',
+  CONTACTS_CREATE: 'contacts:create',
+  CONTACTS_UPDATE: 'contacts:update',
+  /** Erasure / anonymization of a contact's personal data. */
+  CONTACTS_DELETE: 'contacts:delete',
+  COMPANIES_READ: 'companies:read',
+  COMPANIES_CREATE: 'companies:create',
+  COMPANIES_UPDATE: 'companies:update',
+  /** Archive a company (companies are never hard-deleted). */
+  COMPANIES_DELETE: 'companies:delete',
+  DEALS_READ: 'deals:read',
+  DEALS_CREATE: 'deals:create',
+  DEALS_UPDATE: 'deals:update',
+  /** Archive an open or lost deal (won deals are financial history and stay). */
+  DEALS_DELETE: 'deals:delete',
+  /** Override the stage's default win probability on a deal. */
+  DEALS_SET_PROBABILITY: 'deals:set_probability',
+  PIPELINES_MANAGE: 'pipelines:manage',
+  TASKS_READ: 'tasks:read',
+  TASKS_CREATE: 'tasks:create',
+  TASKS_UPDATE: 'tasks:update',
+  MEETINGS_READ: 'meetings:read',
+  MEETINGS_CREATE: 'meetings:create',
+  MEETINGS_UPDATE: 'meetings:update',
+  NOTES_CREATE: 'notes:create',
+  CRM_REPORTS_READ: 'crm_reports:read',
+  CRM_EXPORT: 'crm:export',
+  /** Organization-wide visibility of CRM records (otherwise: owned / assigned / shared only). */
+  CRM_ACCESS_ALL: 'crm:access_all',
+  /** Change record owners and sharing. */
+  CRM_ASSIGN: 'crm:assign',
+  /** Retention policy and runs. */
+  CRM_RETENTION_MANAGE: 'crm:retention_manage',
 
   // AI
   AI_ANALYZE: 'ai:analyze',

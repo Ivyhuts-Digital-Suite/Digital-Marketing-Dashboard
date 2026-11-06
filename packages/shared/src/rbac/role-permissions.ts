@@ -3,6 +3,30 @@ import { ROLE_RANK, type OrganizationRole, type PlatformRole } from './roles';
 
 const BASE_MEMBER: Permission[] = [P.ORGANIZATION_READ, P.MEMBERS_READ];
 
+/** Read-only, organization-wide CRM visibility (marketing roles and viewers). */
+const CRM_READ_ONLY: Permission[] = [P.CONTACTS_READ, P.COMPANIES_READ, P.DEALS_READ, P.TASKS_READ, P.MEETINGS_READ, P.CRM_REPORTS_READ, P.CRM_ACCESS_ALL];
+
+/** Day-to-day sales work on records the member can see. */
+const CRM_SALES_WORK: Permission[] = [
+  P.CONTACTS_READ,
+  P.CONTACTS_CREATE,
+  P.CONTACTS_UPDATE,
+  P.COMPANIES_READ,
+  P.COMPANIES_CREATE,
+  P.COMPANIES_UPDATE,
+  P.DEALS_READ,
+  P.DEALS_CREATE,
+  P.DEALS_UPDATE,
+  P.TASKS_READ,
+  P.TASKS_CREATE,
+  P.TASKS_UPDATE,
+  P.MEETINGS_READ,
+  P.MEETINGS_CREATE,
+  P.MEETINGS_UPDATE,
+  P.NOTES_CREATE,
+  P.CRM_REPORTS_READ,
+];
+
 export const ROLE_PERMISSIONS: Record<OrganizationRole, readonly Permission[]> = {
   ORGANIZATION_OWNER: GRANTABLE_PERMISSIONS,
   ADMIN: GRANTABLE_PERMISSIONS.filter((p) => p !== P.ORGANIZATION_ARCHIVE),
@@ -20,6 +44,7 @@ export const ROLE_PERMISSIONS: Record<OrganizationRole, readonly Permission[]> =
     P.LEADS_MANAGE,
     P.LEADS_EXPORT,
     P.LEAD_SOURCES_MANAGE,
+    ...CRM_READ_ONLY,
     P.AI_ANALYZE,
     P.AI_RECOMMENDATIONS_READ,
     P.AI_EXECUTE,
@@ -33,6 +58,7 @@ export const ROLE_PERMISSIONS: Record<OrganizationRole, readonly Permission[]> =
     P.CAMPAIGNS_READ,
     P.LEADS_READ,
     P.LEADS_EXPORT,
+    ...CRM_READ_ONLY,
     P.AI_ANALYZE,
     P.AI_RECOMMENDATIONS_READ,
     P.REPORTS_READ,
@@ -46,15 +72,22 @@ export const ROLE_PERMISSIONS: Record<OrganizationRole, readonly Permission[]> =
     P.LEADS_UPDATE,
     P.LEADS_MANAGE,
     P.LEADS_EXPORT,
-    P.CRM_READ,
-    P.CRM_MANAGE,
+    ...CRM_SALES_WORK,
+    P.CRM_ACCESS_ALL,
+    P.CRM_ASSIGN,
+    P.CRM_EXPORT,
+    P.DEALS_SET_PROBABILITY,
+    P.DEALS_DELETE,
+    P.COMPANIES_DELETE,
+    P.PIPELINES_MANAGE,
     P.AI_ANALYZE,
     P.AI_RECOMMENDATIONS_READ,
     P.REPORTS_READ,
     P.REPORTS_MANAGE,
   ],
-  SALES_REPRESENTATIVE: [...BASE_MEMBER, P.LEADS_READ, P.LEADS_CREATE, P.LEADS_UPDATE, P.CRM_READ, P.CRM_MANAGE, P.REPORTS_READ],
-  VIEWER: [...BASE_MEMBER, P.INTEGRATIONS_READ, P.CAMPAIGNS_READ, P.LEADS_READ, P.CRM_READ, P.REPORTS_READ],
+  // Record-level access: no CRM_ACCESS_ALL, so representatives see their own / shared records.
+  SALES_REPRESENTATIVE: [...BASE_MEMBER, P.LEADS_READ, P.LEADS_CREATE, P.LEADS_UPDATE, ...CRM_SALES_WORK, P.REPORTS_READ],
+  VIEWER: [...BASE_MEMBER, P.INTEGRATIONS_READ, P.CAMPAIGNS_READ, P.LEADS_READ, ...CRM_READ_ONLY, P.REPORTS_READ],
 };
 
 export function permissionsForRole(role: OrganizationRole): readonly Permission[] {
