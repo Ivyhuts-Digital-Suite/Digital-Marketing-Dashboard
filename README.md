@@ -3,7 +3,7 @@
 Multi-tenant platform combining **digital advertising management** (Google Ads, Meta Ads),
 a **sales CRM** and **AI marketing intelligence**.
 
-Current state: **Milestone 03 — Campaign performance engine & marketing analytics.** On top
+Current state: **Milestone 05 — Sales CRM** (summary below). Milestone 03 — campaign performance engine & marketing analytics: on top
 of the M1 foundation (authentication, organizations, RBAC, tenant isolation, audit logging)
 and M2 integrations (Google Ads and Meta Ads OAuth, account selection, read-only metadata
 sync, encrypted tokens), the platform imports **daily performance data** (historical
@@ -26,8 +26,16 @@ reconciliation of CRM leads against platform-reported leads.
 > Live Google and Meta **lead** delivery is also pending verification for the same reason
 > (no credentials); website forms and manual entry were verified end to end in a browser.
 
-Full CRM (contacts, companies, deals, pipeline) and AI modules are later milestones and appear
-in the UI as clearly marked placeholders. Run `npm run dev:worker` alongside `npm run dev`:
+**Milestone 05 — Sales CRM** adds **contacts** and **companies** (unique emails/domains, merges),
+**deals** with exact multi-currency amounts, configurable **pipelines and stages** (requirements,
+history, drag-and-drop board with a keyboard alternative), **tasks** with in-app reminders,
+**meetings**, **notes** and a unified **activity timeline**, transactional and idempotent
+**lead → contact conversion**, **record-level access** (sales reps see only their own and shared
+records), **forecasting** and rep performance, **won-revenue attribution** back to campaigns
+through the lead's evidence, and a contact **retention / anonymization** policy. The CRM was
+reviewed in a browser with labeled synthetic fixtures in a throwaway database only.
+
+AI modules are later milestones and appear in the UI as clearly marked placeholders. Run `npm run dev:worker` alongside `npm run dev`:
 background synchronization and lead processing run in the worker.
 
 ## Quick start
@@ -83,3 +91,5 @@ docs/         Architecture and convention documentation
 - [Meta Ads integration](docs/META_ADS_INTEGRATION.md)
 - [OAuth & credential security](docs/OAUTH_SECURITY.md)
 - [Synchronization engine](docs/SYNCHRONIZATION.md)
+- [CRM architecture](docs/CRM_ARCHITECTURE.md) · [Contacts & companies](docs/CONTACTS_AND_COMPANIES.md) · [Deals & pipelines](docs/DEALS_AND_PIPELINES.md) · [Lead conversion](docs/LEAD_CONVERSION.md)
+- [Sales forecasting & revenue attribution](docs/SALES_FORECASTING.md) · [CRM permissions](docs/CRM_PERMISSIONS.md) · [CRM retention & privacy](docs/CRM_RETENTION_AND_PRIVACY.md) · [CRM API](docs/CRM_API.md)

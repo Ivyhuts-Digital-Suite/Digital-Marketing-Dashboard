@@ -13,9 +13,9 @@ web, but the API enforces every check independently.
 | `ORGANIZATION_OWNER` | Organization | 100 | Everything, including archiving the organization and appointing co-owners |
 | `ADMIN` | Organization | 80 | Everything except archiving the organization |
 | `MARKETING_MANAGER` | Organization | 60 | Integrations, campaign edits/budgets/pause, AI incl. execution, reports |
-| `SALES_MANAGER` | Organization | 60 | Leads + CRM management, AI analysis, reports |
+| `SALES_MANAGER` | Organization | 60 | Leads + full CRM (all records, assignment, pipelines, export), AI analysis, reports |
 | `MARKETING_ANALYST` | Organization | 40 | Read campaigns/leads, AI analysis, reports |
-| `SALES_REPRESENTATIVE` | Organization | 40 | Leads + CRM management, read reports |
+| `SALES_REPRESENTATIVE` | Organization | 40 | Leads + CRM work on records they own or that are shared with them, read reports |
 | `VIEWER` | Organization | 10 | Read-only |
 
 ## Permission matrix
@@ -46,8 +46,32 @@ SR = Sales Representative, V = Viewer.
 | `leads:export` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `leads:delete` | ✓ | ✓ | | | | | |
 | `lead_sources:manage` | ✓ | ✓ | ✓ | | | | |
-| `crm:read` | ✓ | ✓ | | | ✓ | ✓ | ✓ |
-| `crm:manage` | ✓ | ✓ | | | ✓ | ✓ | |
+| `contacts:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `contacts:create` | ✓ | ✓ | | | ✓ | ✓ | |
+| `contacts:update` | ✓ | ✓ | | | ✓ | ✓ | |
+| `contacts:delete` (anonymize) | ✓ | ✓ | | | | | |
+| `companies:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `companies:create` | ✓ | ✓ | | | ✓ | ✓ | |
+| `companies:update` | ✓ | ✓ | | | ✓ | ✓ | |
+| `companies:delete` | ✓ | ✓ | | | ✓ | | |
+| `deals:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `deals:create` | ✓ | ✓ | | | ✓ | ✓ | |
+| `deals:update` | ✓ | ✓ | | | ✓ | ✓ | |
+| `deals:delete` (archive) | ✓ | ✓ | | | ✓ | | |
+| `deals:set_probability` | ✓ | ✓ | | | ✓ | | |
+| `pipelines:manage` | ✓ | ✓ | | | ✓ | | |
+| `tasks:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `tasks:create` | ✓ | ✓ | | | ✓ | ✓ | |
+| `tasks:update` | ✓ | ✓ | | | ✓ | ✓ | |
+| `meetings:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `meetings:create` | ✓ | ✓ | | | ✓ | ✓ | |
+| `meetings:update` | ✓ | ✓ | | | ✓ | ✓ | |
+| `notes:create` | ✓ | ✓ | | | ✓ | ✓ | |
+| `crm_reports:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `crm:export` | ✓ | ✓ | | | ✓ | | |
+| `crm:access_all` | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ |
+| `crm:assign` | ✓ | ✓ | | | ✓ | | |
+| `crm:retention_manage` | ✓ | ✓ | | | | | |
 | `ai:analyze` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `ai:recommendations_read` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `ai:execute` | ✓ | ✓ | ✓ | | | | |
@@ -105,6 +129,24 @@ Least privilege: Sales Representatives create and work leads but cannot export, 
 duplicates or see raw payloads (`leads:manage` was removed from them in M4, since it now
 covers raw payload access). Marketing Analysts read and export. Only Owners and Admins
 erase.
+
+## CRM permissions and record-level access (M5)
+
+The CRM permissions above are checked first (403 when missing). Record-level access is applied
+afterwards, inside every CRM query:
+
+- Members with `crm:access_all` (Owner, Admin, Sales Manager, and read-only for Marketing
+  Manager, Marketing Analyst and Viewer) see every lead, contact, company and deal.
+- Everyone else (Sales Representatives) sees only records they **own** or that are **shared**
+  with them; tasks they are assigned to or created; meetings they organize or attend. This also
+  applies to leads (M5 change: reps no longer see every lead).
+- A record outside a member's scope answers **404**, exactly like a record that does not exist —
+  for reads, updates, links and IDs guessed in URLs.
+- Linked records do not leak: a visible contact's detail lists only visible deals; a hidden
+  contact or deal referenced from a visible record shows as "Restricted" without its name.
+- Owners/sharing change only with `crm:assign`. Without it, members create records they own.
+
+See [CRM_PERMISSIONS.md](CRM_PERMISSIONS.md) for the full behaviour.
 
 ## Integration permissions
 

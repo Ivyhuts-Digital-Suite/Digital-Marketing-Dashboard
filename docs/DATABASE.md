@@ -62,6 +62,17 @@ Every schema is created with `createSchema()` (`lib/mongoose/base-schema.ts`):
 | `leadidentities` | yes | SHA-256 of normalized email / phone → lead (concurrency-safe matching) | `organizationId, kind, valueHash` unique; `organizationId, leadId` |
 | `leadsources` | yes | Website forms, Google lead form sources, Meta Page links, health counters | `publicKey` unique; `organizationId, type, status`; unique partial `meta.pages.pageId` among active Meta sources |
 | `leadingestionevents` | yes | Every inbound delivery: status, attempts, lease, outcome, safe error, encrypted payload, non-personal summary | `organizationId, dedupeKey` unique; `organizationId, status, receivedAt`; `status, receivedAt` (recovery); TTL 365 days on `receivedAt` |
+| `contacts` | yes | CRM people: names, emails (normalized), phones (key/E.164), company, owner, `sharedWith`, status, consent + history, linked leads, source, last activity, version | `organizationId` + `ownerId, status` / `sharedWith` / `companyId` / `status, updatedAt` / `status, searchName` / `emails.normalized` / `phones.key` / `leadIds` / `lastActivityAt` |
+| `companies` | yes | Accounts: name, normalized name, domain, details, owner, sharing, status | unique partial `organizationId, domain`; `organizationId` + `normalizedName` / `ownerId, status` / `sharedWith` / `status, searchName` |
+| `deals` | yes | Opportunities: `amountMinor` + `currency`, pipeline/stage, status, probability (+ override flag), dates, contacts, company, source + leads, append-only `stageHistory`, version | `organizationId` + `pipelineId, stageId, status` / `ownerId` / `sharedWith` / `companyId` / `contactIds` / `primaryContactId` / `leadIds` / `status, expectedCloseDate` / `status, actualCloseDate` / `createdAt` / `updatedAt` |
+| `pipelines` | yes | Pipelines with embedded ordered stages (category, probability, requirements, archived) | unique partial `organizationId` where `isDefault` |
+| `tasks` | yes | Tasks linked to a contact/company/deal/lead: assignee, due, priority, status, reminder | `organizationId, assignedTo, status, dueAt`; `organizationId, status, dueAt`; per linked record; `reminderSentAt, reminderAt, status` (worker) |
+| `meetings` | yes | Meetings (CRM records only, no calendar sync): time, organizer, attendees, contacts, links, outcome | `organizationId` + `startAt` / `organizerId` / `attendeeUserIds` / `dealId` / `contactIds` / `companyId` |
+| `notes` | yes | Notes (`RECORD` or `PRIVATE`) linked to 1–4 records | `organizationId, links.type, links.id, createdAt` |
+| `crmactivities` | yes | **Append-only** timeline events: type, actor, primary record, links, data (no personal data) | `organizationId, links.type, links.id, occurredAt`; `organizationId, occurredAt` |
+| `crmnotifications` | yes | In-app task reminders | `organizationId, dedupeKey` unique; `organizationId, userId, readAt, createdAt`; TTL 90 days |
+| `crmidentities` | yes | SHA-256 of normalized contact emails → contact (uniqueness) | `organizationId, kind, valueHash` unique; `organizationId, recordId` |
+| `crmsettings` | yes | Retention policy and last run | `organizationId` unique |
 | `auditlogs` | yes (nullable for user-level events) | Append-only audit trail | `organizationId, createdAt`; `organizationId, resourceType, resourceId, createdAt`; `organizationId, action, createdAt`; `actorUserId, createdAt` |
 
 Collections beyond the initial M1 list exist only where state could not live elsewhere:

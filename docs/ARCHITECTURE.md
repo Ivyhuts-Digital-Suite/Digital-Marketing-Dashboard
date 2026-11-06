@@ -168,9 +168,26 @@ apps/web/src/features/leads/     list, detail, manual entry, sources & monitorin
 - **External callers are isolated.** Public form and webhook routers are mounted before the dashboard's CORS/CSRF middleware, with their own parsing, rate limits and authentication (per-form origins, `X-Hub-Signature-256`, `google_key`); the organization always comes from server-side configuration.
 - **Evidence-based attribution** kept separate from platform-reported conversions. See [LEAD_ATTRIBUTION.md](LEAD_ATTRIBUTION.md) and [LEAD_DATA_PRIVACY.md](LEAD_DATA_PRIVACY.md).
 
+## Sales CRM (M5)
+
+```
+packages/shared/src/crm/   money (exact minor units) · normalization · pipeline rules · visibility helpers
+modules/crm/
+  models/      Contact · Company · Deal · Pipeline · Task · Meeting · Note · CrmActivity · CrmNotification · CrmIdentity · CrmSettings
+  access.ts · references.ts   record-level access filters, 404-on-invisible, batched references
+  contacts · companies · deals · pipelines · work (tasks, meetings, notes, reminders) · conversion · assignment · report · retention · activity services
+  crm.routes.ts
+apps/web/src/features/crm/   overview, contacts, companies, deals, pipeline board, tasks & meetings, sales reports, settings, lead conversion
+```
+
+- **Two-layer authorization**: permissions (403) then record-level access applied inside every query (404). See [CRM_PERMISSIONS.md](CRM_PERMISSIONS.md).
+- **Leads stay intact**: conversion only sets status and a pointer; attribution is read from the lead. See [LEAD_CONVERSION.md](LEAD_CONVERSION.md).
+- **Exact money, no cross-currency totals**; forecasts and revenue attribution only from CRM deals. See [SALES_FORECASTING.md](SALES_FORECASTING.md).
+- **Worker jobs**: `crm-reminders` (every minute) and `crm-retention` (daily) on the scheduler queue. See [CRM_ARCHITECTURE.md](CRM_ARCHITECTURE.md).
+
 ## Out of scope so far (by design)
 
-Campaign creation/editing, budget changes, pause/resume, CRM contacts / companies / deals /
-pipelines / tasks, email or messaging automation, AI scoring, agents and analysis, report
+Campaign creation/editing, budget changes, pause/resume, email sending / inbox or calendar sync,
+messaging (SMS, WhatsApp) and other automation, external CRM sync, AI scoring, agents and analysis, report
 builder, email verification and password reset. The permission catalog,
 provider interface and queue registry are shaped so these slot in without restructuring.
