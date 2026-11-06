@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Download, Lock, Plus, Search, UserPlus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ATTRIBUTION_STATUSES, LEAD_SOURCE_TYPES, LEAD_STATUSES } from '@mp/shared';
 import type { CampaignListDto, LeadListItemDto } from '@mp/types';
 import { ApiError, apiRequest } from '@/lib/api-client';
@@ -86,9 +86,10 @@ function LeadRow({ lead }: { lead: LeadListItemDto }) {
             {lead.isTest && <Badge className="px-1.5 py-0 text-[10px]">Test</Badge>}
           </span>
           <span className="block truncate text-xs text-muted">{[lead.email, lead.phone].filter(Boolean).join(' · ') || '—'}</span>
+          {lead.company && <span className="block truncate text-xs text-muted 2xl:hidden">{lead.company}</span>}
         </Link>
       </th>
-      <td className="max-w-40 truncate px-3 py-2.5 text-muted">{lead.company ?? '—'}</td>
+      <td className="hidden max-w-40 truncate px-3 py-2.5 text-muted 2xl:table-cell">{lead.company ?? '—'}</td>
       <td className="px-3 py-2.5">
         <span className="block whitespace-nowrap text-foreground">{sourceLabel(lead.sourceType)}</span>
         <span className="block max-w-44 truncate text-xs text-muted">{[lead.sourceName, lead.platform && lead.platform.charAt(0).toUpperCase() + lead.platform.slice(1)].filter(Boolean).join(' · ') || ' '}</span>
@@ -113,7 +114,7 @@ function LeadRow({ lead }: { lead: LeadListItemDto }) {
 
 export function LeadsListPage() {
   const { organization, can } = useWorkspace();
-  const { params, query, set } = useLeadFilters();
+  const { params, query, set, clear } = useLeadFilters();
   const leads = useLeads(query);
   const members = useMembers();
   const campaigns = useCampaignOptions();
@@ -127,6 +128,12 @@ export function LeadsListPage() {
     setSeenSearch(urlSearch);
     setSearch(urlSearch);
   }
+  // Search applies as you type (debounced); the URL stays the source of truth.
+  useEffect(() => {
+    if (search.trim() === urlSearch) return;
+    const handle = setTimeout(() => set({ search: search.trim() || undefined }), 350);
+    return () => clearTimeout(handle);
+  }, [search, urlSearch, set]);
   if (!can('leads:read')) return <NoLeadAccess />;
 
   const sort = params.get('sort') ?? 'receivedAt';
@@ -206,7 +213,7 @@ export function LeadsListPage() {
             <span className="text-xs font-medium text-muted">Search</span>
             <span className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-              <Input type="search" placeholder="Name, email, phone or company" className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} onBlur={() => search.trim() !== urlSearch && set({ search: search.trim() || undefined })} />
+              <Input type="search" placeholder="Name, email, phone or company" className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} />
             </span>
           </label>
         </form>
@@ -232,7 +239,10 @@ export function LeadsListPage() {
           Possible duplicates
         </label>
         {filtered && (
-          <Button variant="ghost" size="sm" className="self-end" onClick={() => set(Object.fromEntries([...params.keys()].map((k) => [k, undefined])))}>
+          <Button variant="ghost" size="sm" className="self-end" onClick={() => {
+              setSearch('');
+              clear();
+            }}>
             <X className="size-3.5" aria-hidden />
             Clear filters
           </Button>
@@ -275,7 +285,7 @@ export function LeadsListPage() {
                   <tr>
                     {[
                       { label: 'Lead', sortKey: 'name' },
-                      { label: 'Company' },
+                      { label: 'Company', className: 'hidden 2xl:table-cell' },
                       { label: 'Source' },
                       { label: 'Attribution' },
                       { label: 'Status', sortKey: 'status' },
@@ -284,7 +294,7 @@ export function LeadsListPage() {
                     ].map((col) => {
                       const active = col.sortKey === sort;
                       return (
-                        <th key={col.label} scope="col" aria-sort={col.sortKey ? (active ? (order === 'asc' ? 'ascending' : 'descending') : 'none') : undefined} className={cn('whitespace-nowrap px-3 py-2.5 font-medium first:px-4 last:px-4', col.right ? 'text-right' : 'text-left')}>
+                        <th key={col.label} scope="col" aria-sort={col.sortKey ? (active ? (order === 'asc' ? 'ascending' : 'descending') : 'none') : undefined} className={cn('whitespace-nowrap px-3 py-2.5 font-medium first:px-4 last:px-4', col.right ? 'text-right' : 'text-left', 'className' in col && col.className)}>
                           {col.sortKey ? (
                             <button type="button" onClick={() => onSort(col.sortKey!)} className={cn('inline-flex items-center gap-1 hover:text-foreground', active && 'text-foreground')}>
                               {col.label}

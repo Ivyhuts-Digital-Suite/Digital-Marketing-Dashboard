@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { API_PREFIX, ORGANIZATION_HEADER } from '@mp/shared';
 import type {
   IngestionEventDto,
@@ -37,19 +37,29 @@ export function useLeadFilters() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` captures params
   }, [key]);
 
+  // router.replace commits asynchronously. Changes made before it lands (e.g. "Clear" then a
+  // new filter) build on the latest requested query, not on the not-yet-updated URL.
+  const pending = useRef<string | null>(null);
+  useEffect(() => {
+    pending.current = null;
+  }, [key]);
+
   const set = useCallback(
     (values: Record<string, string | undefined>, resetPage = true) => {
-      const q = new URLSearchParams(key);
+      const q = new URLSearchParams(pending.current ?? key);
       for (const [k, v] of Object.entries(values)) {
         if (v === undefined || v === '') q.delete(k);
         else q.set(k, v);
       }
       if (resetPage && !('page' in values)) q.delete('page');
+      pending.current = q.toString();
       router.replace(`${pathname}?${q.toString()}`, { scroll: false });
     },
     [key, pathname, router],
   );
-  return { params, query, set };
+
+  const clear = useCallback(() => set(Object.fromEntries(LEAD_FILTER_KEYS.map((k) => [k, undefined]))), [set]);
+  return { params, query, set, clear };
 }
 
 const leadsKey = (orgId: string, ...parts: unknown[]) => orgKey(orgId, 'leads', ...parts);
@@ -77,7 +87,11 @@ export function useLead(leadId: string) {
 function useInvalidateLeads() {
   const { organization } = useWorkspace();
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'org' && q.queryKey[1] === organization.id && (q.queryKey[2] === 'leads' || q.queryKey[2] === 'lead-sources') });
+  // Raw payloads are excluded: every fetch is audited, so they load only when explicitly shown.
+  return () =>
+    queryClient.invalidateQueries({
+      predicate: (q) => q.queryKey[0] === 'org' && q.queryKey[1] === organization.id && (q.queryKey[2] === 'leads' || q.queryKey[2] === 'lead-sources') && q.queryKey[3] !== 'raw',
+    });
 }
 
 function useLeadMutation<TBody, TResult>(build: (body: TBody) => { path: string; method: 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown }) {
@@ -106,8 +120,11 @@ export function useRawPayloads(leadId: string, enabled: boolean) {
     queryFn: () => apiRequest<{ payloads: LeadRawPayloadDto[] }>(`/leads/${leadId}/raw-payloads`, { organizationId: organization.id }),
     select: (d) => d.payloads,
     enabled,
-    staleTime: 0,
+    staleTime: Infinity,
     gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
   });
 }
 

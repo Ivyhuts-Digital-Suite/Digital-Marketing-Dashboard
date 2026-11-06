@@ -573,6 +573,13 @@ describe('manual entry, updates and permissions', () => {
     const ok = await as(rep).patch(`/leads/${id}`, { status: 'CONTACTED', ownerId: rep.user.id, phone: '+1 212 555 0199', version: 0 });
     expect(ok.status).toBe(200);
     expect(ok.body.data.lead).toMatchObject({ status: 'CONTACTED', version: 1, owner: { id: rep.user.id } });
+    // Editing one contact field never clears the others.
+    expect(ok.body.data.lead.contact).toMatchObject({ fullName: 'Edit Me', email, phone: '+1 212 555 0199', phoneE164: '+12125550199' });
+    expect((await leadById(id))!.contact.emailNormalized).toBe(email);
+    const prefs = await as(rep).patch(`/leads/${id}`, { communicationPreferences: { email: true } });
+    expect(prefs.body.data.lead.communicationPreferences).toEqual({ email: true, phone: null, sms: null });
+    const prefs2 = await as(rep).patch(`/leads/${id}`, { communicationPreferences: { sms: false } });
+    expect(prefs2.body.data.lead.communicationPreferences).toEqual({ email: true, phone: null, sms: false });
     expect((await as(rep).patch(`/leads/${id}`, { status: 'QUALIFIED', version: 0 })).status).toBe(409);
     expect((await as(viewer).patch(`/leads/${id}`, { status: 'QUALIFIED' })).status).toBe(403);
     const audit = await AuditLogModel.find({ organizationId: orgOid(), resourceType: 'Lead', resourceId: id }).lean();

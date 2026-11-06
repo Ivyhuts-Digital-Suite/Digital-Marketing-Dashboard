@@ -350,7 +350,8 @@ export class LeadService {
     const contactKeys = ['fullName', 'firstName', 'lastName', 'email', 'phone', 'company', 'jobTitle', 'city', 'country', 'postalCode'] as const;
     const contactPatch = Object.fromEntries(contactKeys.filter((k) => body[k] !== undefined).map((k) => [k, body[k] ?? null]));
     if (Object.keys(contactPatch).length) {
-      const next = { ...lead.contact, ...contactPatch };
+      // Plain object: spreading the Mongoose subdocument would copy internals, not the fields.
+      const next = { ...lead.toObject().contact, ...contactPatch };
       const normalized = normalizeLeadInput({ ...emptyLeadInput('MANUAL', lead.submittedAt), contact: next });
       for (const key of Object.keys(contactPatch)) changed.push(`contact.${key}`);
       Object.assign(lead.contact, normalized.contact);
@@ -372,7 +373,7 @@ export class LeadService {
       changed.push('consent');
     }
     if (body.communicationPreferences) {
-      lead.communicationPreferences = { ...lead.communicationPreferences, ...body.communicationPreferences };
+      lead.communicationPreferences = { ...lead.toObject().communicationPreferences, ...body.communicationPreferences };
       changed.push('communicationPreferences')
     }
     if (body.customFields) {
