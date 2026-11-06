@@ -105,10 +105,28 @@ See [PERFORMANCE_SYNCHRONIZATION.md](PERFORMANCE_SYNCHRONIZATION.md) and [ANALYT
 
 See [LEAD_INGESTION_ARCHITECTURE.md](LEAD_INGESTION_ARCHITECTURE.md), [META_LEAD_ADS_INGESTION.md](META_LEAD_ADS_INGESTION.md) and [LEAD_DATA_PRIVACY.md](LEAD_DATA_PRIVACY.md).
 
-## AI providers — planned (AI milestone)
+## AI providers and intelligence (M6)
 
-`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_GEMINI_API_KEY`. Optional and independent;
-validated and exposed on the server config only. No code uses them in M1.
+All optional; one configured provider enables the AI agents. Keys are server-only.
+
+| Variable | Default | Description |
+|---|---|---|
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | — / `claude-opus-5-5` | Anthropic Claude |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | — / — | OpenAI (model required) |
+| `GOOGLE_GEMINI_API_KEY` / `GEMINI_MODEL` | — / — | Google Gemini (model required) |
+| `AI_DEFAULT_PROVIDER` | first configured | `anthropic` \| `openai` \| `gemini` |
+| `AI_AGENT_MODELS` | — | `agent=provider:model,…` per-agent overrides |
+| `AI_FALLBACK_PROVIDERS` | — | Explicit fallback order (off by default; recorded when used) |
+| `AI_REQUEST_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_MAX_OUTPUT_TOKENS`, `AI_TEMPERATURE` | 120000, 2, 8000, — | Request limits |
+| `AI_PRICING` | — | `provider:model=in/out@YYYY-MM-DD` (USD / 1M tokens); without it costs are unknown |
+| `AI_DEFAULT_MONTHLY_TOKEN_BUDGET`, `AI_DEFAULT_MONTHLY_COST_BUDGET_USD` | unlimited | Default organization budgets |
+| `AI_MAX_CONCURRENT_RUNS_PER_ORG`, `AI_MAX_RUNS_PER_HOUR_PER_ORG` | 2, 30 | Run limits |
+| `AI_BRAIN_REFRESH_HOURS` | 24 | Scheduled Marketing Brain refresh interval |
+| `AI_TEST_PROVIDER_ENABLED`, `AI_TEST_PROVIDER_DELAY_MS` | false, 0 | Deterministic labeled test provider; refused in production |
+| `RESEARCH_SEARCH_PROVIDER` | `none` | `tavily` \| `brave` |
+| `TAVILY_API_KEY`, `BRAVE_SEARCH_API_KEY` | — | Key for the chosen search provider |
+
+Details: [AI_PROVIDER_CONFIGURATION.md](AI_PROVIDER_CONFIGURATION.md), [AI_COST_CONTROLS.md](AI_COST_CONTROLS.md).
 
 ## Storage — planned
 

@@ -185,9 +185,29 @@ apps/web/src/features/crm/   overview, contacts, companies, deals, pipeline boar
 - **Exact money, no cross-currency totals**; forecasts and revenue attribution only from CRM deals. See [SALES_FORECASTING.md](SALES_FORECASTING.md).
 - **Worker jobs**: `crm-reminders` (every minute) and `crm-retention` (daily) on the scheduler queue. See [CRM_ARCHITECTURE.md](CRM_ARCHITECTURE.md).
 
+## AI marketing intelligence (M6)
+
+```
+packages/shared/src/ai/      vocabulary · prompt-injection defenses · redaction · usage/budget math
+modules/ai/
+  providers/   Anthropic · OpenAI · Gemini adapters (official SDKs) · test provider · registry · catalog
+  search/      Tavily · Brave
+  runtime/     orchestrator (agent registry, tasks, recovery) · AgentRun · budget service · tenant helpers
+  agents/      research · strategy · analytics · brain
+  tools/       read-only tool registry
+  context/     Marketing Brain context + versioned snapshots
+  services/    brain · documents (review workflow) · admin (status, executions, usage, settings)
+apps/web/src/features/ai/   Marketing Brain, Research, Strategy, Analytics Intelligence, Recommendations, AI activity
+```
+
+- **Advisory only**: no tool or endpoint changes campaigns, budgets or CRM records; accepting a recommendation records approval.
+- **Background tasks** on the `ai-tasks` queue with leases, idempotency, cancellation and recovery; `ai-maintenance` (5 min) and `ai-scheduled-refresh` (hourly) on the scheduler queue.
+- **Facts from data**: metrics and evidence are computed from M3/M4/M5 services; models interpret and must cite.
+- See [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md) and the linked AI documents.
+
 ## Out of scope so far (by design)
 
 Campaign creation/editing, budget changes, pause/resume, email sending / inbox or calendar sync,
-messaging (SMS, WhatsApp) and other automation, external CRM sync, AI scoring, agents and analysis, report
+messaging (SMS, WhatsApp) and other automation, external CRM sync, AI-driven changes to campaigns or CRM records, lead/deal scoring, AI chat, report
 builder, email verification and password reset. The permission catalog,
 provider interface and queue registry are shaped so these slot in without restructuring.

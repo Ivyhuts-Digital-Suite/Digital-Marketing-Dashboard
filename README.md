@@ -3,7 +3,7 @@
 Multi-tenant platform combining **digital advertising management** (Google Ads, Meta Ads),
 a **sales CRM** and **AI marketing intelligence**.
 
-Current state: **Milestone 05 — Sales CRM** (summary below). Milestone 03 — campaign performance engine & marketing analytics: on top
+Current state: **Milestone 06 — AI Marketing Intelligence** (summary below). Milestone 03 — campaign performance engine & marketing analytics: on top
 of the M1 foundation (authentication, organizations, RBAC, tenant isolation, audit logging)
 and M2 integrations (Google Ads and Meta Ads OAuth, account selection, read-only metadata
 sync, encrypted tokens), the platform imports **daily performance data** (historical
@@ -35,7 +35,17 @@ records), **forecasting** and rep performance, **won-revenue attribution** back 
 through the lead's evidence, and a contact **retention / anonymization** policy. The CRM was
 reviewed in a browser with labeled synthetic fixtures in a throwaway database only.
 
-AI modules are later milestones and appear in the UI as clearly marked placeholders. Run `npm run dev:worker` alongside `npm run dev`:
+**Milestone 06 — AI marketing intelligence** adds a provider-independent AI layer (Anthropic Claude,
+OpenAI, Google Gemini through their official SDKs), an orchestrator with an agent registry and
+read-only tools, the **Marketing Brain** (business facts with provenance; AI hypotheses stay
+unverified until a member confirms them), a **Research Agent** (cited live search or clearly labeled
+model knowledge), a **Strategy Agent** (evidence-backed advisory strategies with revisions and review),
+**Analytics Intelligence** (findings computed from M3/M4/M5 data, explained by AI), **recommendations**
+with an approval workflow that never executes changes, and **AI activity** (usage, budgets,
+executions). AI work runs as background tasks with budgets, limits and audit.
+
+> Live AI provider verification is **pending**: no provider keys are configured in this environment.
+> Automated tests and the browser review used a deterministic test provider whose output is labeled. Run `npm run dev:worker` alongside `npm run dev`:
 background synchronization and lead processing run in the worker.
 
 ## Quick start
@@ -92,4 +102,5 @@ docs/         Architecture and convention documentation
 - [OAuth & credential security](docs/OAUTH_SECURITY.md)
 - [Synchronization engine](docs/SYNCHRONIZATION.md)
 - [CRM architecture](docs/CRM_ARCHITECTURE.md) · [Contacts & companies](docs/CONTACTS_AND_COMPANIES.md) · [Deals & pipelines](docs/DEALS_AND_PIPELINES.md) · [Lead conversion](docs/LEAD_CONVERSION.md)
+- [AI architecture](docs/AI_ARCHITECTURE.md) · [AI providers](docs/AI_PROVIDER_CONFIGURATION.md) · [Orchestrator & tools](docs/AI_ORCHESTRATOR.md) · [Marketing Brain](docs/MARKETING_BRAIN.md) · [Research Agent](docs/RESEARCH_AGENT.md) · [Strategy Agent](docs/STRATEGY_AGENT.md) · [Analytics Intelligence](docs/ANALYTICS_INTELLIGENCE.md) · [AI security & governance](docs/AI_SECURITY_AND_GOVERNANCE.md) · [AI cost controls](docs/AI_COST_CONTROLS.md) · [AI API](docs/AI_API.md)
 - [Sales forecasting & revenue attribution](docs/SALES_FORECASTING.md) · [CRM permissions](docs/CRM_PERMISSIONS.md) · [CRM retention & privacy](docs/CRM_RETENTION_AND_PRIVACY.md) · [CRM API](docs/CRM_API.md)

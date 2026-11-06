@@ -72,13 +72,20 @@ SR = Sales Representative, V = Viewer.
 | `crm:access_all` | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ |
 | `crm:assign` | ✓ | ✓ | | | ✓ | | |
 | `crm:retention_manage` | ✓ | ✓ | | | | | |
-| `ai:analyze` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
-| `ai:recommendations_read` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
-| `ai:execute` | ✓ | ✓ | ✓ | | | | |
+| `ai:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `ai:use` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `ai:manage` | ✓ | ✓ | ✓ | | | | |
+| `ai:research_manage` | ✓ | ✓ | ✓ | ✓ | | | |
+| `ai:strategy_manage` | ✓ | ✓ | ✓ | | | | |
+| `ai:recommendations_review` | ✓ | ✓ | ✓ | | ✓ | | |
+| `ai:usage_read` | ✓ | ✓ | ✓ | ✓ | | | |
+| `ai:settings_manage` | ✓ | ✓ | | | | | |
 | `analytics:manage` | ✓ | ✓ | ✓ | | | | |
 | `reports:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `reports:manage` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `audit:read` | ✓ | ✓ | | | | | |
+
+AI permissions (M6) and AI document visibility are described in [AI_SECURITY_AND_GOVERNANCE.md](AI_SECURITY_AND_GOVERNANCE.md).
 
 `campaigns:create` exists in the catalog so future campaign creation slots in without a schema
 change. It is listed in `RESERVED_PERMISSIONS`, excluded from every role and from super-admin

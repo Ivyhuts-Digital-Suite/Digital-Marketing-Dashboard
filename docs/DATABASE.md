@@ -73,6 +73,14 @@ Every schema is created with `createSchema()` (`lib/mongoose/base-schema.ts`):
 | `crmnotifications` | yes | In-app task reminders | `organizationId, dedupeKey` unique; `organizationId, userId, readAt, createdAt`; TTL 90 days |
 | `crmidentities` | yes | SHA-256 of normalized contact emails → contact (uniqueness) | `organizationId, kind, valueHash` unique; `organizationId, recordId` |
 | `crmsettings` | yes | Retention policy and last run | `organizationId` unique |
+| `brainprofiles`, `brainitems` | yes | Marketing Brain facts with provenance (origin, verification, source). See [MARKETING_BRAIN.md](MARKETING_BRAIN.md) | `organizationId` unique; `organizationId, kind, archivedAt, createdAt` |
+| `contextsnapshots` | yes | **Append-only** versioned aggregate context (no personal data) | `organizationId, version` unique |
+| `aisettings` | yes | AI budgets, agent switches and provider overrides | `organizationId` unique |
+| `aitasks` | yes | Background AI work: status, progress, lease, idempotency key | `organizationId, idempotencyKey` unique; `status, lease.expiresAt`; TTL 180 days |
+| `aiexecutions` | yes | Agent runs: provider, model, tokens, cost, tool calls, outcome (no prompt text) | `organizationId, startedAt`; `reservation.settled, status`; TTL 400 days |
+| `aiexecutiontraces` | yes | Redacted prompt/response excerpts (admin-only) | `organizationId, executionId` unique; TTL 30 days |
+| `aiusagemonths` | yes | Monthly token/cost ledger with reservations | `organizationId, month` unique |
+| `researchreports`, `strategies`, `analysisreports`, `recommendations` | yes | Generated documents with generation metadata, CRM scope and review history. See [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md) | `organizationId, status, createdAt` (+ thread / revision / source) |
 | `auditlogs` | yes (nullable for user-level events) | Append-only audit trail | `organizationId, createdAt`; `organizationId, resourceType, resourceId, createdAt`; `organizationId, action, createdAt`; `actorUserId, createdAt` |
 
 Collections beyond the initial M1 list exist only where state could not live elsewhere:

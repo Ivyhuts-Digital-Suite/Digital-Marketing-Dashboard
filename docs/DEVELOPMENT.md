@@ -55,6 +55,7 @@ clear message if the deployment does not support transactions.
 | `npm run db:sync-indexes -w @mp/api` | Create/sync MongoDB indexes (production deploy step) |
 | `npm run user:grant-super-admin -w @mp/api -- <email> [--revoke]` | Platform role CLI |
 | `npm run vault:rotate -w @mp/api` | Re-encrypt integration credentials with the current key |
+| `npm run ai:live-check -w @mp/api` | One minimal request per configured AI provider (prints pass/fail and error category only; costs a few tokens) |
 | `node e2e/ui-review.mjs [baseUrl] [outDir]` | Browser review (Playwright): flows, responsive layouts, dark mode, console/HTTP errors, screenshots |
 
 ## Tests
@@ -73,6 +74,8 @@ clear message if the deployment does not support transactions.
 - **Packages**: unit tests for env validation (`config`), the RBAC matrix (`shared`) and
   schemas (`validators`).
 - **Web**: unit tests for redirect safety, navigation, form-error mapping, chart bucketing, analytics formatting, empty-state classification and trend pivoting.
+- **Browser review isolation:** start the review API with **both** `MONGODB_URI` and `MONGODB_DB_NAME` set to the `*_ui_review` database — `MONGODB_DB_NAME` from `.env` otherwise overrides the database name in the URI. The CRM and AI seed scripts verify this and refuse to run otherwise. Drop the review database afterwards.
+- **AI**: automated tests use only the deterministic fake/test provider — no paid API is ever called. Browser review of the AI screens: start the review API with `AI_TEST_PROVIDER_ENABLED=true` (non-production only; every result is labeled as test output), seed with `npx tsx e2e/seed-ai-fixture.mts <apiUrl> <webOrigin> <mongoUri> <password> <owner> <marketer> <rep> <viewer>`, then `node e2e/ai-review.mjs test <baseUrl> <password> <owner> <marketer> <rep> <viewer>` (phase `empty` with the test provider disabled reviews the no-provider state). AI tasks run in the worker when `REDIS_URL` is set (`npm run dev:worker`), otherwise in-process.
 - **Browser review** (`e2e/`): `ui-review.mjs` (M1/M2 flows), `analytics-review.mjs` (analytics pages, 96 checks) and `crm-review.mjs` (CRM, 56 checks incl. the full lead → deal → won → reporting journey and Owner / Sales Manager / Sales Rep / Viewer; seed with `npx tsx e2e/seed-crm-fixture.mts <apiUrl> <webOrigin> <mongoUri> <password> <owner> <manager> <rep> <viewer>`, which refuses databases without `ui_review`; run the review API without Redis and restart it between runs, since its in-memory auth limiter allows 20 sign-ins per 15 minutes), `leads-review.mjs` (Leads section, 53 checks; seed with `npx tsx e2e/seed-lead-fixture.mts <apiUrl> <webOrigin> <mongoUri> <ownerEmail> <viewerEmail> <password>`, which drives the real API pipeline and also refuses databases without `ui_review` in the name). The analytics review needs data: `npx tsx e2e/seed-performance-fixture.mts <apiUrl> <mongoUri> <email> <password>` seeds **labeled synthetic** Google/Meta data and refuses any database whose name does not contain `ui_review`. Drop that database afterwards.
 
 | Suite | Covers |
@@ -94,6 +97,9 @@ clear message if the deployment does not support transactions.
 | `leads-queue-redis.test.ts` | real Redis: webhook → queue → worker, job de-duplication, rate-limit hand-back, scheduled polling, recovery through maintenance |
 | `security-health.test.ts` | health/readiness (incl. Redis down → 503), envelopes, headers, NoSQL/prototype injection, body limits, CORS, CSRF origin check |
 | `database.test.ts` | connection lifecycle + fail-fast, hidden fields, unique indexes, tenant guard, append-only audit log, critical audit writes |
+| `ai.test.ts` | AI integration with the fake provider: provider-less empty state, Brain provenance/verification/refresh, research modes + citation validation + injection fencing, strategies (evidence, revisions, review flow, export), analytics findings + recommendations, permissions per role, record-level visibility, tenant isolation, budgets / limits / reservation races, idempotency, cancellation, recovery, traces + audit without secrets |
+| `ai-unit.test.ts` | provider adapters with stubbed SDK transport (request shapes, error normalization, refusals, tool calls), provider selection order, retries / explicit-only fallback, JSON-schema conversion, test provider labeling, tool registry guards, research queries, evidence citation filtering, search adapters |
+| `ai-queue-redis.test.ts` | real Redis: tasks through the `ai-tasks` worker run exactly once; AI schedulers registered; stalled tasks recovered by the maintenance job |
 | `unit.test.ts` | redaction, mailer delivery strategy |
 
 ## Conventions

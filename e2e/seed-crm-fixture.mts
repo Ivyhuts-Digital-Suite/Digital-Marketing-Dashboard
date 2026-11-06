@@ -28,6 +28,17 @@ async function call<T>(cookie: string, org: string | null, method: string, path:
 }
 
 const owner = await session(ownerEmail, 'Fixture Owner');
+
+// Safety: the API must be writing to the same ui_review database (MONGODB_DB_NAME in .env can override the URI's name).
+{
+  const probe = await mongoose.createConnection(mongoUri).asPromise();
+  const found = await probe.db!.collection('users').countDocuments({ email: ownerEmail.toLowerCase() });
+  await probe.close();
+  if (!found) {
+    console.error('Refusing to continue: the API is not using the ui_review database given here. Start the review API with MONGODB_URI and MONGODB_DB_NAME both pointing at it.');
+    process.exit(1);
+  }
+}
 const org = (await call<{ organization: { id: string } }>(owner, null, 'POST', '/organizations', { name: 'Fixture Sales Agency', currency: 'USD' })).organization.id;
 async function join(email: string, name: string, role: string) {
   const invite = await call<{ acceptUrl?: string }>(owner, org, 'POST', '/organization-members/invitations', { email, role });
