@@ -120,7 +120,7 @@ export class LeadIngestionService {
       const lead = await LeadModel.findOne({ _id: target.leadId, organizationId: org }).session(session);
       if (lead && lead.duplicate.status !== 'MERGED' && !lead.erasedAt) {
         this.mergeInto(lead, input, n, submission);
-        lead.attribution = await this.attribution.compute(scope, lead, settings, now);
+        await this.attribution.apply(scope, lead, settings, now);
         await lead.save({ session });
         // Claim identifiers the existing lead did not have yet (fails → retry → consistent).
         await this.claimIdentities(scope, lead._id, [emailHash && !byEmail ? ['email', emailHash] : null, phoneHash && !byPhone ? ['phone', phoneHash] : null], session);
@@ -170,7 +170,7 @@ export class LeadIngestionService {
       erasedAt: null,
       version: 0,
     };
-    draft.attribution = await this.attribution.compute(scope, draft, settings, now);
+    await this.attribution.apply(scope, draft, settings, now);
     await LeadModel.create([draft], { session });
     // A possible duplicate does not take over identifiers owned by another lead.
     await this.claimIdentities(scope, leadId, [emailHash && !byEmail ? ['email', emailHash] : null, phoneHash && !byPhone ? ['phone', phoneHash] : null], session);

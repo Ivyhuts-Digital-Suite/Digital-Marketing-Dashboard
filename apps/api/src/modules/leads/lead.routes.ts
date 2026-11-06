@@ -31,6 +31,7 @@ import { requireOrganization, requireTenant } from '../../middleware/organizatio
 import { createRateLimiter } from '../../middleware/rate-limit';
 import { rejectDisallowedKeys } from '../../middleware/security';
 import { requirePermission } from '../../middleware/require-permission';
+import { crmViewer } from '../crm/access';
 import { LeadEventService } from './events/lead-event.service';
 import { LeadPollingService } from './events/lead-polling.service';
 import { LeadSourceModel, type LeadSource } from './models/lead-source.model';
@@ -70,17 +71,18 @@ export function createLeadRouters(ctx: AppContext, module: LeadModule) {
   const { leads, sources, events, polling } = module;
   const tenant = [authenticate(ctx), requireOrganization(ctx)];
   const can = (...permissions: Parameters<typeof requirePermission>) => requirePermission(...permissions);
+  const viewerOf = (req: Request) => crmViewer(requireTenant(req), requireAuth(req).userId);
 
   // ── /leads ───────────────────────────────────────────────────────────────
   const leadsRouter = Router();
   leadsRouter.use(...tenant);
 
   leadsRouter.get('/', can(PERMISSIONS.LEADS_READ), async (req, res) => {
-    const result = await leads.list(requireTenant(req), input.query(req, leadsQuerySchema));
+    const result = await leads.list(requireTenant(req), input.query(req, leadsQuerySchema), viewerOf(req));
     sendSuccess(res, result, { meta: { pagination: result.pagination } });
   });
   leadsRouter.post('/', can(PERMISSIONS.LEADS_CREATE), async (req, res) => {
-    const result = await leads.create(req, requireTenant(req), new Types.ObjectId(requireAuth(req).userId), input.body(req, createLeadSchema));
+    const result = await leads.create(req, requireTenant(req), new Types.ObjectId(requireAuth(req).userId), input.body(req, createLeadSchema), viewerOf(req));
     sendSuccess(res, result, { status: 201 });
   });
   leadsRouter.post('/import', can(PERMISSIONS.LEADS_CREATE), async (req, res) => {
@@ -104,7 +106,7 @@ export function createLeadRouters(ctx: AppContext, module: LeadModule) {
     sendSuccess(res, { results });
   });
   leadsRouter.get('/export', can(PERMISSIONS.LEADS_EXPORT), async (req, res) => {
-    const { filename, csv } = await leads.export(req, requireTenant(req), input.query(req, leadExportQuerySchema));
+    const { filename, csv } = await leads.export(req, requireTenant(req), input.query(req, leadExportQuerySchema), viewerOf(req));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-store');
@@ -121,28 +123,28 @@ export function createLeadRouters(ctx: AppContext, module: LeadModule) {
   });
   leadsRouter.get('/:leadId', can(PERMISSIONS.LEADS_READ), async (req, res) => {
     const { leadId } = input.params(req, leadIdParamSchema);
-    sendSuccess(res, { lead: await leads.detail(requireTenant(req), leadId) });
+    sendSuccess(res, { lead: await leads.detail(requireTenant(req), leadId, viewerOf(req)) });
   });
   leadsRouter.patch('/:leadId', can(PERMISSIONS.LEADS_UPDATE), async (req, res) => {
     const { leadId } = input.params(req, leadIdParamSchema);
-    sendSuccess(res, { lead: await leads.update(req, requireTenant(req), leadId, input.body(req, updateLeadSchema)) });
+    sendSuccess(res, { lead: await leads.update(req, requireTenant(req), leadId, input.body(req, updateLeadSchema), viewerOf(req)) });
   });
   leadsRouter.post('/:leadId/attribution', can(PERMISSIONS.LEADS_MANAGE), async (req, res) => {
     const { leadId } = input.params(req, leadIdParamSchema);
-    sendSuccess(res, { lead: await leads.updateAttribution(req, requireTenant(req), new Types.ObjectId(requireAuth(req).userId), leadId, input.body(req, leadAttributionUpdateSchema)) });
+    sendSuccess(res, { lead: await leads.updateAttribution(req, requireTenant(req), new Types.ObjectId(requireAuth(req).userId), leadId, input.body(req, leadAttributionUpdateSchema), viewerOf(req)) });
   });
   leadsRouter.post('/:leadId/duplicate-resolution', can(PERMISSIONS.LEADS_MANAGE), async (req, res) => {
     const { leadId } = input.params(req, leadIdParamSchema);
-    sendSuccess(res, { lead: await leads.resolveDuplicate(req, requireTenant(req), new Types.ObjectId(requireAuth(req).userId), leadId, input.body(req, duplicateResolutionSchema)) });
+    sendSuccess(res, { lead: await leads.resolveDuplicate(req, requireTenant(req), new Types.ObjectId(requireAuth(req).userId), leadId, input.body(req, duplicateResolutionSchema), viewerOf(req)) });
   });
   leadsRouter.get('/:leadId/raw-payloads', can(PERMISSIONS.LEADS_MANAGE), async (req, res) => {
     const { leadId } = input.params(req, leadIdParamSchema);
     res.setHeader('Cache-Control', 'no-store');
-    sendSuccess(res, { payloads: await leads.rawPayloads(req, requireTenant(req), leadId) });
+    sendSuccess(res, { payloads: await leads.rawPayloads(req, requireTenant(req), leadId, viewerOf(req)) });
   });
   leadsRouter.delete('/:leadId', can(PERMISSIONS.LEADS_DELETE), async (req, res) => {
     const { leadId } = input.params(req, leadIdParamSchema);
-    await leads.erase(req, requireTenant(req), leadId);
+    await leads.erase(req, requireTenant(req), leadId, viewerOf(req));
     sendSuccess(res, { erased: true });
   });
 

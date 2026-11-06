@@ -33,6 +33,10 @@ import { LeadIngestionEventModel } from './models/lead-ingestion-event.model';
 import { LeadSourceModel } from './models/lead-source.model';
 import { LeadModel, type Lead } from './models/lead.model';
 import { endOfDayIn, startOfDayIn } from './zoned-time';
+import { ownedAccess, withAccess, type CrmViewer } from '../crm/access';
+
+/** Record-level access: members without `crm:access_all` see leads they own or that are shared with them. */
+const scoped = <T extends Record<string, unknown>>(filter: T, viewer?: CrmViewer): T => (viewer ? (withAccess(filter, ownedAccess(viewer)) as T) : filter);
 
 const EXPORT_LIMIT = 10_000;
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -62,7 +66,7 @@ export class LeadService {
 
   // ── Queries ────────────────────────────────────────────────────────────────
 
-  private filter(tenant: TenantContext, q: Omit<LeadExportQuery, never>): QueryFilter<Lead> {
+  private filter(tenant: TenantContext, q: Omit<LeadExportQuery, never>, viewer?: CrmViewer): QueryFilter<Lead> {
     const tz = tenant.organization.timezone || 'UTC';
     const filter: Record<string, unknown> = { organizationId: tenant.organizationId, 'duplicate.status': { $ne: 'MERGED' } };
     if (q.search) {
@@ -90,7 +94,7 @@ export class LeadService {
     if (q.from || q.to) {
       filter.receivedAt = { ...(q.from && { $gte: startOfDayIn(q.from, tz) }), ...(q.to && { $lt: endOfDayIn(q.to, tz) }) };
     }
-    return filter as QueryFilter<Lead>;
+    return scoped(filter, viewer) as QueryFilter<Lead>;
   }
 
   private async names(leads: Pick<LeadDoc, 'ownerId' | 'attribution' | 'source'>[]) {
@@ -134,8 +138,8 @@ export class LeadService {
     };
   }
 
-  async list(tenant: TenantContext, q: LeadsQuery): Promise<LeadListDto> {
-    const filter = this.filter(tenant, q);
+  async list(tenant: TenantContext, q: LeadsQuery, viewer?: CrmViewer): Promise<LeadListDto> {
+    const filter = this.filter(tenant, q, viewer);
     const dir = q.order === 'asc' ? 1 : -1;
     const sortField = { receivedAt: 'receivedAt', submittedAt: 'submittedAt', name: 'contact.fullName', status: 'status', updatedAt: 'updatedAt' }[q.sort];
     const [leads, total] = await Promise.all([
@@ -150,14 +154,14 @@ export class LeadService {
     return { leads: leads.map((l) => this.listItem(l, n)), pagination: { page: q.page, limit: q.limit, total, totalPages: Math.max(1, Math.ceil(total / q.limit)) } };
   }
 
-  private async load(tenant: TenantContext, leadId: string): Promise<LeadDoc> {
-    const lead = await LeadModel.findOne({ _id: leadId, organizationId: tenant.organizationId }).lean<LeadDoc>();
+  private async load(tenant: TenantContext, leadId: string, viewer?: CrmViewer): Promise<LeadDoc> {
+    const lead = await LeadModel.findOne(scoped({ _id: new Types.ObjectId(leadId), organizationId: tenant.organizationId }, viewer)).lean<LeadDoc>();
     if (!lead) throw Errors.notFound('Lead');
     return lead;
   }
 
-  async detail(tenant: TenantContext, leadId: string): Promise<LeadDetailDto> {
-    const lead = await this.load(tenant, leadId);
+  async detail(tenant: TenantContext, leadId: string, viewer?: CrmViewer): Promise<LeadDetailDto> {
+    const lead = await this.load(tenant, leadId, viewer);
     const org = tenant.organizationId;
     const a = lead.attribution;
     const candidateIds = lead.duplicate.candidates.map((c) => c.leadId);
@@ -169,7 +173,7 @@ export class LeadService {
       a.campaignId ? CampaignModel.findOne({ _id: a.campaignId, organizationId: org }, { name: 1, externalId: 1 }).lean() : null,
       a.adGroupId ? AdGroupModel.findOne({ _id: a.adGroupId, organizationId: org }, { name: 1, externalId: 1 }).lean() : null,
       a.adId ? AdModel.findOne({ _id: a.adId, organizationId: org }, { name: 1, externalId: 1 }).lean() : null,
-      candidateIds.length ? LeadModel.find({ _id: { $in: candidateIds }, organizationId: org }, { contact: 1, receivedAt: 1 }).lean<LeadDoc[]>() : [],
+      candidateIds.length ? LeadModel.find(scoped({ _id: { $in: candidateIds }, organizationId: org }, viewer), { contact: 1, receivedAt: 1 }).lean<LeadDoc[]>() : [],
       lead.duplicate.mergedIntoId ? LeadModel.findOne({ _id: lead.duplicate.mergedIntoId, organizationId: org }, { contact: 1 }).lean<LeadDoc>() : null,
       sourceIds.length ? LeadSourceModel.find({ _id: { $in: sourceIds }, organizationId: org }, { name: 1 }).lean() : [],
       AuditLogModel.find({ organizationId: org, resourceType: 'Lead', resourceId: String(lead._id) }).sort({ createdAt: -1 }).limit(100).populate('actorUserId', 'name').lean(),
@@ -301,7 +305,11 @@ export class LeadService {
   }
 
   /** Manual entry: never merged automatically; possible duplicates are flagged for review. */
-  async create(req: Request, tenant: TenantContext, userId: Types.ObjectId, body: CreateLeadInput) {
+  async create(req: Request, tenant: TenantContext, userId: Types.ObjectId, body: CreateLeadInput, viewer?: CrmViewer) {
+    if (viewer && !viewer.canAssign) {
+      if (body.ownerId && body.ownerId !== viewer.userId) throw Errors.forbidden('You can only create leads you own. Ask a manager to assign them to someone else.');
+      body = { ...body, ownerId: viewer.userId };
+    }
     await this.assertMember(tenant, body.ownerId);
     if (body.attribution) await this.assertCampaign(tenant, body.attribution);
     const input = emptyLeadInput('MANUAL', new Date());
@@ -339,11 +347,12 @@ export class LeadService {
     }
   }
 
-  async update(req: Request, tenant: TenantContext, leadId: string, body: UpdateLeadInput) {
-    const lead = await LeadModel.findOne({ _id: leadId, organizationId: tenant.organizationId });
+  async update(req: Request, tenant: TenantContext, leadId: string, body: UpdateLeadInput, viewer?: CrmViewer) {
+    const lead = await LeadModel.findOne(scoped({ _id: new Types.ObjectId(leadId), organizationId: tenant.organizationId }, viewer));
     if (!lead) throw Errors.notFound('Lead');
     if (lead.erasedAt) throw Errors.conflict('This lead was erased and cannot be edited');
     if (body.version !== undefined && body.version !== lead.version) throw Errors.conflict('The lead was changed by someone else. Reload and try again.');
+    if (viewer && !viewer.canAssign && body.ownerId !== undefined && (body.ownerId ?? null) !== (lead.ownerId ? String(lead.ownerId) : null)) throw Errors.forbidden('Changing the owner of a lead requires the assign permission');
     await this.assertMember(tenant, body.ownerId);
 
     const changed: string[] = [];
@@ -409,8 +418,8 @@ export class LeadService {
     }
   }
 
-  async updateAttribution(req: Request, tenant: TenantContext, userId: Types.ObjectId, leadId: string, body: { action: 'assign'; campaignId: string; adGroupId?: string | undefined; adId?: string | undefined; note?: string | undefined } | { action: 'clear_manual' } | { action: 'recalculate' }) {
-    const lead = await LeadModel.findOne({ _id: leadId, organizationId: tenant.organizationId });
+  async updateAttribution(req: Request, tenant: TenantContext, userId: Types.ObjectId, leadId: string, body: { action: 'assign'; campaignId: string; adGroupId?: string | undefined; adId?: string | undefined; note?: string | undefined } | { action: 'clear_manual' } | { action: 'recalculate' }, viewer?: CrmViewer) {
+    const lead = await LeadModel.findOne(scoped({ _id: new Types.ObjectId(leadId), organizationId: tenant.organizationId }, viewer));
     if (!lead) throw Errors.notFound('Lead');
     const before = { status: lead.attribution.status, campaignId: lead.attribution.campaignId ? String(lead.attribution.campaignId) : null };
     if (body.action === 'assign') {
@@ -427,7 +436,7 @@ export class LeadService {
       lead.manualAttribution = null;
     }
     lead.markModified('manualAttribution');
-    lead.attribution = await this.attribution.compute(tenant, lead, await loadAttributionSettings(tenant));
+    await this.attribution.apply(tenant, lead, await loadAttributionSettings(tenant));
     lead.version += 1;
     await lead.save();
     await this.ctx.audit.recordFromRequest(req, {
@@ -444,8 +453,10 @@ export class LeadService {
    * touchpoint and provider ID moves to the target (provenance and attribution evidence are
    * kept), missing contact fields are filled, and this lead is kept as a MERGED tombstone.
    */
-  async resolveDuplicate(req: Request, tenant: TenantContext, userId: Types.ObjectId, leadId: string, body: { action: 'merge'; targetLeadId: string } | { action: 'not_duplicate' }) {
+  async resolveDuplicate(req: Request, tenant: TenantContext, userId: Types.ObjectId, leadId: string, body: { action: 'merge'; targetLeadId: string } | { action: 'not_duplicate' }, viewer?: CrmViewer) {
     const org = tenant.organizationId;
+    await this.load(tenant, leadId, viewer);
+    if (body.action === 'merge') await this.load(tenant, body.targetLeadId, viewer);
     if (body.action === 'not_duplicate') {
       const updated = await LeadModel.findOneAndUpdate(
         { _id: leadId, organizationId: org, 'duplicate.status': 'POSSIBLE' },
@@ -483,7 +494,7 @@ export class LeadService {
       if (!target.message && plain.message) target.message = plain.message;
       target.duplicate.candidates = target.duplicate.candidates.filter((c) => !c.leadId.equals(source._id));
       if (!target.duplicate.candidates.length && target.duplicate.status === 'POSSIBLE') target.duplicate.status = 'NONE';
-      target.attribution = await this.attribution.compute(tenant, target, settings);
+      await this.attribution.apply(tenant, target, settings);
       target.version += 1;
       await target.save({ session });
       await LeadIdentityModel.updateMany({ organizationId: org, leadId: source._id }, { $set: { leadId: target._id } }).session(session);
@@ -497,8 +508,9 @@ export class LeadService {
    * Data-subject erasure: personal data, touchpoint URLs, identity keys and raw payloads are
    * removed; a tombstone keeps source, status and attribution so aggregate counts stay correct.
    */
-  async erase(req: Request, tenant: TenantContext, leadId: string) {
+  async erase(req: Request, tenant: TenantContext, leadId: string, viewer?: CrmViewer) {
     const org = tenant.organizationId;
+    await this.load(tenant, leadId, viewer);
     await withTransaction(async (session) => {
       const lead = await LeadModel.findOne({ _id: leadId, organizationId: org }).session(session);
       if (!lead) throw Errors.notFound('Lead');
@@ -526,8 +538,8 @@ export class LeadService {
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.LEAD_ERASE, resourceType: 'Lead', resourceId: leadId, metadata: {} }, { critical: true });
   }
 
-  async rawPayloads(req: Request, tenant: TenantContext, leadId: string): Promise<LeadRawPayloadDto[]> {
-    const lead = await this.load(tenant, leadId);
+  async rawPayloads(req: Request, tenant: TenantContext, leadId: string, viewer?: CrmViewer): Promise<LeadRawPayloadDto[]> {
+    const lead = await this.load(tenant, leadId, viewer);
     const payloads = await this.events.rawPayloads(tenant, lead._id);
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.LEAD_RAW_PAYLOAD_VIEW, resourceType: 'Lead', resourceId: leadId, metadata: { events: payloads.length } });
     return payloads;
@@ -535,8 +547,8 @@ export class LeadService {
 
   // ── Export ─────────────────────────────────────────────────────────────────
 
-  async export(req: Request, tenant: TenantContext, q: LeadExportQuery): Promise<{ filename: string; csv: string; rows: number }> {
-    const filter = this.filter(tenant, q);
+  async export(req: Request, tenant: TenantContext, q: LeadExportQuery, viewer?: CrmViewer): Promise<{ filename: string; csv: string; rows: number }> {
+    const filter = this.filter(tenant, q, viewer);
     const leads = await LeadModel.find(filter, { notes: 0, touchpoints: 0, customFields: 0 }).sort({ receivedAt: -1 }).limit(EXPORT_LIMIT).lean<LeadDoc[]>();
     const n = await this.names(leads);
     const header = ['Lead ID', 'Received', 'Submitted', 'Status', 'Name', 'Email', 'Phone', 'Company', 'Job title', 'Source', 'Source name', 'Provider', 'Platform', 'Form ID', 'Attribution', 'Confidence', 'Channel', 'Campaign', 'Campaign ID', 'Ad group ID', 'Ad ID', 'utm_source', 'utm_medium', 'utm_campaign', 'Marketing consent', 'Owner', 'Duplicate', 'Submissions'];
@@ -580,7 +592,7 @@ export class LeadService {
     let recalculated = 0;
     const cursor = LeadModel.find({ organizationId: tenant.organizationId, 'duplicate.status': { $ne: 'MERGED' } }).cursor();
     for await (const lead of cursor) {
-      lead.attribution = await this.attribution.compute(tenant, lead, body);
+      await this.attribution.apply(tenant, lead, body);
       await lead.save();
       recalculated += 1;
     }

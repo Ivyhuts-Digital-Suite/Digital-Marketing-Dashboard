@@ -114,6 +114,27 @@ export interface LeadDuplicate {
   resolvedAt: Date | null;
 }
 
+/** Compact attribution result for one model (stored for both models, for revenue reporting). */
+export interface AttributionSummary {
+  status: AttributionStatus;
+  confidence: AttributionConfidence;
+  channel: MarketingChannel;
+  provider: IntegrationProvider | null;
+  adAccountId: Types.ObjectId | null;
+  campaignId: Types.ObjectId | null;
+  adGroupId: Types.ObjectId | null;
+  adId: Types.ObjectId | null;
+}
+
+/** Set once a lead is converted into CRM records (M5). The lead itself is never altered otherwise. */
+export interface LeadConversion {
+  contactId: Types.ObjectId;
+  companyId: Types.ObjectId | null;
+  dealId: Types.ObjectId | null;
+  convertedBy: Types.ObjectId;
+  convertedAt: Date;
+}
+
 export interface Lead {
   _id: Types.ObjectId;
   organizationId: Types.ObjectId;
@@ -133,6 +154,11 @@ export interface Lead {
   consent: { marketing: ConsentState; text: string | null; version: string | null; method: string; capturedAt: Date | null };
   communicationPreferences: { email: boolean | null; phone: boolean | null; sms: boolean | null };
   ownerId: Types.ObjectId | null;
+  /** Members the lead is explicitly shared with (record-level access, M5). */
+  sharedWith: Types.ObjectId[];
+  /** First- and last-touch results side by side (the configured model is `attribution`). */
+  attributionByModel: { FIRST_TOUCH: AttributionSummary; LAST_TOUCH: AttributionSummary } | null;
+  conversion: LeadConversion | null;
   customFields: Record<string, string | number | boolean | null>;
   submissions: LeadSubmission[];
   /** `<provider or type>:<providerLeadId>` for every submission merged into this lead. Unique per organization. */
@@ -256,6 +282,21 @@ const leadSchema = createSchema<Lead>({
     default: () => ({}),
   },
   ownerId: objectId('User'),
+  sharedWith: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+  attributionByModel: { type: Schema.Types.Mixed, default: null },
+  conversion: {
+    type: new Schema<LeadConversion>(
+      {
+        contactId: { type: Schema.Types.ObjectId, ref: 'Contact', required: true },
+        companyId: objectId('Company'),
+        dealId: objectId('Deal'),
+        convertedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        convertedAt: { type: Date, required: true },
+      },
+      { _id: false },
+    ),
+    default: null,
+  },
   customFields: { type: Schema.Types.Mixed, default: () => ({}) },
   submissions: {
     type: [
@@ -309,6 +350,8 @@ leadSchema.index({ organizationId: 1, receivedAt: -1 });
 leadSchema.index({ organizationId: 1, submittedAt: -1 });
 leadSchema.index({ organizationId: 1, status: 1, receivedAt: -1 });
 leadSchema.index({ organizationId: 1, ownerId: 1, receivedAt: -1 });
+leadSchema.index({ organizationId: 1, sharedWith: 1 });
+leadSchema.index({ organizationId: 1, 'conversion.contactId': 1 });
 leadSchema.index({ organizationId: 1, 'source.type': 1, receivedAt: -1 });
 leadSchema.index({ organizationId: 1, 'source.sourceId': 1, receivedAt: -1 });
 leadSchema.index({ organizationId: 1, 'attribution.campaignId': 1, submittedAt: -1 });

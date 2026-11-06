@@ -562,13 +562,15 @@ describe('manual entry, updates and permissions', () => {
 
     expect((await as(viewer).post('/leads', { email: uniqueEmail() })).status).toBe(403);
     expect((await as(rep).post('/leads', {})).status).toBe(400);
-    expect((await as(rep).post('/leads', { email: uniqueEmail(), ownerId: new Types.ObjectId().toHexString() })).status).toBe(400);
+    // Record-level access (M5): reps own what they create and cannot assign leads to others.
+    expect((await as(rep).post('/leads', { email: uniqueEmail(), ownerId: new Types.ObjectId().toHexString() })).status).toBe(403);
+    expect((await as(owner).post('/leads', { email: uniqueEmail(), ownerId: new Types.ObjectId().toHexString() })).status).toBe(400);
     expect((await as(owner).post('/leads', { email: uniqueEmail(), attribution: { campaignId: new Types.ObjectId().toHexString() } })).status).toBe(400);
   });
 
   it('updates with optimistic concurrency and audits field names only', async () => {
     const email = uniqueEmail('upd');
-    const created = await as(owner).post('/leads', { fullName: 'Edit Me', email });
+    const created = await as(owner).post('/leads', { fullName: 'Edit Me', email, ownerId: rep.user.id });
     const id = created.body.data.leadId;
     const ok = await as(rep).patch(`/leads/${id}`, { status: 'CONTACTED', ownerId: rep.user.id, phone: '+1 212 555 0199', version: 0 });
     expect(ok.status).toBe(200);
@@ -583,7 +585,7 @@ describe('manual entry, updates and permissions', () => {
     expect((await as(rep).patch(`/leads/${id}`, { status: 'QUALIFIED', version: 0 })).status).toBe(409);
     expect((await as(viewer).patch(`/leads/${id}`, { status: 'QUALIFIED' })).status).toBe(403);
     const audit = await AuditLogModel.find({ organizationId: orgOid(), resourceType: 'Lead', resourceId: id }).lean();
-    expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(['lead.create', 'lead.update', 'lead.assign']));
+    expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(['lead.create', 'lead.update']));
     expect(JSON.stringify(audit)).not.toContain(email);
     expect(JSON.stringify(audit)).not.toContain('555 0199');
     const detail = await as(viewer).get(`/leads/${id}`);
@@ -778,6 +780,8 @@ describe('tenant isolation, monitoring and reconciliation', () => {
   });
 
   it('purges raw payloads after the retention period', async () => {
+    // Inline-dispatched deliveries may still be finishing; purge only once nothing is in flight.
+    await waitFor(async () => (await LeadIngestionEventModel.countDocuments({ organizationId: orgOid(), status: { $in: ['RECEIVED', 'PROCESSING'] } })) === 0, 15_000);
     const events = new LeadEventService(ctx);
     const purged = await events.purgeRawPayloads(1, new Date(Date.now() + 2 * 86_400_000));
     expect(purged).toBeGreaterThan(0);

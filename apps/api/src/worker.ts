@@ -7,6 +7,8 @@ import { AlertService } from './modules/performance/alerts/alert.service';
 import { PerformanceSyncService } from './modules/performance/sync/performance-sync.service';
 import { LeadPollingService } from './modules/leads/events/lead-polling.service';
 import { createLeadModule } from './modules/leads/lead.routes';
+import { CrmRetentionService } from './modules/crm/retention.service';
+import { WorkService } from './modules/crm/work.service';
 import { QUEUE_NAMES, type EmailJobData } from './queues';
 
 /**
@@ -64,10 +66,15 @@ async function main() {
         payloadsPurged: await leadModule.events.purgeRawPayloads(config.leads.rawPayloadRetentionDays),
       }),
     },
+    crm: {
+      deliverReminders: () => WorkService.deliverDueReminders(new Date(), 500, ctx.logger),
+      applyRetention: () => new CrmRetentionService(ctx).runAll(),
+    },
     queues: ctx.queues.integrations,
     logger: ctx.logger,
   });
   await ctx.queues.integrations.ensureSchedule(config.integrations.syncIntervalMinutes, config.performance.syncIntervalMinutes, config.leads.pollIntervalMinutes);
+  await ctx.queues.integrations.ensureCrmSchedule();
   // Startup recovery: anything received but unfinished before a restart is processed again.
   const recovered = await leadModule.events.recover();
   if (recovered) ctx.logger.info({ recovered }, 'Re-queued unfinished lead ingestion events');

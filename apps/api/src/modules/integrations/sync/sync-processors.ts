@@ -59,6 +59,12 @@ export interface LeadWorkerHandlers {
   maintenance: () => Promise<unknown>;
 }
 
+/** CRM scheduled jobs (module wiring lives in modules/crm). */
+export interface CrmWorkerHandlers {
+  deliverReminders: () => Promise<unknown>;
+  applyRetention: () => Promise<unknown>;
+}
+
 /** Starts one worker per integration queue plus the scheduler worker. */
 export function startIntegrationWorkers(options: {
   connection: Redis;
@@ -66,10 +72,11 @@ export function startIntegrationWorkers(options: {
   performance?: PerformanceSyncService;
   alerts?: AlertService;
   leads?: LeadWorkerHandlers;
+  crm?: CrmWorkerHandlers;
   queues: IntegrationQueues;
   logger: Logger;
 }): Worker[] {
-  const { connection, engine, performance, alerts, leads, queues, logger } = options;
+  const { connection, engine, performance, alerts, leads, crm, queues, logger } = options;
   const prefix = queues.prefix ? { prefix: queues.prefix } : {};
   const newWorker = <D>(name: string, processor: (job: Job<D>, token?: string) => Promise<unknown>, concurrency: number, lockMinutes: number) => {
     const worker = new Worker<D>(name, processor, {
@@ -115,6 +122,8 @@ export function startIntegrationWorkers(options: {
       async (job: Job) => {
         if (job.name === 'enqueue-lead-polls') return leads?.enqueuePolls();
         if (job.name === 'lead-maintenance') return leads?.maintenance();
+        if (job.name === 'crm-reminders') return crm?.deliverReminders();
+        if (job.name === 'crm-retention') return crm?.applyRetention();
         if (job.name === 'enqueue-performance-syncs') {
           const summary = await enqueuePerformanceSyncs(queues, logger);
           const staleAccounts = alerts ? await alerts.evaluateStaleness() : 0;

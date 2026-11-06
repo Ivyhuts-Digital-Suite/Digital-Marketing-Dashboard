@@ -4,7 +4,7 @@ import type { TenantScope } from '../../../lib/mongoose/tenant-repository';
 import { AdAccountModel } from '../../integrations/models/ad-account.model';
 import { AdGroupModel, AdModel, CampaignModel, type Campaign } from '../../integrations/models/ad-entities.model';
 import { AnalyticsSettingsModel } from '../../performance/models/analytics-settings.model';
-import type { Lead, LeadAttribution } from '../models/lead.model';
+import type { AttributionSummary, Lead, LeadAttribution } from '../models/lead.model';
 
 export interface LeadAttributionSettings {
   model: AttributionModel;
@@ -132,6 +132,28 @@ export class LeadAttributionService {
 
     const status = touch.channel === 'ORGANIC_SEARCH' || touch.channel === 'ORGANIC_SOCIAL' ? 'ORGANIC' : touch.channel === 'REFERRAL' || touch.channel === 'EMAIL' ? 'REFERRAL' : touch.channel === 'DIRECT' ? 'DIRECT' : 'UNATTRIBUTED';
     return { ...common, status, confidence: status === 'UNATTRIBUTED' ? 'NONE' : 'INFERRED', evidence };
+  }
+
+  /**
+   * Computes the configured model into `attribution` and both models into
+   * `attributionByModel` (first / last touch side by side, for revenue reporting).
+   * Manual attribution applies to both.
+   */
+  async apply(scope: TenantScope, lead: AttributionInput & { attribution?: LeadAttribution; attributionByModel?: Lead['attributionByModel'] }, settings: LeadAttributionSettings, now = new Date()): Promise<void> {
+    const configured = await this.compute(scope, lead, settings, now);
+    const other = await this.compute(scope, lead, { ...settings, model: settings.model === 'LAST_TOUCH' ? 'FIRST_TOUCH' : 'LAST_TOUCH' }, now);
+    const summary = (r: LeadAttribution): AttributionSummary => ({
+      status: r.status,
+      confidence: r.confidence,
+      channel: r.channel,
+      provider: r.provider,
+      adAccountId: r.adAccountId,
+      campaignId: r.campaignId,
+      adGroupId: r.adGroupId,
+      adId: r.adId,
+    });
+    lead.attribution = configured;
+    lead.attributionByModel = settings.model === 'LAST_TOUCH' ? { LAST_TOUCH: summary(configured), FIRST_TOUCH: summary(other) } : { FIRST_TOUCH: summary(configured), LAST_TOUCH: summary(other) };
   }
 
   private async manual(scope: TenantScope, manual: NonNullable<Lead['manualAttribution']>, base: Omit<LeadAttribution, 'status' | 'confidence' | 'channel' | 'touchIndex' | 'evidence'>): Promise<LeadAttribution> {

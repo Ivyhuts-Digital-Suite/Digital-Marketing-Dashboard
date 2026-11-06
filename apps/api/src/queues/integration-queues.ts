@@ -211,6 +211,14 @@ export class IntegrationQueues {
     }
   }
 
+  /** CRM jobs: task reminders every minute, retention policy once a day. */
+  async ensureCrmSchedule(): Promise<void> {
+    const scheduler = this.queues[INTEGRATION_QUEUES.SCHEDULER];
+    const opts = { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } };
+    await scheduler.upsertJobScheduler('crm-reminders', { every: 60_000 }, { name: 'crm-reminders', data: {}, opts });
+    await scheduler.upsertJobScheduler('crm-retention', { every: 24 * 3600_000 }, { name: 'crm-retention', data: {}, opts });
+  }
+
   async close(): Promise<void> {
     await Promise.all(Object.values(this.queues).map((queue) => queue.close()));
   }
