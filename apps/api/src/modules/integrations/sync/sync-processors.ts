@@ -1,7 +1,7 @@
 import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../../lib/logger';
-import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData, type LeadEventJobData, type LeadPollJobData } from '../../../queues/integration-queues';
+import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData, type LeadEventJobData, type LeadPollJobData , type AiTaskJobData } from '../../../queues/integration-queues';
 import type { AlertService } from '../../performance/alerts/alert.service';
 import { enqueuePerformanceSyncs } from '../../performance/sync/performance-scheduler';
 import type { PerformanceJobData, PerformanceSyncService } from '../../performance/sync/performance-sync.service';
@@ -59,6 +59,13 @@ export interface LeadWorkerHandlers {
   maintenance: () => Promise<unknown>;
 }
 
+/** AI jobs (module wiring lives in modules/ai). */
+export interface AiWorkerHandlers {
+  processTask: (data: AiTaskJobData) => Promise<unknown>;
+  maintenance: () => Promise<unknown>;
+  scheduledRefresh: () => Promise<unknown>;
+}
+
 /** CRM scheduled jobs (module wiring lives in modules/crm). */
 export interface CrmWorkerHandlers {
   deliverReminders: () => Promise<unknown>;
@@ -73,10 +80,11 @@ export function startIntegrationWorkers(options: {
   alerts?: AlertService;
   leads?: LeadWorkerHandlers;
   crm?: CrmWorkerHandlers;
+  ai?: AiWorkerHandlers;
   queues: IntegrationQueues;
   logger: Logger;
 }): Worker[] {
-  const { connection, engine, performance, alerts, leads, crm, queues, logger } = options;
+  const { connection, engine, performance, alerts, leads, crm, ai, queues, logger } = options;
   const prefix = queues.prefix ? { prefix: queues.prefix } : {};
   const newWorker = <D>(name: string, processor: (job: Job<D>, token?: string) => Promise<unknown>, concurrency: number, lockMinutes: number) => {
     const worker = new Worker<D>(name, processor, {
@@ -102,6 +110,11 @@ export function startIntegrationWorkers(options: {
     for (const [name, concurrency] of Object.entries(PERFORMANCE_CONCURRENCY)) workers.push(newWorker(name, processor, concurrency, 15));
   }
 
+  if (ai) {
+    // AI runs are long (provider calls); the task lease, not the job lock, guards against duplicates.
+    workers.push(newWorker(INTEGRATION_QUEUES.AI, createProcessor<AiTaskJobData>((data) => ai.processTask(data)), 4, 15));
+  }
+
   if (leads) {
     const processEvent = createProcessor<LeadEventJobData>((data, attempt) => leads.processEvent(data, attempt));
     const pollSource = createProcessor<LeadPollJobData>((data) => leads.pollSource(data));
@@ -124,6 +137,8 @@ export function startIntegrationWorkers(options: {
         if (job.name === 'lead-maintenance') return leads?.maintenance();
         if (job.name === 'crm-reminders') return crm?.deliverReminders();
         if (job.name === 'crm-retention') return crm?.applyRetention();
+        if (job.name === 'ai-maintenance') return ai?.maintenance();
+        if (job.name === 'ai-scheduled-refresh') return ai?.scheduledRefresh();
         if (job.name === 'enqueue-performance-syncs') {
           const summary = await enqueuePerformanceSyncs(queues, logger);
           const staleAccounts = alerts ? await alerts.evaluateStaleness() : 0;

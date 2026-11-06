@@ -16,19 +16,27 @@ export const INTEGRATION_QUEUES = {
   META_PERFORMANCE: 'meta-insights-sync',
   /** Lead ingestion: processing of received events and provider polling. */
   LEADS: 'lead-ingestion',
+  AI: 'ai-tasks',
   SCHEDULER: 'integration-sync-scheduler',
 } as const;
 
 export type IntegrationQueueName = (typeof INTEGRATION_QUEUES)[keyof typeof INTEGRATION_QUEUES];
 export type SyncQueueName = Exclude<
   IntegrationQueueName,
-  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS
+  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS | typeof INTEGRATION_QUEUES.AI
 >;
 
 /** Lead jobs carry identifiers only; payloads stay (encrypted) in MongoDB. */
 export interface LeadEventJobData {
   organizationId: string;
   eventId: string;
+}
+
+/** AI task run; `dispatch` distinguishes re-dispatches of the same task (e.g. after a concurrency wait). */
+export interface AiTaskJobData {
+  organizationId: string;
+  taskId: string;
+  dispatch: number;
 }
 
 export interface LeadPollJobData {
@@ -143,6 +151,25 @@ export class IntegrationQueues {
    * Queues processing of one ingestion event. The job ID is derived from the event, so a
    * repeated dispatch (webhook retry, recovery scan) never creates a second job while one exists.
    */
+  async enqueueAiTask(data: AiTaskJobData, delayMs = 0): Promise<void> {
+    await this.queues[INTEGRATION_QUEUES.AI].add('run-task', data, {
+      jobId: `ai-task__${data.taskId}__${data.dispatch}`,
+      delay: delayMs,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 30_000 },
+      removeOnComplete: { age: 24 * 3600, count: 5_000 },
+      removeOnFail: { age: 7 * 24 * 3600, count: 5_000 },
+    });
+  }
+
+  /** AI jobs: recovery + usage aggregation every 5 minutes, scheduled Marketing Brain refresh hourly. */
+  async ensureAiSchedule(): Promise<void> {
+    const scheduler = this.queues[INTEGRATION_QUEUES.SCHEDULER];
+    const opts = { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } };
+    await scheduler.upsertJobScheduler('ai-maintenance', { every: 5 * 60_000 }, { name: 'ai-maintenance', data: {}, opts });
+    await scheduler.upsertJobScheduler('ai-scheduled-refresh', { every: 60 * 60_000 }, { name: 'ai-scheduled-refresh', data: {}, opts });
+  }
+
   async enqueueLeadEvent(data: LeadEventJobData): Promise<void> {
     await this.queues[INTEGRATION_QUEUES.LEADS].add('process-event', data, { jobId: `lead-event__${data.eventId}`, attempts: 6, backoff: { type: 'exponential', delay: 15_000 } });
   }

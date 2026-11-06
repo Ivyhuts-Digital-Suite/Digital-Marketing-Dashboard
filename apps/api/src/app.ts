@@ -19,6 +19,7 @@ import { createOrganizationRouter } from './modules/organizations/organization.r
 import { createUserRouter } from './modules/users/user.routes';
 import { createAnalyticsRouters } from './modules/performance/performance.routes';
 import { createCrmRouters } from './modules/crm/crm.routes';
+import { createAiModule, createAiRouter } from './modules/ai/ai.routes';
 import { createLeadModule, createLeadRouters, createLeadWebhookRouter, createPublicFormRouter } from './modules/leads/lead.routes';
 
 export interface AppOptions {
@@ -82,6 +83,7 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   api.use('/meetings', crm.meetings);
   api.use('/notes', crm.notes);
   api.use('/crm', crm.crm);
+  api.use('/ai', createAiRouter(ctx, createAiModule(ctx)));
   api.use('/lead-sources', sourcesRouter);
   api.use('/lead-ingestion', ingestionRouter);
 

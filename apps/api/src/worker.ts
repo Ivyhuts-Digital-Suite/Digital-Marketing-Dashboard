@@ -9,6 +9,7 @@ import { LeadPollingService } from './modules/leads/events/lead-polling.service'
 import { createLeadModule } from './modules/leads/lead.routes';
 import { CrmRetentionService } from './modules/crm/retention.service';
 import { WorkService } from './modules/crm/work.service';
+import { AiOrchestrator } from './modules/ai/runtime/orchestrator';
 import { QUEUE_NAMES, type EmailJobData } from './queues';
 
 /**
@@ -51,6 +52,7 @@ async function main() {
     config: config.performance,
   });
   const leadModule = createLeadModule(ctx);
+  const aiOrchestrator = new AiOrchestrator(ctx);
   const leadQueues = ctx.queues.integrations;
   const integrationWorkers = startIntegrationWorkers({
     connection: ctx.redis,
@@ -66,6 +68,11 @@ async function main() {
         payloadsPurged: await leadModule.events.purgeRawPayloads(config.leads.rawPayloadRetentionDays),
       }),
     },
+    ai: {
+      processTask: (data) => aiOrchestrator.process(data.organizationId, data.taskId),
+      maintenance: async () => ({ ...(await aiOrchestrator.recover()), ...(await aiOrchestrator.aggregateUsage()) }),
+      scheduledRefresh: () => aiOrchestrator.scheduledRefresh(),
+    },
     crm: {
       deliverReminders: () => WorkService.deliverDueReminders(new Date(), 500, ctx.logger),
       applyRetention: () => new CrmRetentionService(ctx).runAll(),
@@ -75,6 +82,9 @@ async function main() {
   });
   await ctx.queues.integrations.ensureSchedule(config.integrations.syncIntervalMinutes, config.performance.syncIntervalMinutes, config.leads.pollIntervalMinutes);
   await ctx.queues.integrations.ensureCrmSchedule();
+  await ctx.queues.integrations.ensureAiSchedule();
+  // Startup recovery for AI tasks left running by a previous worker process.
+  await aiOrchestrator.recover();
   // Startup recovery: anything received but unfinished before a restart is processed again.
   const recovered = await leadModule.events.recover();
   if (recovered) ctx.logger.info({ recovered }, 'Re-queued unfinished lead ingestion events');

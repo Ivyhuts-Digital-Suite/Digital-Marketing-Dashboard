@@ -24,3 +24,6 @@ export { DealModel } from './modules/crm/models/deal.model';
 export { PipelineModel } from './modules/crm/models/pipeline.model';
 export { MeetingModel, NoteModel, TaskModel } from './modules/crm/models/work.models';
 export { CrmActivityModel, CrmIdentityModel, CrmNotificationModel, CrmSettingsModel } from './modules/crm/models/activity.model';
+export { AiSettingsModel, BrainItemModel, BrainProfileModel, ContextSnapshotModel } from './modules/ai/models/brain.models';
+export { AiExecutionModel, AiExecutionTraceModel, AiTaskModel, AiUsageMonthModel } from './modules/ai/models/runtime.models';
+export { AnalysisReportModel, RecommendationModel, ResearchReportModel, StrategyModel } from './modules/ai/models/documents.models';

@@ -11,6 +11,8 @@ import { IntegrationCredentialService } from './modules/integrations/credentials
 import { createProviderRegistry, type ProviderRegistry } from './modules/integrations/providers/registry';
 import { createMailer } from './lib/mailer';
 import { AnalyticsCache } from './lib/cache/analytics-cache';
+import { AiProviderRegistry } from './modules/ai/providers/registry';
+import { createSearchProvider, type SearchProvider } from './modules/ai/search/search';
 
 /** Advertising-integration runtime shared by the API and the worker. */
 export interface IntegrationsRuntime {
@@ -36,6 +38,8 @@ export interface AppContext {
   integrations: IntegrationsRuntime;
   /** Organization-scoped Redis cache for analytics responses (no-op without Redis). */
   analyticsCache: AnalyticsCache;
+  /** AI providers and external research search (M6). */
+  ai: { providers: AiProviderRegistry; search: SearchProvider | null };
 }
 
 export function createAppContext(options: {
@@ -46,6 +50,9 @@ export function createAppContext(options: {
   mailer?: Mailer;
   /** Override provider construction (tests inject providers with a mocked fetch). */
   providers?: ProviderRegistry;
+  /** Override AI providers / search (tests inject deterministic fakes). */
+  aiProviders?: AiProviderRegistry;
+  search?: SearchProvider | null;
 }): AppContext {
   const { config, logger, redis, queues } = options;
   const audit = new AuditService(logger);
@@ -67,5 +74,9 @@ export function createAppContext(options: {
       tokens: new AccessTokenManager(credentials, providers, audit, logger),
     },
     analyticsCache: new AnalyticsCache(redis, config.performance.cacheTtlSeconds, logger),
+    ai: {
+      providers: options.aiProviders ?? new AiProviderRegistry(config.ai, {}, logger),
+      search: options.search !== undefined ? options.search : createSearchProvider(config.ai.search),
+    },
   };
 }
