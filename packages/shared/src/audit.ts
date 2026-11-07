@@ -93,6 +93,20 @@ export const AUDIT_ACTIONS = {
   AI_SETTINGS_UPDATE: 'ai.settings_update',
   AI_EXECUTION_INSPECT: 'ai.execution_inspect',
   AI_DOCUMENT_EXPORT: 'ai.document_export',
+  // Optimization & approved execution (M7). Metadata: ids, action type, before/after values, outcome — never tokens.
+  OPTIMIZATION_ACTION_PROPOSE: 'optimization.action_propose',
+  OPTIMIZATION_ACTION_APPROVE: 'optimization.action_approve',
+  OPTIMIZATION_ACTION_REJECT: 'optimization.action_reject',
+  OPTIMIZATION_ACTION_CANCEL: 'optimization.action_cancel',
+  OPTIMIZATION_ACTION_EXPIRE: 'optimization.action_expire',
+  OPTIMIZATION_EXECUTION_ATTEMPT: 'optimization.execution_attempt',
+  OPTIMIZATION_EXECUTION_RESULT: 'optimization.execution_result',
+  OPTIMIZATION_EXECUTION_RECONCILE: 'optimization.execution_reconcile',
+  OPTIMIZATION_SETTINGS_UPDATE: 'optimization.settings_update',
+  // Audience intelligence (M8)
+  AUDIENCE_SEGMENT_CREATE: 'audience.segment_create',
+  AUDIENCE_SEGMENT_UPDATE: 'audience.segment_update',
+  AUDIENCE_SEGMENT_DELETE: 'audience.segment_delete',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -128,5 +142,9 @@ export const AUDIT_RESOURCE_TYPES = [
   'Recommendation',
   'AiSettings',
   'AiExecution',
+  'OptimizationRun',
+  'OptimizationAction',
+  'OptimizationSettings',
+  'AudienceSegment',
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];

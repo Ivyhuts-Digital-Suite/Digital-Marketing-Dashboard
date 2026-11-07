@@ -5,7 +5,7 @@
 
 export const AI_PROVIDER_IDS = ['anthropic', 'openai', 'gemini'] as const;
 export type AiProviderName = (typeof AI_PROVIDER_IDS)[number];
-const AGENTS = ['research', 'strategy', 'analytics', 'brain'] as const;
+const AGENTS = ['research', 'strategy', 'analytics', 'brain', 'optimization'] as const;
 
 /** Default Claude model; OpenAI and Gemini models must be configured explicitly. */
 export const DEFAULT_ANTHROPIC_MODEL = 'claude-opus-5-5';

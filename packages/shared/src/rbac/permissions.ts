@@ -95,6 +95,27 @@ export const PERMISSIONS = {
   /** Budgets, agent configuration and redacted execution inspection. */
   AI_SETTINGS_MANAGE: 'ai:settings_manage',
 
+  // Optimization & approved execution (M7)
+  /** View optimization opportunities, proposed actions and execution history. */
+  OPTIMIZATION_READ: 'optimization:read',
+  /** Run optimization analyses and propose campaign actions (proposals never execute on their own). */
+  OPTIMIZATION_PROPOSE: 'optimization:propose',
+  /**
+   * Approve or reject proposed actions. Approval triggers execution, so the approver also needs the
+   * campaign permission for the action (campaigns:budget_update or campaigns:pause_resume).
+   */
+  OPTIMIZATION_APPROVE: 'optimization:approve',
+  /** Enable execution and configure safety limits. */
+  OPTIMIZATION_SETTINGS_MANAGE: 'optimization:settings_manage',
+
+  // Advanced analytics & audience intelligence (M8)
+  /** Funnel, channel, trend and anomaly analysis across advertising and CRM data (within record access). */
+  INSIGHTS_READ: 'insights:read',
+  /** Audience segments over CRM leads and platform audience breakdowns (aggregates only). */
+  AUDIENCES_READ: 'audiences:read',
+  /** Create, edit and delete saved segment definitions. */
+  AUDIENCES_MANAGE: 'audiences:manage',
+
   // Analytics configuration: conversion definitions, alert thresholds, alert acknowledgement
   ANALYTICS_MANAGE: 'analytics:manage',
 

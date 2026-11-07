@@ -4,3 +4,4 @@ export * from './analytics';
 export * from './leads';
 export * from './crm';
 export * from './ai';
+export * from './optimization';

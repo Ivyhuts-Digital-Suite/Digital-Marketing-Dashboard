@@ -119,7 +119,8 @@ export const aiSettingsSchema = z
         warnAtPercent: z.number().int().min(10).max(100),
       })
       .strict(),
-    agents: z.object(Object.fromEntries(AI_AGENT_IDS.map((a) => [a, agentSetting])) as Record<(typeof AI_AGENT_IDS)[number], typeof agentSetting>).strict(),
+    // The optimization agent (M7) is optional so settings saved by M6 clients stay valid.
+    agents: z.object(Object.fromEntries(AI_AGENT_IDS.map((a) => [a, a === 'optimization' ? agentSetting.optional() : agentSetting])) as Record<(typeof AI_AGENT_IDS)[number], typeof agentSetting>).strict(),
     brainAutoRefresh: z.boolean(),
     version,
   })

@@ -24,3 +24,6 @@ coverage/
 
 # test scratch data (in-memory MongoDB) kept on the project drive
 .test-tmp/
+
+# Browser review screenshots
+e2e-output/

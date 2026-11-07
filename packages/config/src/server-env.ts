@@ -109,6 +109,7 @@ const rawServerEnvSchema = z.object({
   META_WEBHOOK_VERIFY_TOKEN: optionalString,
   /** Request the Lead Ads permissions during Meta OAuth (the app must have them, see docs). */
   META_LEAD_ADS_ENABLED: z.preprocess(blankToUndefined, z.enum(['true', 'false']).default('false')),
+  META_ADS_MANAGEMENT_ENABLED: z.preprocess(blankToUndefined, z.enum(['true', 'false']).default('false')),
   LEAD_POLL_INTERVAL_MINUTES: z.preprocess(blankToUndefined, z.coerce.number().int().min(15).max(1440).default(60)),
   LEAD_RAW_PAYLOAD_RETENTION_DAYS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(730).default(90)),
   LEAD_FORM_RATE_LIMIT_PER_MINUTE: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(600).default(10)),
@@ -281,6 +282,11 @@ export interface ServerConfig {
       | { configured: true; appId: string; appSecret: string; redirectUri: string; graphApiVersion: string }
       | { configured: false; graphApiVersion: string };
     syncIntervalMinutes: number;
+    /**
+     * Whether Meta OAuth also requests `ads_management` (needed to pause/resume campaigns or change
+     * budgets after an approved optimization action). Off by default; requires Meta App Review.
+     */
+    metaAdsManagementEnabled: boolean;
   };
   performance: {
     /** Days of history imported when an account is first selected. */
@@ -382,6 +388,7 @@ function toConfig(env: RawServerEnv): ServerConfig {
             }
           : { configured: false, graphApiVersion: env.META_GRAPH_API_VERSION },
       syncIntervalMinutes: env.INTEGRATION_SYNC_INTERVAL_MINUTES,
+      metaAdsManagementEnabled: env.META_ADS_MANAGEMENT_ENABLED === 'true',
     },
     performance: {
       backfillDays: env.PERFORMANCE_BACKFILL_DAYS,
