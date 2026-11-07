@@ -1,8 +1,6 @@
-import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'AI Insights' };
-
+/** Surfaced anomalies and opportunities live in Advanced Analytics and Optimization. */
 export default function Page() {
-  return <ModulePlaceholder href="/ai-insights" />;
+  redirect('/intelligence/advanced');
 }

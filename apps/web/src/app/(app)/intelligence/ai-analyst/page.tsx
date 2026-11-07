@@ -1,8 +1,6 @@
-import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'AI Analyst' };
-
+/** The AI Analyst placeholder became Marketing Chat (M9). */
 export default function Page() {
-  return <ModulePlaceholder href="/intelligence/ai-analyst" />;
+  redirect('/intelligence/chat');
 }

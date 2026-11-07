@@ -1,8 +1,14 @@
 import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { Suspense } from 'react';
+import { LoadingState } from '@/components/ui/states';
+import { ScheduledReportsPage } from '@/features/reports/schedules';
 
 export const metadata: Metadata = { title: 'Scheduled Reports' };
 
 export default function Page() {
-  return <ModulePlaceholder href="/reports/scheduled" />;
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <ScheduledReportsPage />
+    </Suspense>
+  );
 }

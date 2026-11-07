@@ -1,8 +1,6 @@
-import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { notFound } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Creative Intelligence' };
-
+/** Creative analysis is not part of the platform; the route intentionally does not exist. */
 export default function Page() {
-  return <ModulePlaceholder href="/intelligence/creative" />;
+  notFound();
 }

@@ -58,17 +58,19 @@ describe('navigation', () => {
       '/intelligence/analytics',
       '/intelligence/recommendations',
       '/intelligence/activity',
+      '/intelligence/chat',
       '/intelligence/optimization',
       '/intelligence/audience',
       '/intelligence/advanced',
+      '/reports',
+      '/reports/scheduled',
       '/workspace/organizations',
       '/workspace/team',
       '/workspace/integrations',
       '/workspace/settings',
     ]);
-    // Later milestones stay honest placeholders.
-    expect(items.find((i) => i.href === '/campaigns/creatives')?.status).toBe('planned');
-    expect(items.find((i) => i.href === '/intelligence/ai-analyst')?.status).toBe('planned');
+    // No placeholder modules remain in the navigation.
+    expect(items.filter((i) => i.status === 'planned')).toEqual([]);
   });
 });
 
