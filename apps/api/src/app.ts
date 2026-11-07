@@ -22,6 +22,8 @@ import { createCrmRouters } from './modules/crm/crm.routes';
 import { createAiModule, createAiRouter } from './modules/ai/ai.routes';
 import { createOptimizationModule, createOptimizationRouter } from './modules/optimization/optimization.routes';
 import { createAudiencesRouter, createInsightsRouter } from './modules/insights/insights.routes';
+import { createChatRouter } from './modules/chat/chat.routes';
+import { createReportsModule, createReportsRouter } from './modules/reports/reports.routes';
 import { createLeadModule, createLeadRouters, createLeadWebhookRouter, createPublicFormRouter } from './modules/leads/lead.routes';
 
 export interface AppOptions {
@@ -89,6 +91,8 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   api.use('/ai', createAiRouter(ctx, aiModule));
   api.use('/optimization', createOptimizationRouter(ctx, createOptimizationModule(ctx), aiModule));
   api.use('/insights', createInsightsRouter(ctx));
+  api.use('/chat', createChatRouter(ctx, aiModule));
+  api.use('/reports', createReportsRouter(ctx, createReportsModule(ctx)));
   api.use('/audiences', createAudiencesRouter(ctx));
   api.use('/lead-sources', sourcesRouter);
   api.use('/lead-ingestion', ingestionRouter);

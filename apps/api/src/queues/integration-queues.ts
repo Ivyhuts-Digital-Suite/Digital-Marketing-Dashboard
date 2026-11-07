@@ -19,13 +19,15 @@ export const INTEGRATION_QUEUES = {
   AI: 'ai-tasks',
   /** Approved optimization actions (M7): one job per approved action. */
   OPTIMIZATION: 'optimization-actions',
+  /** Scheduled report generation and delivery (M9). */
+  REPORTS: 'report-runs',
   SCHEDULER: 'integration-sync-scheduler',
 } as const;
 
 export type IntegrationQueueName = (typeof INTEGRATION_QUEUES)[keyof typeof INTEGRATION_QUEUES];
 export type SyncQueueName = Exclude<
   IntegrationQueueName,
-  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS | typeof INTEGRATION_QUEUES.AI | typeof INTEGRATION_QUEUES.OPTIMIZATION
+  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS | typeof INTEGRATION_QUEUES.AI | typeof INTEGRATION_QUEUES.OPTIMIZATION | typeof INTEGRATION_QUEUES.REPORTS
 >;
 
 /** Lead jobs carry identifiers only; payloads stay (encrypted) in MongoDB. */
@@ -45,6 +47,12 @@ export interface AiTaskJobData {
 export interface OptimizationActionJobData {
   organizationId: string;
   actionId: string;
+  dispatch: number;
+}
+
+export interface ReportRunJobData {
+  organizationId: string;
+  runId: string;
   dispatch: number;
 }
 
@@ -199,6 +207,23 @@ export class IntegrationQueues {
     await scheduler.upsertJobScheduler('optimization-maintenance', { every: 2 * 60_000 }, { name: 'optimization-maintenance', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } });
   }
 
+  /** One job per report run (and retry); the run's lease and delivery history make it idempotent. */
+  async enqueueReportRun(data: ReportRunJobData, delayMs = 0): Promise<void> {
+    await this.queues[INTEGRATION_QUEUES.REPORTS].add('run-report', data, {
+      jobId: `report-run__${data.runId}__${data.dispatch}`,
+      delay: delayMs,
+      attempts: 1,
+      removeOnComplete: { age: 7 * 24 * 3600, count: 5_000 },
+      removeOnFail: { age: 30 * 24 * 3600, count: 5_000 },
+    });
+  }
+
+  /** Report scheduler (due schedules, recovery, file retention) every 5 minutes. */
+  async ensureReportSchedule(): Promise<void> {
+    const scheduler = this.queues[INTEGRATION_QUEUES.SCHEDULER];
+    await scheduler.upsertJobScheduler('report-scheduler', { every: 5 * 60_000 }, { name: 'report-scheduler', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } });
+  }
+
   async enqueueLeadEvent(data: LeadEventJobData): Promise<void> {
     await this.queues[INTEGRATION_QUEUES.LEADS].add('process-event', data, { jobId: `lead-event__${data.eventId}`, attempts: 6, backoff: { type: 'exponential', delay: 15_000 } });
   }
@@ -216,7 +241,7 @@ export class IntegrationQueues {
   async failedJobs(organizationId: string, limit = 50): Promise<FailedSyncJob[]> {
     const results: FailedSyncJob[] = [];
     for (const [key, name] of Object.entries(INTEGRATION_QUEUES)) {
-      if (key === 'SCHEDULER' || key === 'LEADS' || key === 'OPTIMIZATION') continue;
+      if (key === 'SCHEDULER' || key === 'LEADS' || key === 'OPTIMIZATION' || key === 'REPORTS') continue;
       const jobs = await this.queues[name].getFailed(0, 200);
       for (const job of jobs) {
         const data = job.data as SyncJobData & { mode?: string };

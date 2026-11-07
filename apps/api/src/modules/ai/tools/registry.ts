@@ -1,11 +1,14 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { AI_LIMITS, isValidDay, PERMISSIONS, type Permission } from '@mp/shared';
+import { AI_LIMITS, isValidDay, PERMISSIONS, SEGMENT_FIELDS, type Permission, type SegmentField } from '@mp/shared';
 import { analyticsQuerySchema, campaignsQuerySchema } from '@mp/validators';
 import type { AppContext } from '../../../app-context';
 import { CrmReportService } from '../../crm/report.service';
 import { AnalyticsService } from '../../performance/analytics/analytics.service';
 import { AiContextService } from '../context/context.service';
+import { AudiencesService } from '../../insights/audiences.service';
+import { InsightsService } from '../../insights/insights.service';
+import { OptimizationActionModel, OptimizationRunModel } from '../../optimization/models';
 import { BrainItemModel, BrainProfileModel, type BrainItem, type BrainProfile } from '../models/brain.models';
 import { ResearchReportModel, StrategyModel } from '../models/documents.models';
 import { toProviderJsonSchema } from '../providers/json-schema';
@@ -37,6 +40,8 @@ interface ToolDeps {
   analytics: AnalyticsService;
   reports: CrmReportService;
   context: AiContextService;
+  insights: InsightsService;
+  audiences: AudiencesService;
 }
 
 const define = <S extends z.ZodType>(t: ToolDefinition<S>) => t as unknown as ToolDefinition<z.ZodType>;
@@ -163,6 +168,47 @@ export const TOOLS = {
       return rows.map((s) => ({ id: String(s._id), title: s.title, executiveSummary: (s.content as { executiveSummary?: string }).executiveSummary ?? null, objective: (s.content as { businessObjective?: string }).businessObjective ?? null }));
     },
   }),
+  get_optimization_summary: define({
+    name: 'get_optimization_summary',
+    description: 'The latest optimization analysis (computed opportunities with facts and proposed changes awaiting human approval) and counts of open and executed actions. Read-only.',
+    permissions: [PERMISSIONS.OPTIMIZATION_READ],
+    schema: z.object({}).strict(),
+    async run(actor) {
+      const org = actor.tenant.organizationId;
+      const run = await OptimizationRunModel.findOne({ organizationId: org, ...(!actor.viewer.all && { crmOutcomesIncluded: false }) }).sort({ createdAt: -1 }).lean();
+      const [pending, applied30d] = await Promise.all([
+        OptimizationActionModel.countDocuments({ organizationId: org, status: 'PENDING_APPROVAL' }),
+        OptimizationActionModel.countDocuments({ organizationId: org, status: 'SUCCEEDED', 'execution.finishedAt': { $gte: new Date(Date.now() - 30 * 86_400_000) } }),
+      ]);
+      return {
+        latestAnalysis: run ? { range: run.range, computedAt: run.createdAt, opportunities: run.opportunities.slice(0, 12).map((o) => ({ kind: o.kind, title: o.title, campaign: o.campaign.name, currency: o.campaign.currency, fact: o.observation, estimate: o.estimate?.summary ?? null, proposedChange: o.proposedChange?.summary ?? null, confidence: o.confidence })) } : null,
+        actionsAwaitingApproval: pending,
+        actionsAppliedLast30Days: applied30d,
+        note: 'Proposed changes are executed only after a member approves them in the Optimization approval workflow.',
+      };
+    },
+  }),
+  get_funnel_summary: define({
+    name: 'get_funnel_summary',
+    description: 'Spend vs platform-reported conversions/leads vs CRM leads, won deals and won revenue per currency and platform for a date range (attributed outcomes only; record access applies).',
+    permissions: [PERMISSIONS.INSIGHTS_READ],
+    schema: range,
+    async run(actor, input, deps) {
+      const f = await deps.insights.funnel(actor, { from: input.from, to: input.to, compare: true, providers: undefined });
+      const row = (r: (typeof f.byProvider)[number]) => ({ label: r.label, currency: r.currency, spend: formatMicros(r.ads.spendMicros, r.currency), platformConversions: r.ads.platformConversions, platformLeads: r.ads.platformLeads, crmLeads: r.crm?.leads ?? null, crmWonDeals: r.crm?.wonDeals ?? null, wonRevenue: r.crm?.wonRevenue.map((m) => `${m.value} ${m.currency}`) ?? null, costPerCrmLead: r.derived.costPerCrmLeadMicros === null ? null : formatMicros(r.derived.costPerCrmLeadMicros, r.currency) });
+      return { range: f.range, comparison: f.comparison, crmScope: f.crmScope, byCurrency: f.byCurrency.map((c) => ({ current: row(c.current), previous: c.previous ? row(c.previous) : null })), byProvider: f.byProvider.map(row), withoutCampaignEvidence: f.unattributed, notes: f.notes };
+    },
+  }),
+  get_audience_segments: define({
+    name: 'get_audience_segments',
+    description: 'Aggregate CRM lead segments for one dimension (size, qualified rate, conversion, won deals; small segments suppressed; flags only when statistically significant).',
+    permissions: [PERMISSIONS.AUDIENCES_READ, PERMISSIONS.LEADS_READ],
+    schema: z.object({ from: day, to: day, dimension: z.enum(SEGMENT_FIELDS.filter((f) => f !== 'campaign') as [SegmentField, ...SegmentField[]]) }).strict(),
+    async run(actor, input, deps) {
+      const e = await deps.audiences.explore(actor, { from: input.from, to: input.to, consentedOnly: false, dimension: input.dimension });
+      return { range: e.range, scope: e.crmScope, dimension: e.dimension, baseline: e.baseline, segments: e.segments.map((s) => ({ segment: s.label, size: s.metrics.size, suppressed: s.metrics.suppressed, qualifiedRate: s.metrics.qualifiedRate, conversionRate: s.metrics.conversionRate, wonDeals: s.metrics.wonDeals, flag: s.flag, evidence: s.evidence })), limitations: e.limitations };
+    },
+  }),
 } as const;
 
 export type ToolName = keyof typeof TOOLS;
@@ -171,7 +217,7 @@ export class AiToolRegistry {
   private readonly deps: ToolDeps;
 
   constructor(ctx: AppContext) {
-    this.deps = { analytics: new AnalyticsService(ctx), reports: new CrmReportService(), context: new AiContextService(ctx) };
+    this.deps = { analytics: new AnalyticsService(ctx), reports: new CrmReportService(), context: new AiContextService(ctx), insights: new InsightsService(ctx), audiences: new AudiencesService(ctx) };
   }
 
   /** Tool specs for a model: only allow-listed tools the actor is permitted to use. */

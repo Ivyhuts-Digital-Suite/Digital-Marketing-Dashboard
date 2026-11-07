@@ -14,11 +14,18 @@ import type { Logger } from './logger';
  */
 export type DeliveryResult = 'email_queued' | 'email_sent' | 'manual';
 
+/** Attachments are passed only to direct delivery (never through the queue / Redis). */
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer | string;
+  contentType: string;
+}
+
 export interface Mailer {
   readonly configured: boolean;
   send(message: EmailJobData): Promise<DeliveryResult>;
   /** Sends immediately via SMTP. Used by the email worker. */
-  deliver(message: EmailJobData): Promise<void>;
+  deliver(message: EmailJobData & { attachments?: EmailAttachment[] }): Promise<void>;
 }
 
 export function createSmtpTransport(config: ServerConfig): Transporter | null {
@@ -40,9 +47,9 @@ export function createMailer(
 ): Mailer {
   const from = config.email.configured ? config.email.from : undefined;
 
-  const deliver = async (message: EmailJobData) => {
+  const deliver = async (message: EmailJobData & { attachments?: EmailAttachment[] }) => {
     if (!transport || !from) throw new Error('SMTP is not configured');
-    await transport.sendMail({ from, to: message.to, subject: message.subject, text: message.text, html: message.html });
+    await transport.sendMail({ from, to: message.to, subject: message.subject, text: message.text, html: message.html, ...(message.attachments?.length && { attachments: message.attachments }) });
   };
 
   return {

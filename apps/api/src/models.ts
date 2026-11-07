@@ -28,3 +28,5 @@ export { AiSettingsModel, BrainItemModel, BrainProfileModel, ContextSnapshotMode
 export { AiExecutionModel, AiExecutionTraceModel, AiTaskModel, AiUsageMonthModel } from './modules/ai/models/runtime.models';
 export { AnalysisReportModel, RecommendationModel, ResearchReportModel, StrategyModel } from './modules/ai/models/documents.models';
 export { AudienceSegmentModel, OptimizationActionEventModel, OptimizationActionModel, OptimizationRunModel, OptimizationSettingsModel } from './modules/optimization/models';
+export { ChatConversationModel } from './modules/chat/models';
+export { ReportDefinitionModel, ReportRunModel, ReportScheduleModel } from './modules/reports/models';

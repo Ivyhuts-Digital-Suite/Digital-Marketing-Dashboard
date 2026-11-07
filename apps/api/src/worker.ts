@@ -1,3 +1,4 @@
+import { redactUrlCredentials } from './lib/redact';
 import { Worker } from 'bullmq';
 import { bootstrap, handleProcessSignals } from './bootstrap';
 import { loadConfigOrExit } from './config';
@@ -11,6 +12,8 @@ import { CrmRetentionService } from './modules/crm/retention.service';
 import { WorkService } from './modules/crm/work.service';
 import { AiOrchestrator } from './modules/ai/runtime/orchestrator';
 import { OptimizationActionService } from './modules/optimization/actions.service';
+import { ReportsService } from './modules/reports/reports.service';
+import { WORKER_HEARTBEAT_KEY } from './lib/redis';
 import { QUEUE_NAMES, type EmailJobData } from './queues';
 
 /**
@@ -55,6 +58,7 @@ async function main() {
   const leadModule = createLeadModule(ctx);
   const aiOrchestrator = new AiOrchestrator(ctx);
   const optimizationActions = new OptimizationActionService(ctx);
+  const reportsService = new ReportsService(ctx);
   const leadQueues = ctx.queues.integrations;
   const integrationWorkers = startIntegrationWorkers({
     connection: ctx.redis,
@@ -75,6 +79,10 @@ async function main() {
       maintenance: async () => ({ ...(await aiOrchestrator.recover()), ...(await aiOrchestrator.aggregateUsage()) }),
       scheduledRefresh: () => aiOrchestrator.scheduledRefresh(),
     },
+    reports: {
+      process: (data) => reportsService.process(data.organizationId, data.runId),
+      tick: () => reportsService.tick(),
+    },
     optimization: {
       execute: (data) => optimizationActions.execute(data.organizationId, data.actionId),
       maintenance: () => optimizationActions.recover(),
@@ -90,6 +98,8 @@ async function main() {
   await ctx.queues.integrations.ensureCrmSchedule();
   await ctx.queues.integrations.ensureAiSchedule();
   await ctx.queues.integrations.ensureOptimizationSchedule();
+  await ctx.queues.integrations.ensureReportSchedule();
+  await reportsService.recover();
   // Startup recovery for optimization actions interrupted by a previous worker process.
   await optimizationActions.recover();
   // Startup recovery for AI tasks left running by a previous worker process.
@@ -111,7 +121,13 @@ async function main() {
     'Worker started',
   );
 
+  // Liveness signal for the API readiness endpoint (expires if the worker stops).
+  const beat = () => ctx.redis?.set(WORKER_HEARTBEAT_KEY, new Date().toISOString(), 'EX', 90).catch(() => undefined);
+  await beat();
+  const heartbeat = setInterval(beat, 30_000);
+
   handleProcessSignals(ctx.logger, async (signal) => {
+    clearInterval(heartbeat);
     await Promise.all([emailWorker.close(), ...integrationWorkers.map((w) => w.close())]);
     await shutdown(signal);
   });
@@ -119,6 +135,6 @@ async function main() {
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`[worker] Failed to start: ${message}`);
+  console.error(`[worker] Failed to start: ${redactUrlCredentials(message)}`);
   process.exit(1);
 });

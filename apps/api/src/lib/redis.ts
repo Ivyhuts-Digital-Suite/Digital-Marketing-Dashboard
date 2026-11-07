@@ -26,6 +26,19 @@ export async function connectRedis(client: Redis, timeoutMs = 5_000): Promise<vo
   ]);
 }
 
+/** Redis key the worker refreshes every 30 s (expires after 90 s). */
+export const WORKER_HEARTBEAT_KEY = 'mp:worker:heartbeat';
+
+export async function workerHeartbeat(client: Redis | undefined): Promise<{ status: 'up' | 'down' | 'not_configured'; lastSeenAt: string | null }> {
+  if (!client || client.status !== 'ready') return { status: client ? 'down' : 'not_configured', lastSeenAt: null };
+  try {
+    const value = await client.get(WORKER_HEARTBEAT_KEY);
+    return value ? { status: 'up', lastSeenAt: value } : { status: 'down', lastSeenAt: null };
+  } catch {
+    return { status: 'down', lastSeenAt: null };
+  }
+}
+
 export async function checkRedis(
   client: Redis | undefined,
   timeoutMs = 1_000,

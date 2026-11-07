@@ -30,6 +30,8 @@ export class AgentRun {
   model: string;
   fallbackFrom: string | null = null;
   readonly toolCalls: Array<{ name: string; ok: boolean; durationMs: number; resultChars: number; error: string | null }> = [];
+  /** Successful tool results of gather(), in order (citable sources for answers). */
+  readonly sources: Array<{ tool: string; args: Record<string, unknown>; content: string }> = [];
   private trace: { prompt: string[]; response: string[] } = { prompt: [], response: [] };
 
   constructor(
@@ -124,7 +126,10 @@ export class AgentRun {
         const out = await this.deps.tools.run(this.actor, allowed, call.name, call.arguments);
         this.toolCalls.push({ name: call.name.slice(0, 60), ok: out.ok, durationMs: Date.now() - started, resultChars: out.content.length, error: out.error });
         results.push({ callId: call.id, name: call.name, content: out.content, isError: !out.ok });
-        if (out.ok) gathered.push(`Tool ${call.name} returned: ${out.content}`);
+        if (out.ok) {
+          gathered.push(`Tool ${call.name} returned: ${out.content}`);
+          this.sources.push({ tool: call.name, args: (call.arguments && typeof call.arguments === 'object' ? call.arguments : {}) as Record<string, unknown>, content: out.content });
+        }
       }
       messages.push({ role: 'tool', results });
       await this.record();
