@@ -220,7 +220,20 @@ apps/web/src/features/optimization · features/insights
 - **Queue** `optimization-actions` (one job per approval, no automatic retries) and `optimization-maintenance` (every 2 minutes) on the scheduler queue.
 - **M8 is read-only aggregates** over M3/M4/M5 with record-level access. See [ADVANCED_ANALYTICS.md](ADVANCED_ANALYTICS.md) and [AUDIENCE_INTELLIGENCE.md](AUDIENCE_INTELLIGENCE.md).
 
-## Out of scope so far (by design)
+## Reporting and marketing chat (M9)
+
+```
+packages/shared/src/reports/   sections, permissions per section, templates, schedules (DST-aware), chat vocabulary
+modules/reports/   builder (sections from M3–M8 services) · PDF writer · CSV · service (schedules, runs, delivery) · routes
+modules/chat/      chat agent (M6 orchestrator) · private conversations · routes
+apps/web/src/features/reports · features/chat
+```
+
+- Scheduled reports: `report-scheduler` (every 5 minutes) claims due occurrences; `report-runs` queue generates and delivers with leases, per-recipient idempotency and history. See [REPORTING.md](REPORTING.md).
+- Chat answers are AI tasks with read-only tools and cited sources. See [MARKETING_CHAT.md](MARKETING_CHAT.md).
+- Operations, deployment and the security review: [OPERATIONS.md](OPERATIONS.md), [DEPLOYMENT.md](DEPLOYMENT.md), [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
+
+## Out of scope (by design)
 
 Campaign, ad set and ad creation, campaign edits beyond approved pause/resume and daily budget changes, autonomous execution, creating audiences on ad platforms, email sending / inbox or calendar sync,
 messaging (SMS, WhatsApp) and other automation, external CRM sync, AI-driven changes to campaigns or CRM records, lead/deal scoring, AI chat, report

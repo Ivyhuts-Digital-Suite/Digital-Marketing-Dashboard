@@ -128,6 +128,13 @@ All optional; one configured provider enables the AI agents. Keys are server-onl
 
 Details: [AI_PROVIDER_CONFIGURATION.md](AI_PROVIDER_CONFIGURATION.md), [AI_COST_CONTROLS.md](AI_COST_CONTROLS.md).
 
+## Production requirements (M10)
+
+With `NODE_ENV=production` startup additionally requires `https://` `WEB_URL` and `API_URL` and a `REDIS_URL`
+(background jobs, shared rate limits), and rejects placeholder JWT secrets and the AI test provider.
+SMTP (`SMTP_HOST`, `SMTP_PORT`, `EMAIL_FROM`) is needed for invitation emails and scheduled report delivery.
+See [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ## Optimization (M7)
 
 | Variable | Default | Description |

@@ -86,6 +86,10 @@ Every schema is created with `createSchema()` (`lib/mongoose/base-schema.ts`):
 | `optimizationactionevents` | yes | **Append-only** history of every action step and provider response (no tokens) | `organizationId, actionId, at` |
 | `optimizationsettings` | yes | Execution switch, safety limits, daily execution counter | `organizationId` unique |
 | `audiencesegments` | yes | Saved segment definitions (whitelisted rules) | `organizationId, archivedAt, createdAt` |
+| `reportdefinitions` | yes | Saved report configurations | `organizationId, archivedAt, updatedAt` |
+| `reportschedules` | yes | Report schedules: config, frequency, time zone, recipients, formats, owner, next run | `organizationId, archivedAt, createdAt`; `enabled, archivedAt, nextRunAt` |
+| `reportruns` | yes | Generated runs: status, lease, files (30 days), per-recipient deliveries | `organizationId, idempotencyKey` unique; `status, lease.expiresAt`; `filesExpireAt`; TTL 365 days |
+| `chatconversations` | yes | Private chat conversations with answers, claims and source references | `organizationId, userId, updatedAt`; TTL on `expiresAt` (180 days after last activity) |
 | `auditlogs` | yes (nullable for user-level events) | Append-only audit trail | `organizationId, createdAt`; `organizationId, resourceType, resourceId, createdAt`; `organizationId, action, createdAt`; `actorUserId, createdAt` |
 
 Collections beyond the initial M1 list exist only where state could not live elsewhere:
