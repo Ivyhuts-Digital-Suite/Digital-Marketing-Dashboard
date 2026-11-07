@@ -1,3 +1,4 @@
+import { redactUrlCredentials } from './lib/redact';
 import type { Server } from 'node:http';
 import { createApp } from './app';
 import { bootstrap, handleProcessSignals } from './bootstrap';
@@ -35,6 +36,6 @@ async function main() {
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`[api] Failed to start: ${message}`);
+  console.error(`[api] Failed to start: ${redactUrlCredentials(message)}`);
   process.exit(1);
 });

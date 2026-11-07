@@ -233,10 +233,17 @@ export class AudiencesService {
     const large = rows.filter((r) => r.size >= MIN_SEGMENT_SIZE);
     const top = large.slice(0, 25);
     const other = [...large.slice(25), ...rows.filter((r) => r.size < MIN_SEGMENT_SIZE)];
+    // Complementary suppression: a small "Other" (1–4 leads) could be derived as the total minus
+    // the visible segments, so the smallest visible segment is suppressed as well.
+    const otherSize = this.sum(other).size;
+    const complementary = otherSize > 0 && otherSize < MIN_SEGMENT_SIZE ? (top.at(-1) ?? null) : null;
     const dealsVisible = has(actor.tenant, P.DEALS_READ);
     const won = await this.wonByDeal(actor, totals.dealIds);
     const labels = await this.labels(actor, q.dimension, top.map((r) => r.key));
-    const segments = top.map((r) => this.segmentRow(`dim:${q.dimension}:${r.key ?? '(not set)'}`, labels.get(r.key) ?? String(r.key), r.key, r, totals, won, dealsVisible));
+    const segments = top.map((r) => {
+      const row = this.segmentRow(`dim:${q.dimension}:${r.key ?? '(not set)'}`, labels.get(r.key) ?? String(r.key), r.key, r === complementary ? { ...r, size: 1 } : r, totals, won, dealsVisible);
+      return r === complementary ? { ...row, evidence: 'Suppressed together with a small group (complementary suppression), so neither can be derived from the totals.' } : row;
+    });
     if (other.length) segments.push(this.segmentRow(`dim:${q.dimension}:__other__`, `Other (${other.length} values)`, null, this.sum(other), totals, won, dealsVisible));
     return {
       ...(await this.scope(actor, q, `Leads received ${q.from} – ${q.to}${q.consentedOnly ? ' with marketing consent' : ''}, grouped by ${SEGMENT_FIELD_LABELS[q.dimension].toLowerCase()}.`)),
@@ -259,6 +266,12 @@ export class AudiencesService {
     const totals = totalsRows[0] ?? this.sum([]);
     const seg = segRows[0] ?? this.sum([]);
     const won = await this.wonByDeal(actor, totals.dealIds);
+    const rest = totals.size - seg.size;
+    if (rest > 0 && rest < MIN_SEGMENT_SIZE && seg.size > 0) {
+      // Complementary suppression: the segment's metrics minus the total would describe 1–4 leads.
+      const row = this.segmentRow(key, label, null, { ...seg, size: 1 }, totals, won, has(actor.tenant, P.DEALS_READ));
+      return { row: { ...row, evidence: 'Suppressed: all other leads in scope number fewer than 5, so these figures would reveal them.' }, totals };
+    }
     return { row: this.segmentRow(key, label, null, seg, totals, won, has(actor.tenant, P.DEALS_READ)), totals };
   }
 

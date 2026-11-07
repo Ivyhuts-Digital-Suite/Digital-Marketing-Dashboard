@@ -12,8 +12,9 @@ export interface MetaLeadsFakeState {
   pageTokens: Record<string, string>;
   leads: Record<string, Record<string, unknown>>;
   forms: Record<string, string[]>;
-  /** When set, lead retrieval fails with this Graph error code. */
+  /** When set, lead retrieval fails with this Graph error code (only for retrievalErrorLeadId when that is set). */
   retrievalErrorCode: number | null;
+  retrievalErrorLeadId: string | null;
   subscribed: string[];
 }
 
@@ -26,6 +27,7 @@ export function installMetaLeadsFake(fake: FakeFetch, init: Partial<MetaLeadsFak
     leads: {},
     forms: { '5550001': ['7770001'] },
     retrievalErrorCode: null,
+    retrievalErrorLeadId: null,
     subscribed: [],
     ...init,
   };
@@ -45,7 +47,7 @@ export function installMetaLeadsFake(fake: FakeFetch, init: Partial<MetaLeadsFak
   fake.on(
     (r) => isGraph(r) && r.method === 'GET' && /^\/\d+$/.test(graphPath(r)) && (r.url.searchParams.get('fields') ?? '').includes('field_data'),
     (r) => {
-      if (state.retrievalErrorCode) return json({ error: { message: 'Requires leads_retrieval permission', code: state.retrievalErrorCode, type: 'OAuthException' } }, 403);
+      if (state.retrievalErrorCode && (!state.retrievalErrorLeadId || state.retrievalErrorLeadId === graphPath(r).slice(1))) return json({ error: { message: 'Requires leads_retrieval permission', code: state.retrievalErrorCode, type: 'OAuthException' } }, 403);
       const lead = state.leads[graphPath(r).slice(1)];
       return lead ? json(lead) : json({ error: { message: 'Unsupported get request', code: 100 } }, 400);
     },

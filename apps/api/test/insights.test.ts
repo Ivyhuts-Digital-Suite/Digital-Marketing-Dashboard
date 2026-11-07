@@ -73,6 +73,7 @@ beforeAll(async () => {
   for (let i = 0; i < 30; i += 1) await seedLead(audienceOrg, { receivedAt: at(d(-5)), utmSource: 'newsletter', status: i < 24 ? 'QUALIFIED' : 'UNQUALIFIED', consent: i < 20 ? 'GRANTED' : 'UNKNOWN', country: 'DE', ownerId: i < 3 ? rep.user.id : null });
   for (let i = 0; i < 40; i += 1) await seedLead(audienceOrg, { receivedAt: at(d(-5)), utmSource: 'banner', status: i < 4 ? 'QUALIFIED' : 'NEW', country: 'FR' });
   for (let i = 0; i < 3; i += 1) await seedLead(audienceOrg, { receivedAt: at(d(-5)), utmSource: 'rare-partner', status: 'QUALIFIED' });
+  for (let i = 0; i < 6; i += 1) await seedLead(audienceOrg, { receivedAt: at(d(-5)), utmSource: 'partner-x', status: i < 3 ? 'QUALIFIED' : 'NEW' });
   for (let i = 0; i < 2; i += 1) await seedLead(audienceOrg, { receivedAt: at(d(-5)), utmSource: 'erased-source', erased: true });
 });
 
@@ -168,7 +169,7 @@ describe('audience intelligence', () => {
     const res = await get(owner, `/audiences/explore?${q}&dimension=utm_source`, audienceOrg);
     expect(res.status).toBe(200);
     const e = res.body.data;
-    expect(e.baseline.size).toBe(73); // erased leads excluded
+    expect(e.baseline.size).toBe(79); // erased leads excluded
     const by = (v: string | null) => e.segments.find((s: { value: string | null }) => s.value === v);
     expect(by('newsletter')).toMatchObject({ flag: 'HIGH_PERFORMING', metrics: { size: 30, qualifiedRate: 80 } });
     expect(by('newsletter').evidence).toMatch(/80% qualified/);
@@ -177,6 +178,8 @@ describe('audience intelligence', () => {
     expect(by('rare-partner')).toBeUndefined();
     const other = e.segments.find((s: { key: string }) => s.key.endsWith('__other__'));
     expect(other.metrics).toMatchObject({ suppressed: true, size: null, qualifiedRate: null });
+    // Complementary suppression: the smallest visible segment is suppressed too, so the 3 cannot be derived.
+    expect(by('partner-x')).toMatchObject({ metrics: { suppressed: true, size: null }, evidence: expect.stringMatching(/complementary/) });
     expect(e.segments.some((s: { value: string | null }) => s.value === 'erased-source')).toBe(false);
     expect(e.limitations.join(' ')).toMatch(/fewer than 5 leads are suppressed/);
   });
@@ -209,6 +212,13 @@ describe('audience intelligence', () => {
     expect(cmp.status).toBe(200);
     expect(cmp.body.data.segments.map((s: { metrics: { size: number } }) => s.metrics.size)).toEqual([30, 40]);
     expect((await get(owner, `/audiences/compare?${q}&refs=dim:password:x`, audienceOrg)).status).toBe(400);
+    // A segment of everyone except 3 leads would reveal those 3 by subtraction: suppressed.
+    const allBut = await get(owner, `/audiences/compare?${q}&refs=${encodeURIComponent('seg:' + seg.id)},dim:utm_source:banner`, audienceOrg);
+    expect(allBut.status).toBe(200);
+    const complement = await send(owner, 'post', '/audiences/segments', { name: 'All but rare', rules: [{ field: 'utm_source', op: 'not_in', values: ['rare-partner'] }] });
+    const m = await get(owner, `/audiences/segments/${complement.body.data.segment.id}/metrics?${q}`, audienceOrg);
+    expect(m.body.data.segment).toMatchObject({ metrics: { suppressed: true }, evidence: expect.stringMatching(/fewer than 5/) });
+    await send(owner, 'delete', `/audiences/segments/${complement.body.data.segment.id}`, {});
     const upd = await send(owner, 'patch', `/audiences/segments/${seg.id}`, { name: 'Renamed', version: seg.version });
     expect(upd.body.data.segment.name).toBe('Renamed');
     expect((await send(owner, 'patch', `/audiences/segments/${seg.id}`, { name: 'Stale', version: seg.version })).status).toBe(409);

@@ -3,7 +3,7 @@ import type { HealthResponse, ReadinessResponse } from '@mp/types';
 import type { AppContext } from '../../app-context';
 import { checkDatabase } from '../../lib/database';
 import { sendSuccess } from '../../lib/http';
-import { checkRedis } from '../../lib/redis';
+import { checkRedis, workerHeartbeat } from '../../lib/redis';
 
 const VERSION = process.env.npm_package_version ?? '0.1.0';
 
@@ -27,9 +27,9 @@ export function createHealthRouter(ctx: AppContext): Router {
   });
 
   router.get('/ready', async (_req, res) => {
-    const [mongodb, redis] = await Promise.all([checkDatabase(), checkRedis(ctx.redis)]);
+    const [mongodb, redis, worker] = await Promise.all([checkDatabase(), checkRedis(ctx.redis), workerHeartbeat(ctx.redis)]);
     const ready = mongodb.status === 'up' && redis.status !== 'down';
-    const body: ReadinessResponse = { status: ready ? 'ready' : 'not_ready', checks: { mongodb, redis } };
+    const body: ReadinessResponse = { status: ready ? 'ready' : 'not_ready', checks: { mongodb, redis, worker } };
     res.setHeader('Cache-Control', 'no-store');
     sendSuccess(res, body, { status: ready ? 200 : 503 });
   });

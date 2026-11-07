@@ -72,6 +72,11 @@ describe('loadServerConfig', () => {
     expect(error.issues.map((i) => i.variable)).toContain('JWT_ACCESS_SECRET');
   });
 
+  it('requires HTTPS origins and Redis in production', () => {
+    const error = issuesFor({ ...VALID, NODE_ENV: 'production', API_URL: 'http://api.example.com', WEB_URL: 'http://app.example.com' });
+    expect(error.issues.map((i) => i.variable)).toEqual(expect.arrayContaining(['API_URL', 'WEB_URL', 'REDIS_URL']));
+  });
+
   it('rejects partially configured credential groups', () => {
     const error = issuesFor({ ...VALID, TOKEN_ENCRYPTION_KEY: KEY, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' });
     expect(error.issues.map((i) => i.variable).sort()).toEqual(['GOOGLE_DEVELOPER_TOKEN', 'GOOGLE_REDIRECT_URI']);
@@ -89,6 +94,8 @@ describe('loadServerConfig', () => {
       META_REDIRECT_URI: 'https://api.example.com/meta/callback',
       CORS_ALLOWED_ORIGINS: 'https://admin.example.com, https://app.example.com',
       WEB_URL: 'https://app.example.com',
+      API_URL: 'https://api.example.com',
+      REDIS_URL: 'rediss://cache.example.com:6380',
     });
     expect(config.integrations.meta).toEqual({
       configured: true,

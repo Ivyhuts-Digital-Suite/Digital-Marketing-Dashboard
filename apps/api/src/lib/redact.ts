@@ -8,6 +8,11 @@ const SENSITIVE_KEY =
 
 export const REDACTED = '[REDACTED]';
 
+/** Removes credentials embedded in URLs (mongodb+srv://user:pass@host, redis://:pass@host, …) from free text. */
+export function redactUrlCredentials(text: string): string {
+  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)([^\s/@:]*)(:[^\s/@]*)?@/gi, (_m, scheme: string) => `${scheme}${REDACTED}@`);
+}
+
 const MAX_DEPTH = 8;
 
 export function redactSensitive<T>(value: T, depth = 0): T {

@@ -490,7 +490,9 @@ describe('Meta Lead Ads', () => {
   });
 
   it('records permission failures safely and recovers through a manual retry', async () => {
+    // Scoped to this lead, so retries of other tests' events are not affected.
     metaLeads.retrievalErrorCode = 200;
+    metaLeads.retrievalErrorLeadId = '9990002';
     metaLeads.leads['9990002'] = { id: '9990002', created_time: '2026-11-05T11:00:00+0000', form_id: '7770001', campaign_id: '120001', field_data: [{ name: 'email', values: ['retry.person@example.test'] }] };
     await post(change('9990002'));
     const failed = await waitFor(async () => {
@@ -504,6 +506,7 @@ describe('Meta Lead Ads', () => {
     expect(health.failedEventsOpen).toBe(1);
 
     metaLeads.retrievalErrorCode = null;
+    metaLeads.retrievalErrorLeadId = null;
     const retry = await as(owner).post(`/lead-ingestion/events/${failed._id}/retry`);
     expect(retry.status).toBe(202);
     await waitFor(() => LeadModel.findOne({ organizationId: orgOid(), 'source.providerLeadId': '9990002' }).lean());

@@ -240,6 +240,12 @@ const serverEnvSchema = rawServerEnvSchema.superRefine((env, ctx) => {
   }
 
   if (env.NODE_ENV === 'production') {
+    // Cookies are Secure in production: both origins must be HTTPS.
+    for (const key of ['API_URL', 'WEB_URL'] as const) {
+      if (env[key] && !String(env[key]).startsWith('https://')) ctx.addIssue({ code: 'custom', path: [key], message: 'Must use https:// in production' });
+    }
+    // Queues (scheduled sync, reports, AI, approved execution), shared rate limits and caches need Redis.
+    if (!env.REDIS_URL) ctx.addIssue({ code: 'custom', path: ['REDIS_URL'], message: 'Required in production (background jobs and shared rate limits)' });
     for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const) {
       if (env[key] && PLACEHOLDER_SECRET.test(env[key])) {
         ctx.addIssue({ code: 'custom', path: [key], message: 'Looks like a placeholder; use a generated secret in production' });

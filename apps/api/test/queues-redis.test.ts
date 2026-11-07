@@ -151,6 +151,12 @@ describe.skipIf(!redisUrl)('integration queues on real Redis', () => {
   });
 
   it('retries transient failures with backoff and then succeeds', async () => {
+    // Jobs left from earlier tests hit the same fake customer; let them finish first so the
+    // two injected 503s are consumed by this test's job only.
+    await waitFor(async () => {
+      const counts = await Promise.all(Object.entries(queues.queues).filter(([name]) => name !== INTEGRATION_QUEUES.SCHEDULER).map(([, q]) => q.getJobCounts('active', 'waiting', 'delayed', 'prioritized')));
+      return counts.every((c) => Object.values(c).every((n) => n === 0));
+    });
     const { organizationId, account, data } = await seed('GOOGLE_ADS');
     let failures = 0;
     fake.on(

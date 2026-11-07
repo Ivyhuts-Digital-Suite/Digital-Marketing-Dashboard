@@ -1,3 +1,4 @@
+import { redactUrlCredentials } from './redact';
 import mongoose from 'mongoose';
 import type { Logger } from './logger';
 
@@ -21,7 +22,7 @@ function attachListeners(logger: Logger) {
   connection.on('reconnected', () => logger.warn('MongoDB reconnected'));
   connection.on('disconnected', () => logger.warn('MongoDB disconnected'));
   // Driver errors may embed the connection string; log only the message class.
-  connection.on('error', (error: Error) => logger.error({ err: { name: error.name, message: error.message } }, 'MongoDB error'));
+  connection.on('error', (error: Error) => logger.error({ err: { name: error.name, message: redactUrlCredentials(error.message) } }, 'MongoDB error'));
 }
 
 /** Opens the shared Mongoose connection. Throws if the server cannot be reached. */
