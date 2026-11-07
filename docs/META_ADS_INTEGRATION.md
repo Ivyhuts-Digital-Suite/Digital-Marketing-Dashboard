@@ -33,8 +33,10 @@ With **Standard Access** (no review), only people with a role on the app (admins
 developers, testers) can connect, and only ad accounts they can access. That is enough for
 development and for a live test by the app's own team. Before onboarding customers:
 complete **Business Verification**, then submit `ads_read` and `business_management` for
-App Review with a screencast of the connect → account selection flow. The platform does not
-request `ads_management` (no write access in this milestone).
+App Review with a screencast of the connect → account selection flow. `ads_management` is requested
+only when `META_ADS_MANAGEMENT_ENABLED=true` (M7 approved execution of pause/resume and campaign
+daily budget changes); it also needs Advanced Access and App Review, and existing connections must
+reconnect. Without it, Meta actions are shown as not executable.
 
 Marketing API access tiers (rate limits) start at *Development*; request *Standard* access
 in the app dashboard when going to production.

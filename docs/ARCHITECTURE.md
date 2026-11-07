@@ -205,9 +205,24 @@ apps/web/src/features/ai/   Marketing Brain, Research, Strategy, Analytics Intel
 - **Facts from data**: metrics and evidence are computed from M3/M4/M5 services; models interpret and must cite.
 - See [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md) and the linked AI documents.
 
+## Optimization & approved execution (M7), advanced analytics & audiences (M8)
+
+```
+packages/shared/src/optimization/   action types, statuses, safety limits, limit checks, state comparison
+packages/shared/src/insights/       anomaly detection, two-proportion test, segment vocabulary
+modules/integrations/providers/campaign-writer.ts   Google / Meta campaign writers (read live state, dry run, apply)
+modules/optimization/   engine (opportunities) · optimization agent (M6 orchestrator) · actions service (approval, execution, reconciliation, recovery) · settings · routes
+modules/insights/       advanced analytics (funnel, trends) · audiences (segments, platform breakdowns) · routes
+apps/web/src/features/optimization · features/insights
+```
+
+- **Human approval is the only trigger** for a provider write; execution re-validates everything against the live campaign. See [OPTIMIZATION_AND_EXECUTION.md](OPTIMIZATION_AND_EXECUTION.md).
+- **Queue** `optimization-actions` (one job per approval, no automatic retries) and `optimization-maintenance` (every 2 minutes) on the scheduler queue.
+- **M8 is read-only aggregates** over M3/M4/M5 with record-level access. See [ADVANCED_ANALYTICS.md](ADVANCED_ANALYTICS.md) and [AUDIENCE_INTELLIGENCE.md](AUDIENCE_INTELLIGENCE.md).
+
 ## Out of scope so far (by design)
 
-Campaign creation/editing, budget changes, pause/resume, email sending / inbox or calendar sync,
+Campaign, ad set and ad creation, campaign edits beyond approved pause/resume and daily budget changes, autonomous execution, creating audiences on ad platforms, email sending / inbox or calendar sync,
 messaging (SMS, WhatsApp) and other automation, external CRM sync, AI-driven changes to campaigns or CRM records, lead/deal scoring, AI chat, report
 builder, email verification and password reset. The permission catalog,
 provider interface and queue registry are shaped so these slot in without restructuring.

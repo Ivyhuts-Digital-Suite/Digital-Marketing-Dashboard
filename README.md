@@ -3,7 +3,7 @@
 Multi-tenant platform combining **digital advertising management** (Google Ads, Meta Ads),
 a **sales CRM** and **AI marketing intelligence**.
 
-Current state: **Milestone 06 — AI Marketing Intelligence** (summary below). Milestone 03 — campaign performance engine & marketing analytics: on top
+Current state: **Milestones 07 + 08 — AI optimization with approved execution, advanced analytics and audience intelligence** (summary below). Milestone 03 — campaign performance engine & marketing analytics: on top
 of the M1 foundation (authentication, organizations, RBAC, tenant isolation, audit logging)
 and M2 integrations (Google Ads and Meta Ads OAuth, account selection, read-only metadata
 sync, encrypted tokens), the platform imports **daily performance data** (historical
@@ -45,7 +45,21 @@ with an approval workflow that never executes changes, and **AI activity** (usag
 executions). AI work runs as background tasks with budgets, limits and audit.
 
 > Live AI provider verification is **pending**: no provider keys are configured in this environment.
-> Automated tests and the browser review used a deterministic test provider whose output is labeled. Run `npm run dev:worker` alongside `npm run dev`:
+> Automated tests and the browser review used a deterministic test provider whose output is labeled.
+
+**Milestone 07 — Optimization & approved execution** finds underperforming campaigns, budget-limited
+performers, declines, anomalies and tracking gaps from M3 metrics and M5 CRM outcomes, with facts,
+estimates, assumptions and risks. It can pause/resume campaigns and change daily budgets on Google Ads
+and Meta — **only after an authorized member approves the exact change**, with live re-validation, a
+provider dry run, read-back verification, reconciliation of uncertain outcomes, rollback as a new
+approved action, safety limits and an append-only history. Execution is off until enabled.
+
+**Milestone 08 — Advanced analytics & audience intelligence** connects spend with CRM leads, deals and
+won revenue (platform vs CRM side by side, per currency), adds trends with anomaly detection, lead
+segments with significance-tested flags and privacy suppression, and platform audience breakdowns.
+
+> Ad-platform **writes are not live-verified**: they were tested against simulated Google Ads and Meta
+> backends only. Run `npm run dev:worker` alongside `npm run dev`:
 background synchronization and lead processing run in the worker.
 
 ## Quick start
@@ -102,5 +116,6 @@ docs/         Architecture and convention documentation
 - [OAuth & credential security](docs/OAUTH_SECURITY.md)
 - [Synchronization engine](docs/SYNCHRONIZATION.md)
 - [CRM architecture](docs/CRM_ARCHITECTURE.md) · [Contacts & companies](docs/CONTACTS_AND_COMPANIES.md) · [Deals & pipelines](docs/DEALS_AND_PIPELINES.md) · [Lead conversion](docs/LEAD_CONVERSION.md)
+- [Optimization & approved execution](docs/OPTIMIZATION_AND_EXECUTION.md) · [Advanced analytics](docs/ADVANCED_ANALYTICS.md) · [Audience intelligence](docs/AUDIENCE_INTELLIGENCE.md)
 - [AI architecture](docs/AI_ARCHITECTURE.md) · [AI providers](docs/AI_PROVIDER_CONFIGURATION.md) · [Orchestrator & tools](docs/AI_ORCHESTRATOR.md) · [Marketing Brain](docs/MARKETING_BRAIN.md) · [Research Agent](docs/RESEARCH_AGENT.md) · [Strategy Agent](docs/STRATEGY_AGENT.md) · [Analytics Intelligence](docs/ANALYTICS_INTELLIGENCE.md) · [AI security & governance](docs/AI_SECURITY_AND_GOVERNANCE.md) · [AI cost controls](docs/AI_COST_CONTROLS.md) · [AI API](docs/AI_API.md)
 - [Sales forecasting & revenue attribution](docs/SALES_FORECASTING.md) · [CRM permissions](docs/CRM_PERMISSIONS.md) · [CRM retention & privacy](docs/CRM_RETENTION_AND_PRIVACY.md) · [CRM API](docs/CRM_API.md)

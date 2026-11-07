@@ -81,6 +81,11 @@ Every schema is created with `createSchema()` (`lib/mongoose/base-schema.ts`):
 | `aiexecutiontraces` | yes | Redacted prompt/response excerpts (admin-only) | `organizationId, executionId` unique; TTL 30 days |
 | `aiusagemonths` | yes | Monthly token/cost ledger with reservations | `organizationId, month` unique |
 | `researchreports`, `strategies`, `analysisreports`, `recommendations` | yes | Generated documents with generation metadata, CRM scope and review history. See [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md) | `organizationId, status, createdAt` (+ thread / revision / source) |
+| `optimizationruns` | yes | Optimization analyses: opportunities with facts, evidence, estimates, proposed changes, optional AI explanation | `organizationId, createdAt` |
+| `optimizationactions` | yes | Proposed campaign changes: before/after, approval, execution state (lease, validation, live values, request ID), failure, version. `openLock` allows one open action per campaign | partial unique `organizationId, openLock`; `organizationId, status, createdAt`; `organizationId, campaign.id, createdAt`; `status, execution.leaseExpiresAt`; `status, expiresAt` |
+| `optimizationactionevents` | yes | **Append-only** history of every action step and provider response (no tokens) | `organizationId, actionId, at` |
+| `optimizationsettings` | yes | Execution switch, safety limits, daily execution counter | `organizationId` unique |
+| `audiencesegments` | yes | Saved segment definitions (whitelisted rules) | `organizationId, archivedAt, createdAt` |
 | `auditlogs` | yes (nullable for user-level events) | Append-only audit trail | `organizationId, createdAt`; `organizationId, resourceType, resourceId, createdAt`; `organizationId, action, createdAt`; `actorUserId, createdAt` |
 
 Collections beyond the initial M1 list exist only where state could not live elsewhere:

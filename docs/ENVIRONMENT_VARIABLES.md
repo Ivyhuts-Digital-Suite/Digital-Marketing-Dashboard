@@ -128,6 +128,14 @@ All optional; one configured provider enables the AI agents. Keys are server-onl
 
 Details: [AI_PROVIDER_CONFIGURATION.md](AI_PROVIDER_CONFIGURATION.md), [AI_COST_CONTROLS.md](AI_COST_CONTROLS.md).
 
+## Optimization (M7)
+
+| Variable | Default | Description |
+|---|---|---|
+| `META_ADS_MANAGEMENT_ENABLED` | `false` | Requests `ads_management` in Meta OAuth so approved optimization actions can be executed on Meta. Requires Meta App Review; existing connections must reconnect. Google uses the existing `adwords` scope. |
+
+Execution itself is switched on per organization in Optimization settings (off by default).
+
 ## Storage — planned
 
 | Variable | Default | Description |

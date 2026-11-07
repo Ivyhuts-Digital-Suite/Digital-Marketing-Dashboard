@@ -30,6 +30,7 @@ queued tasks without a job are re-dispatched. Usage ledgers are reconciled from 
 | `research` v1.0.0 | `RESEARCH` | `ai:use` + `ai:research_manage` | yes | none (search is deterministic) | 6k output, ~2 calls |
 | `strategy` v1.0.0 | `STRATEGY`, `STRATEGY_REVISION` | `ai:use` + `ai:strategy_manage` | yes | brain, performance, campaigns, CRM, pipeline, revenue attribution, research search, approved strategies | 8k output, 2 tool rounds |
 | `analytics` v1.0.0 | `ANALYSIS` | `ai:use` | yes (skipped when nothing is found) | none (facts computed in code) | 6k output |
+| `optimization` v1.0.0 | `OPTIMIZATION`, `OPTIMIZATION_EXPLAIN` | `optimization:propose` + `campaigns:read` / + `ai:use` | analysis: no · explain: yes | none | 6k output (see [OPTIMIZATION_AND_EXECUTION.md](OPTIMIZATION_AND_EXECUTION.md)) |
 | `brain` v1.0.0 | `BRAIN_REFRESH`, `BRAIN_SUGGEST` | `ai:use` (+ `ai:manage` for suggest) | refresh: no · suggest: yes | none | 3k output |
 
 Each definition declares id, name, description, purpose, version, operations with input
