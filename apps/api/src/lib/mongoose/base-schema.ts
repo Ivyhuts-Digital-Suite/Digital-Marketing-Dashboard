@@ -15,6 +15,8 @@ const HIDDEN_FIELDS = [
 export interface BaseSchemaOptions {
   timestamps?: SchemaOptions['timestamps'];
   minimize?: boolean;
+  /** Allows a field named like a Mongoose internal (e.g. `errors`) without a startup warning. */
+  suppressReservedKeysWarning?: boolean;
 }
 
 /**

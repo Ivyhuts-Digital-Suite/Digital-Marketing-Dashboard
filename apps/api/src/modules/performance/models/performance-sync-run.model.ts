@@ -95,7 +95,7 @@ const performanceSyncRunSchema = createSchema<PerformanceSyncRun>({
   apiVersion: { type: String, required: true },
   startedAt: { type: Date, required: true },
   finishedAt: { type: Date, default: null },
-});
+}, { suppressReservedKeysWarning: true }); // `errors` is a plain field here, never Mongoose validation state
 
 performanceSyncRunSchema.plugin(tenantGuardPlugin);
 performanceSyncRunSchema.index({ organizationId: 1, adAccountId: 1, startedAt: -1 });
