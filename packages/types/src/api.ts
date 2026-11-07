@@ -55,5 +55,7 @@ export interface ReadinessResponse {
   checks: {
     mongodb: { status: DependencyStatus; latencyMs?: number };
     redis: { status: DependencyStatus; latencyMs?: number };
+    /** Background worker heartbeat (informational: the API stays ready while the worker restarts). */
+    worker?: { status: DependencyStatus; lastSeenAt: string | null };
   };
 }

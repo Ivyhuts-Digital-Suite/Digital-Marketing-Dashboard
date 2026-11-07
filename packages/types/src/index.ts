@@ -5,3 +5,4 @@ export * from './leads';
 export * from './crm';
 export * from './ai';
 export * from './optimization';
+export * from './reports';

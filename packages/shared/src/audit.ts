@@ -107,6 +107,18 @@ export const AUDIT_ACTIONS = {
   AUDIENCE_SEGMENT_CREATE: 'audience.segment_create',
   AUDIENCE_SEGMENT_UPDATE: 'audience.segment_update',
   AUDIENCE_SEGMENT_DELETE: 'audience.segment_delete',
+  // Reporting & chat (M9). Never report contents or chat text in metadata.
+  REPORT_EXPORT: 'report.export',
+  REPORT_DEFINITION_CREATE: 'report.definition_create',
+  REPORT_DEFINITION_UPDATE: 'report.definition_update',
+  REPORT_DEFINITION_DELETE: 'report.definition_delete',
+  REPORT_SCHEDULE_CREATE: 'report.schedule_create',
+  REPORT_SCHEDULE_UPDATE: 'report.schedule_update',
+  REPORT_SCHEDULE_DELETE: 'report.schedule_delete',
+  REPORT_RUN: 'report.run',
+  REPORT_DELIVERY: 'report.delivery',
+  REPORT_DOWNLOAD: 'report.download',
+  CHAT_CONVERSATION_DELETE: 'chat.conversation_delete',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -146,5 +158,9 @@ export const AUDIT_RESOURCE_TYPES = [
   'OptimizationAction',
   'OptimizationSettings',
   'AudienceSegment',
+  'ReportDefinition',
+  'ReportSchedule',
+  'ReportRun',
+  'ChatConversation',
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];

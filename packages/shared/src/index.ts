@@ -11,3 +11,4 @@ export * from './crm';
 export * from './ai';
 export * from './optimization';
 export * from './insights';
+export * from './reports';
