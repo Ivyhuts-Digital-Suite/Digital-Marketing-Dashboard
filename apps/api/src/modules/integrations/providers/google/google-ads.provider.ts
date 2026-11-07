@@ -14,6 +14,7 @@ import type {
   SyncContext,
 } from '../types';
 import { GoogleAdsClient } from './google-ads.client';
+import { GoogleCampaignWriter } from '../campaign-writer';
 import { GOOGLE_ADS_SCOPE, GoogleOAuthClient } from './google-oauth.client';
 import { GoogleAdsReporter } from '../../../performance/reporting/google-ads.reporter';
 
@@ -181,11 +182,13 @@ export class GoogleAdsProvider implements AdvertisingProvider {
   private readonly oauth: GoogleOAuthClient;
   readonly ads: GoogleAdsClient;
   readonly reporter: GoogleAdsReporter;
+  readonly writer: GoogleCampaignWriter;
 
   constructor(config: GoogleAdsProviderConfig, fetchImpl: FetchLike = fetch) {
     this.oauth = new GoogleOAuthClient(config, fetchImpl);
     this.ads = new GoogleAdsClient({ developerToken: config.developerToken, apiVersion: config.apiVersion }, fetchImpl);
     this.reporter = new GoogleAdsReporter(this.ads, config.apiVersion);
+    this.writer = new GoogleCampaignWriter(this.ads);
   }
 
   buildAuthorizationUrl({ state, codeChallenge }: { state: string; codeChallenge: string | null }): string {

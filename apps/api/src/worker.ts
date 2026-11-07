@@ -10,6 +10,7 @@ import { createLeadModule } from './modules/leads/lead.routes';
 import { CrmRetentionService } from './modules/crm/retention.service';
 import { WorkService } from './modules/crm/work.service';
 import { AiOrchestrator } from './modules/ai/runtime/orchestrator';
+import { OptimizationActionService } from './modules/optimization/actions.service';
 import { QUEUE_NAMES, type EmailJobData } from './queues';
 
 /**
@@ -53,6 +54,7 @@ async function main() {
   });
   const leadModule = createLeadModule(ctx);
   const aiOrchestrator = new AiOrchestrator(ctx);
+  const optimizationActions = new OptimizationActionService(ctx);
   const leadQueues = ctx.queues.integrations;
   const integrationWorkers = startIntegrationWorkers({
     connection: ctx.redis,
@@ -73,6 +75,10 @@ async function main() {
       maintenance: async () => ({ ...(await aiOrchestrator.recover()), ...(await aiOrchestrator.aggregateUsage()) }),
       scheduledRefresh: () => aiOrchestrator.scheduledRefresh(),
     },
+    optimization: {
+      execute: (data) => optimizationActions.execute(data.organizationId, data.actionId),
+      maintenance: () => optimizationActions.recover(),
+    },
     crm: {
       deliverReminders: () => WorkService.deliverDueReminders(new Date(), 500, ctx.logger),
       applyRetention: () => new CrmRetentionService(ctx).runAll(),
@@ -83,6 +89,9 @@ async function main() {
   await ctx.queues.integrations.ensureSchedule(config.integrations.syncIntervalMinutes, config.performance.syncIntervalMinutes, config.leads.pollIntervalMinutes);
   await ctx.queues.integrations.ensureCrmSchedule();
   await ctx.queues.integrations.ensureAiSchedule();
+  await ctx.queues.integrations.ensureOptimizationSchedule();
+  // Startup recovery for optimization actions interrupted by a previous worker process.
+  await optimizationActions.recover();
   // Startup recovery for AI tasks left running by a previous worker process.
   await aiOrchestrator.recover();
   // Startup recovery: anything received but unfinished before a restart is processed again.

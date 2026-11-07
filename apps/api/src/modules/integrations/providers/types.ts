@@ -4,14 +4,15 @@ import type { TokenSet } from '../credentials/credential.service';
 import type { AdAccount } from '../models/ad-account.model';
 import type { Budget } from '../models/ad-entities.model';
 import type { PerformanceReporter } from '../../performance/reporting/types';
+import type { CampaignWriter } from './campaign-writer';
 
 /**
  * The contract every advertising provider implements. The OAuth flow, account selection,
  * credential handling and the sync engine are provider-agnostic and talk only to this
  * interface, so adding a provider (TikTok, LinkedIn, Microsoft Ads…) means implementing it.
  *
- * Providers are read-only in this milestone. Write operations (budget changes, pausing,
- * creation) will be added as separate, permission- and approval-gated methods.
+ * Reads are unrestricted; writes (M7) exist only on `writer` and are called exclusively by the
+ * approved-execution service. Campaign, ad set and ad creation are not supported.
  */
 export interface AdvertisingProvider {
   readonly id: IntegrationProvider;
@@ -30,6 +31,8 @@ export interface AdvertisingProvider {
   syncResource(resource: Exclude<SyncResource, 'accounts'>, context: SyncContext): Promise<ResourceSyncResult>;
   /** Performance (metrics) reporting for selected accounts. */
   readonly reporter: PerformanceReporter;
+  /** Approved campaign changes (pause/resume, daily budget). Absent: no write support. */
+  readonly writer?: CampaignWriter;
 }
 
 export interface AuthorizationResult {

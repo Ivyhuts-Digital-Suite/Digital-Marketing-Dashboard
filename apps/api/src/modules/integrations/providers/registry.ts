@@ -5,6 +5,7 @@ import { MetaAdsProvider } from './meta/meta.provider';
 import { META_LEAD_SCOPES } from '../../leads/sources/meta-lead-ads';
 import type { FetchLike } from './provider-error';
 import type { AdvertisingProvider } from './types';
+import { META_MANAGEMENT_SCOPE } from './campaign-writer';
 
 export interface ProviderRegistry {
   get(provider: IntegrationProvider): AdvertisingProvider | null;
@@ -37,7 +38,8 @@ export function createProviderRegistry(config: ServerConfig, fetchImpl: FetchLik
   } else if (!vaultReady) {
     reasons.set('META_ADS', 'TOKEN_ENCRYPTION_KEY is not configured on this server.');
   } else {
-    providers.set('META_ADS', new MetaAdsProvider({ ...meta, ...(config.leads.metaLeadAdsEnabled && { extraScopes: META_LEAD_SCOPES }) }, fetchImpl));
+    const extraScopes = [...(config.leads.metaLeadAdsEnabled ? META_LEAD_SCOPES : []), ...(config.integrations.metaAdsManagementEnabled ? [META_MANAGEMENT_SCOPE] : [])];
+    providers.set('META_ADS', new MetaAdsProvider({ ...meta, ...(extraScopes.length && { extraScopes }) }, fetchImpl));
   }
 
   return {

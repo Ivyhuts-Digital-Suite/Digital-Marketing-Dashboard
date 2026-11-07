@@ -125,6 +125,27 @@ export class GoogleAdsClient {
     return (body.resourceNames ?? []).map((name) => name.replace(/^customers\//, ''));
   }
 
+  /**
+   * Mutates one resource type (M7 approved execution only). Google applies the operations of a
+   * request atomically; with `validateOnly` the request is checked without changing anything.
+   * Returns the request ID Google reports (for support and the execution record).
+   */
+  async mutate(
+    customerId: string,
+    resource: 'campaigns' | 'campaignBudgets',
+    operations: Array<Record<string, unknown>>,
+    options: SearchOptions & { validateOnly: boolean },
+  ): Promise<{ requestId: string | null; resourceNames: string[] }> {
+    const response = await providerFetch(this.fetchImpl, 'GOOGLE_ADS', `${this.baseUrl}/customers/${customerId}/${resource}:mutate`, {
+      method: 'POST',
+      headers: this.headers(options),
+      body: JSON.stringify({ operations, validateOnly: options.validateOnly }),
+    });
+    const body = (await readJson(response)) as { results?: Array<{ resourceName?: string }> } | null;
+    if (!response.ok) throw classifyGoogleAdsError(response.status, body as GoogleAdsErrorBody, retryAfterHeader(response));
+    return { requestId: response.headers.get('request-id'), resourceNames: (body?.results ?? []).map((r) => r.resourceName ?? '').filter(Boolean) };
+  }
+
   /** Runs a GAQL query and follows `nextPageToken` until every row is read. */
   async search<Row = Record<string, unknown>>(customerId: string, query: string, options: SearchOptions): Promise<Row[]> {
     const rows: Row[] = [];

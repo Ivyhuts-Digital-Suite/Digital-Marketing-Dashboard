@@ -16,7 +16,7 @@ export interface AgentServices {
 }
 
 export interface AgentOutput {
-  ref: { type: 'ResearchReport' | 'Strategy' | 'AnalysisReport' | 'BrainProfile'; id: Types.ObjectId };
+  ref: { type: 'ResearchReport' | 'Strategy' | 'AnalysisReport' | 'BrainProfile' | 'OptimizationRun'; id: Types.ObjectId };
   crmScope: CrmScope;
 }
 

@@ -17,13 +17,15 @@ export const INTEGRATION_QUEUES = {
   /** Lead ingestion: processing of received events and provider polling. */
   LEADS: 'lead-ingestion',
   AI: 'ai-tasks',
+  /** Approved optimization actions (M7): one job per approved action. */
+  OPTIMIZATION: 'optimization-actions',
   SCHEDULER: 'integration-sync-scheduler',
 } as const;
 
 export type IntegrationQueueName = (typeof INTEGRATION_QUEUES)[keyof typeof INTEGRATION_QUEUES];
 export type SyncQueueName = Exclude<
   IntegrationQueueName,
-  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS | typeof INTEGRATION_QUEUES.AI
+  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS | typeof INTEGRATION_QUEUES.AI | typeof INTEGRATION_QUEUES.OPTIMIZATION
 >;
 
 /** Lead jobs carry identifiers only; payloads stay (encrypted) in MongoDB. */
@@ -36,6 +38,13 @@ export interface LeadEventJobData {
 export interface AiTaskJobData {
   organizationId: string;
   taskId: string;
+  dispatch: number;
+}
+
+/** Execution of one approved optimization action; the action's atomic claim prevents double execution. */
+export interface OptimizationActionJobData {
+  organizationId: string;
+  actionId: string;
   dispatch: number;
 }
 
@@ -170,6 +179,26 @@ export class IntegrationQueues {
     await scheduler.upsertJobScheduler('ai-scheduled-refresh', { every: 60 * 60_000 }, { name: 'ai-scheduled-refresh', data: {}, opts });
   }
 
+  /**
+   * Queues execution of an approved optimization action. No automatic job retries: a failed
+   * execution must never be retried blindly — recovery decides from the action's state.
+   */
+  async enqueueOptimizationAction(data: OptimizationActionJobData, delayMs = 0): Promise<void> {
+    await this.queues[INTEGRATION_QUEUES.OPTIMIZATION].add('execute-action', data, {
+      jobId: `opt-action__${data.actionId}__${data.dispatch}`,
+      delay: delayMs,
+      attempts: 1,
+      removeOnComplete: { age: 7 * 24 * 3600, count: 5_000 },
+      removeOnFail: { age: 30 * 24 * 3600, count: 5_000 },
+    });
+  }
+
+  /** Optimization maintenance (expiry, lost jobs, crash recovery, reconciliation) every 2 minutes. */
+  async ensureOptimizationSchedule(): Promise<void> {
+    const scheduler = this.queues[INTEGRATION_QUEUES.SCHEDULER];
+    await scheduler.upsertJobScheduler('optimization-maintenance', { every: 2 * 60_000 }, { name: 'optimization-maintenance', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } });
+  }
+
   async enqueueLeadEvent(data: LeadEventJobData): Promise<void> {
     await this.queues[INTEGRATION_QUEUES.LEADS].add('process-event', data, { jobId: `lead-event__${data.eventId}`, attempts: 6, backoff: { type: 'exponential', delay: 15_000 } });
   }
@@ -187,7 +216,7 @@ export class IntegrationQueues {
   async failedJobs(organizationId: string, limit = 50): Promise<FailedSyncJob[]> {
     const results: FailedSyncJob[] = [];
     for (const [key, name] of Object.entries(INTEGRATION_QUEUES)) {
-      if (key === 'SCHEDULER' || key === 'LEADS') continue;
+      if (key === 'SCHEDULER' || key === 'LEADS' || key === 'OPTIMIZATION') continue;
       const jobs = await this.queues[name].getFailed(0, 200);
       for (const job of jobs) {
         const data = job.data as SyncJobData & { mode?: string };

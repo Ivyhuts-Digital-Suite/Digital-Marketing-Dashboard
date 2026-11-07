@@ -27,3 +27,4 @@ export { CrmActivityModel, CrmIdentityModel, CrmNotificationModel, CrmSettingsMo
 export { AiSettingsModel, BrainItemModel, BrainProfileModel, ContextSnapshotModel } from './modules/ai/models/brain.models';
 export { AiExecutionModel, AiExecutionTraceModel, AiTaskModel, AiUsageMonthModel } from './modules/ai/models/runtime.models';
 export { AnalysisReportModel, RecommendationModel, ResearchReportModel, StrategyModel } from './modules/ai/models/documents.models';
+export { AudienceSegmentModel, OptimizationActionEventModel, OptimizationActionModel, OptimizationRunModel, OptimizationSettingsModel } from './modules/optimization/models';

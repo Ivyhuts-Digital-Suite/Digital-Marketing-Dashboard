@@ -152,15 +152,16 @@ export class AiAdminService {
 
   async updateSettings(req: Request, actor: AiActor, body: AiSettingsInput) {
     const before = await this.orchestrator.budget.settings(actor.tenant.organizationId);
-    for (const [id, a] of Object.entries(body.agents) as Array<[AiAgentId, AiSettingsInput['agents'][AiAgentId]]>) {
-      if (a.provider && !this.ctx.ai.providers.isConfigured(a.provider as AiProviderId)) throw new AppError(409, 'CONFLICT', `${a.provider} is not configured on this server; it cannot be selected for the ${id} agent.`);
+    for (const [id, a] of Object.entries(body.agents) as Array<[AiAgentId, AiSettingsInput['agents'][AiAgentId] | undefined]>) {
+      if (a?.provider && !this.ctx.ai.providers.isConfigured(a.provider as AiProviderId)) throw new AppError(409, 'CONFLICT', `${a.provider} is not configured on this server; it cannot be selected for the ${id} agent.`);
     }
     const r = await AiSettingsModel.updateOne(
       { organizationId: actor.tenant.organizationId, version: body.version },
       {
         $set: {
           budgets: { monthlyTokens: body.budgets.monthlyTokens, monthlyCostMicros: body.budgets.monthlyCostUsd === null ? null : Math.round(body.budgets.monthlyCostUsd * 1_000_000), warnAtPercent: body.budgets.warnAtPercent },
-          agents: Object.fromEntries(Object.entries(body.agents).map(([id, a]) => [id, { enabled: a.enabled, provider: a.provider, model: a.model ?? null, monthlyTokens: a.monthlyTokens }])),
+          // Agents omitted by older clients keep their previous settings.
+          agents: { ...(before.agents ?? {}), ...Object.fromEntries(Object.entries(body.agents).filter(([, a]) => a).map(([id, a]) => [id, { enabled: a.enabled, provider: a.provider, model: a.model ?? null, monthlyTokens: a.monthlyTokens }])) },
           brainAutoRefresh: body.brainAutoRefresh,
           customized: true,
           updatedBy: actor.userId,
@@ -169,11 +170,11 @@ export class AiAdminService {
       },
     );
     if (r.matchedCount !== 1) throw Errors.conflict('AI settings were changed by someone else. Reload and try again.');
-    const changedAgents = AI_AGENT_IDS.filter((id) => JSON.stringify(before.agents?.[id] ?? null) !== JSON.stringify(body.agents[id]));
+    const changedAgents = AI_AGENT_IDS.filter((id) => body.agents[id] && JSON.stringify(before.agents?.[id] ?? null) !== JSON.stringify(body.agents[id]));
     await this.ctx.audit.recordFromRequest(req, {
       action: AUDIT_ACTIONS.AI_SETTINGS_UPDATE,
       resourceType: 'AiSettings',
-      metadata: { monthlyTokens: body.budgets.monthlyTokens, monthlyCostUsd: body.budgets.monthlyCostUsd, warnAtPercent: body.budgets.warnAtPercent, brainAutoRefresh: body.brainAutoRefresh, changedAgents, providerOverrides: Object.fromEntries(AI_AGENT_IDS.map((id) => [id, body.agents[id].provider])) },
+      metadata: { monthlyTokens: body.budgets.monthlyTokens, monthlyCostUsd: body.budgets.monthlyCostUsd, warnAtPercent: body.budgets.warnAtPercent, brainAutoRefresh: body.brainAutoRefresh, changedAgents, providerOverrides: Object.fromEntries(AI_AGENT_IDS.filter((id) => body.agents[id]).map((id) => [id, body.agents[id]!.provider])) },
     });
     return this.settings(actor);
   }

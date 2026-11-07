@@ -1,7 +1,7 @@
 import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../../lib/logger';
-import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData, type LeadEventJobData, type LeadPollJobData , type AiTaskJobData } from '../../../queues/integration-queues';
+import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData, type LeadEventJobData, type LeadPollJobData , type AiTaskJobData, type OptimizationActionJobData } from '../../../queues/integration-queues';
 import type { AlertService } from '../../performance/alerts/alert.service';
 import { enqueuePerformanceSyncs } from '../../performance/sync/performance-scheduler';
 import type { PerformanceJobData, PerformanceSyncService } from '../../performance/sync/performance-sync.service';
@@ -66,6 +66,12 @@ export interface AiWorkerHandlers {
   scheduledRefresh: () => Promise<unknown>;
 }
 
+/** Optimization execution jobs (module wiring lives in modules/optimization). */
+export interface OptimizationWorkerHandlers {
+  execute: (data: OptimizationActionJobData) => Promise<unknown>;
+  maintenance: () => Promise<unknown>;
+}
+
 /** CRM scheduled jobs (module wiring lives in modules/crm). */
 export interface CrmWorkerHandlers {
   deliverReminders: () => Promise<unknown>;
@@ -81,10 +87,11 @@ export function startIntegrationWorkers(options: {
   leads?: LeadWorkerHandlers;
   crm?: CrmWorkerHandlers;
   ai?: AiWorkerHandlers;
+  optimization?: OptimizationWorkerHandlers;
   queues: IntegrationQueues;
   logger: Logger;
 }): Worker[] {
-  const { connection, engine, performance, alerts, leads, crm, ai, queues, logger } = options;
+  const { connection, engine, performance, alerts, leads, crm, ai, optimization, queues, logger } = options;
   const prefix = queues.prefix ? { prefix: queues.prefix } : {};
   const newWorker = <D>(name: string, processor: (job: Job<D>, token?: string) => Promise<unknown>, concurrency: number, lockMinutes: number) => {
     const worker = new Worker<D>(name, processor, {
@@ -115,6 +122,11 @@ export function startIntegrationWorkers(options: {
     workers.push(newWorker(INTEGRATION_QUEUES.AI, createProcessor<AiTaskJobData>((data) => ai.processTask(data)), 4, 15));
   }
 
+  if (optimization) {
+    // The action's atomic claim guards against duplicates; the job itself is never retried.
+    workers.push(newWorker(INTEGRATION_QUEUES.OPTIMIZATION, async (job: Job<OptimizationActionJobData>) => optimization.execute(job.data), 2, 5));
+  }
+
   if (leads) {
     const processEvent = createProcessor<LeadEventJobData>((data, attempt) => leads.processEvent(data, attempt));
     const pollSource = createProcessor<LeadPollJobData>((data) => leads.pollSource(data));
@@ -139,6 +151,7 @@ export function startIntegrationWorkers(options: {
         if (job.name === 'crm-retention') return crm?.applyRetention();
         if (job.name === 'ai-maintenance') return ai?.maintenance();
         if (job.name === 'ai-scheduled-refresh') return ai?.scheduledRefresh();
+        if (job.name === 'optimization-maintenance') return optimization?.maintenance();
         if (job.name === 'enqueue-performance-syncs') {
           const summary = await enqueuePerformanceSyncs(queues, logger);
           const staleAccounts = alerts ? await alerts.evaluateStaleness() : 0;
