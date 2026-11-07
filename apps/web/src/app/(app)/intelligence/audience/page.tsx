@@ -1,8 +1,14 @@
 import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { Suspense } from 'react';
+import { LoadingState } from '@/components/ui/states';
+import { AudiencePage } from '@/features/insights/audience';
 
 export const metadata: Metadata = { title: 'Audience Intelligence' };
 
 export default function Page() {
-  return <ModulePlaceholder href="/intelligence/audience" />;
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <AudiencePage />
+    </Suspense>
+  );
 }

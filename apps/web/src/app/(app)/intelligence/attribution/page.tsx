@@ -1,8 +1,6 @@
-import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Attribution' };
-
+/** Spend-to-revenue attribution now lives in Advanced Analytics (M8). */
 export default function Page() {
-  return <ModulePlaceholder href="/intelligence/attribution" />;
+  redirect('/intelligence/advanced');
 }

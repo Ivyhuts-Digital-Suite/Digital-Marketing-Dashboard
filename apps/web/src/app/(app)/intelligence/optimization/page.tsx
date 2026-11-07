@@ -1,8 +1,14 @@
 import type { Metadata } from 'next';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { Suspense } from 'react';
+import { LoadingState } from '@/components/ui/states';
+import { OptimizationPage } from '@/features/optimization/dashboard';
 
 export const metadata: Metadata = { title: 'Optimization' };
 
 export default function Page() {
-  return <ModulePlaceholder href="/intelligence/optimization" />;
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <OptimizationPage />
+    </Suspense>
+  );
 }
