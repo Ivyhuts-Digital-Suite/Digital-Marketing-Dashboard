@@ -7,11 +7,11 @@ export const AI_TEST_PROVIDER = 'test' as const;
 export type AiProviderKey = AiProviderId | typeof AI_TEST_PROVIDER;
 export const AI_PROVIDER_LABELS: Record<AiProviderKey, string> = { anthropic: 'Anthropic Claude', openai: 'OpenAI', gemini: 'Google Gemini', test: 'Test provider (not real AI)' };
 
-export const AI_AGENT_IDS = ['research', 'strategy', 'analytics', 'brain', 'optimization', 'chat'] as const;
+export const AI_AGENT_IDS = ['research', 'strategy', 'analytics', 'brain', 'optimization', 'chat', 'content'] as const;
 export type AiAgentId = (typeof AI_AGENT_IDS)[number];
-export const AI_AGENT_LABELS: Record<AiAgentId, string> = { research: 'Research Agent', strategy: 'Strategy Agent', analytics: 'Analytics Intelligence Agent', brain: 'Marketing Brain', optimization: 'Optimization Agent', chat: 'Marketing Chat' };
+export const AI_AGENT_LABELS: Record<AiAgentId, string> = { research: 'Research Agent', strategy: 'Strategy Agent', analytics: 'Analytics Intelligence Agent', brain: 'Marketing Brain', optimization: 'Optimization Agent', chat: 'Marketing Chat', content: 'Content Studio' };
 
-export const AI_TASK_KINDS = ['RESEARCH', 'STRATEGY', 'STRATEGY_REVISION', 'ANALYSIS', 'BRAIN_REFRESH', 'BRAIN_SUGGEST', 'OPTIMIZATION', 'OPTIMIZATION_EXPLAIN', 'CHAT'] as const;
+export const AI_TASK_KINDS = ['RESEARCH', 'STRATEGY', 'STRATEGY_REVISION', 'ANALYSIS', 'BRAIN_REFRESH', 'BRAIN_SUGGEST', 'OPTIMIZATION', 'OPTIMIZATION_EXPLAIN', 'CHAT', 'CONTENT_GENERATE', 'CONTENT_REGENERATE', 'CONTENT_VARIATIONS'] as const;
 export type AiTaskKind = (typeof AI_TASK_KINDS)[number];
 export const AI_TASK_STATUSES = ['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
 export type AiTaskStatus = (typeof AI_TASK_STATUSES)[number];

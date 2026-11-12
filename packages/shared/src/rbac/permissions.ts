@@ -116,6 +116,24 @@ export const PERMISSIONS = {
   /** Create, edit and delete saved segment definitions. */
   AUDIENCES_MANAGE: 'audiences:manage',
 
+  // Content Studio (M11). Content is visible to every member with content:read; editing someone
+  // else's content needs content:manage. Approval never publishes anything.
+  CONTENT_READ: 'content:read',
+  CONTENT_CREATE: 'content:create',
+  CONTENT_UPDATE: 'content:update',
+  /** Archive (soft-delete) and restore content. */
+  CONTENT_DELETE: 'content:delete',
+  CONTENT_APPROVE: 'content:approve',
+  /** Place approved content on the internal calendar (never on an external platform). */
+  CONTENT_SCHEDULE: 'content:schedule',
+  /** Edit, archive or reassign content owned by other members. */
+  CONTENT_MANAGE: 'content:manage',
+  /** Use AI generation (also needs ai:use; budgets and provider availability apply). */
+  CONTENT_GENERATE: 'content:generate',
+  CONTENT_ASSETS_MANAGE: 'content:assets_manage',
+  CONTENT_SETTINGS_MANAGE: 'content:settings_manage',
+  CONTENT_PERFORMANCE_READ: 'content:performance_read',
+
   // Analytics configuration: conversion definitions, alert thresholds, alert acknowledgement
   ANALYTICS_MANAGE: 'analytics:manage',
 

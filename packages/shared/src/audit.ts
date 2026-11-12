@@ -119,6 +119,18 @@ export const AUDIT_ACTIONS = {
   REPORT_DELIVERY: 'report.delivery',
   REPORT_DOWNLOAD: 'report.download',
   CHAT_CONVERSATION_DELETE: 'chat.conversation_delete',
+  // Content Studio (M11). Metadata: ids, platform, format, status — never content text.
+  CONTENT_CREATE: 'content.create',
+  CONTENT_UPDATE: 'content.update',
+  CONTENT_GENERATE: 'content.generate',
+  CONTENT_REVIEW: 'content.review',
+  CONTENT_SCHEDULE: 'content.schedule',
+  CONTENT_ARCHIVE: 'content.archive',
+  CONTENT_RESTORE: 'content.restore',
+  CONTENT_DUPLICATE: 'content.duplicate',
+  CONTENT_VERSION_RESTORE: 'content.version_restore',
+  CONTENT_ASSET: 'content.asset',
+  CONTENT_SETTINGS_UPDATE: 'content.settings_update',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -162,5 +174,9 @@ export const AUDIT_RESOURCE_TYPES = [
   'ReportSchedule',
   'ReportRun',
   'ChatConversation',
+  'ContentItem',
+  'ContentAsset',
+  'ContentSettings',
+  'ContentCalendarEntry',
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];
