@@ -293,3 +293,49 @@ describe('change events', () => {
     expect((await as(outsider, otherOrg).get('/events')).body.data.items).toEqual([]);
   });
 });
+
+describe('strategy engine and content planning', () => {
+  it('builds strategies from unified intelligence and plans content from an accepted strategy', async () => {
+    const author = await registerUser(app, 'Strategy Author');
+    await addMember(owner, orgId, author, 'MARKETING_MANAGER');
+    let strategyPrompt = '';
+    provider.handler = (req) => {
+      if (!req.responseSchema) return reply('DONE');
+      strategyPrompt = JSON.stringify(req.messages);
+      return reply(JSON.stringify({
+        executiveSummary: 'Focus on qualified demand from agencies.', businessObjective: 'Grow qualified demos', currentSituation: 'Search Brand performs best.', citedEvidenceIds: ['F1'], targetAudience: 'Agency owners', positioning: 'The CRM built for agencies',
+        channelStrategy: [], campaignObjectives: [], campaignThemes: [{ theme: 'Never lose a lead', description: 'Pipeline hygiene' }], budgetAllocation: [], kpiTargets: [], timeline: [], risks: [], assumptions: [], measurementPlan: 'CRM qualified leads', expectedOutcomes: [],
+        historicalPerformance: 'Display spent without results.', competitorAnalysis: { summary: 'Rival competes on price.', differentiation: 'Responsive support', evidenceIds: ['K1', 'K99'] },
+        industryOpportunities: [{ opportunity: 'AI CRM adoption', whyItMatters: 'Rising interest', evidenceIds: ['T1'] }], paidCampaignPlans: [], organicPlan: [],
+        contentPillars: [{ pillar: 'Lead hygiene', description: 'Teach agencies to keep pipelines clean', audience: 'Agency owners', formats: ['carousel', 'blog'], topics: ['5 signs your pipeline leaks', 'Lead hygiene checklist'], evidenceIds: ['A1'] }],
+        videoRecommendations: [{ concept: 'A day without lost leads', purpose: 'Show the product in use', format: 'Reel 45s' }], socialRecommendations: [], seoStrategy: { focusTopics: ['agency crm'], keywordThemes: ['crm for agencies'], contentGaps: [], notes: '' }, reasoning: 'Evidence shows qualified leads come from search.',
+      }));
+    };
+    const started = await author.agent.post('/api/v1/ai/strategies').set(ORGANIZATION_HEADER, orgId).send({ title: 'Unified plan', objective: 'Grow qualified demos', horizonMonths: 3 });
+    expect(started.status).toBe(202);
+    const t = await task(author, started.body.data.task.id);
+    expect(t.status, JSON.stringify(t.error)).toBe('SUCCEEDED');
+    // Campaign findings (F), competitor observations (K) and trends (T) reach the prompt as citable evidence.
+    expect(strategyPrompt).toMatch(/F1: Campaign finding/);
+    expect(strategyPrompt).toMatch(/K1: Competitor Rival CRM/);
+    const s = (await author.agent.get(`/api/v1/ai/strategies/${t.resultRef.id}`).set(ORGANIZATION_HEADER, orgId)).body.data.strategy;
+    expect(s.content.contentPillars[0].pillar).toBe('Lead hygiene');
+    expect(s.content.competitorAnalysis.evidenceIds).toEqual(['K1']); // unknown K99 dropped
+    expect(s.content.evidence.map((e: { id: string }) => e.id)).toEqual(expect.arrayContaining(['F1', 'K1']));
+    expect(s.outdated).toBeNull();
+    // Planning needs an accepted strategy.
+    const cs = (p: string, b: unknown) => author.agent.post(`/api/v1/content-studio${p}`).set(ORGANIZATION_HEADER, orgId).send(b as object);
+    expect((await cs('/plans', { strategyId: s.id })).status).toBe(409);
+    await author.agent.post(`/api/v1/ai/strategies/${s.id}/decision`).set(ORGANIZATION_HEADER, orgId).send({ action: 'submit', version: s.version });
+    const accepted = await owner.agent.post(`/api/v1/ai/strategies/${s.id}/decision`).set(ORGANIZATION_HEADER, orgId).send({ action: 'accept', version: s.version + 1 });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
+    const plan = await cs('/plans', { strategyId: s.id });
+    expect(plan.status).toBe(201);
+    const titles = plan.body.data.created.map((b: { title: string }) => b.title);
+    expect(titles).toEqual(['5 signs your pipeline leaks', 'Lead hygiene checklist', 'A day without lost leads', 'agency crm']);
+    const formats = plan.body.data.created.map((b: { platform: string; format: string }) => `${b.platform}/${b.format}`);
+    expect(formats).toEqual(['INSTAGRAM/CAROUSEL', 'BLOG/BLOG_ARTICLE', 'INSTAGRAM/REEL_SCRIPT', 'BLOG/BLOG_ARTICLE']);
+    expect(plan.body.data.created.every((b: { strategy: { id: string } | null }) => b.strategy?.id === s.id)).toBe(true);
+    expect((await cs('/plans', { strategyId: s.id })).body.data.skipped).toHaveLength(4);
+  });
+});

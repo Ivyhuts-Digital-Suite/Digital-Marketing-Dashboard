@@ -191,6 +191,11 @@ export function createContentStudioRouter(ctx: AppContext, ai: AiModule) {
     sendSuccess(res, { item: await service.dto(actor, item) }, { status: 201 });
   });
 
+  // Content plan from an accepted strategy (deterministic; creates draft briefs)
+  router.post('/plans', can(P.CONTENT_CREATE), writeLimiter, async (req, res) => {
+    sendSuccess(res, await briefs.planFromStrategy(req, actorOf(req), input.body(req, z.object({ strategyId: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid ID') }).strict()).strategyId), { status: 201 });
+  });
+
   // Collections
   router.get('/collections', async (req, res) => sendSuccess(res, { items: await briefs.collections(actorOf(req)) }));
   router.post('/collections', can(P.CONTENT_UPDATE), writeLimiter, async (req, res) => sendSuccess(res, { collection: await briefs.createCollection(req, actorOf(req), input.body(req, contentCollectionCreateSchema)) }, { status: 201 }));

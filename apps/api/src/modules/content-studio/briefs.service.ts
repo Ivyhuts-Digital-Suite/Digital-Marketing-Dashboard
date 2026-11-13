@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import { Types } from 'mongoose';
-import { AUDIT_ACTIONS, CONTENT_LIMITS, CONTENT_TONE_LABELS, PERMISSIONS, PLATFORM_RULES } from '@mp/shared';
-import type { ContentBriefDto, ContentBriefListItemDto, ContentCollectionDto } from '@mp/types';
+import { AUDIT_ACTIONS, CONTENT_LIMITS, CONTENT_TONE_LABELS, PERMISSIONS, PLATFORM_RULES, type ContentFormat, type ContentPlatform, type ContentPurpose } from '@mp/shared';
+import type { ContentBriefDto, ContentBriefListItemDto, ContentCollectionDto, StrategyContentDto } from '@mp/types';
 import { blogGenerateSchema, socialGenerateSchema, type ContentBriefCreateInput, type ContentBriefListQuery, type ContentBriefUpdateInput } from '@mp/validators';
 import type { AppContext } from '../../app-context';
 import { Errors } from '../../lib/errors';
@@ -279,6 +279,60 @@ export class ContentBriefService {
       briefId: b._id,
       evidence: b.evidence,
     });
+  }
+
+  // ── Content plan from an approved strategy ─────────────────────────────
+
+  /**
+   * Turns an accepted strategy into draft briefs (deterministic — no AI): content pillars and their
+   * topics, video and social recommendations, and SEO focus topics. Each brief links the strategy,
+   * keeps the pillar's audience and rationale, and collects its own evidence. Re-running skips
+   * briefs that already exist for the same strategy and title.
+   */
+  async planFromStrategy(req: Request, actor: AiActor, strategyId: string) {
+    if (!has(actor.tenant, P.CONTENT_CREATE)) throw Errors.forbidden('You cannot create briefs');
+    const org = actor.tenant.organizationId;
+    const strategy = await StrategyModel.findOne({ organizationId: org, _id: new Types.ObjectId(strategyId), ...documentAccess(actor.viewer) }).lean();
+    if (!strategy) throw Errors.notFound('Strategy');
+    if (strategy.status !== 'ACCEPTED') throw Errors.conflict('Only an accepted strategy can be turned into a content plan.');
+    const c = (strategy.content ?? {}) as unknown as Partial<StrategyContentDto>;
+    const objective = (c.businessObjective || c.executiveSummary || strategy.title).slice(0, 500);
+    type Plan = { title: string; platform: ContentPlatform; format: ContentFormat; purpose: ContentPurpose; audience: string | null; keyMessages: string[]; notes: string; keywords: string[] };
+    const plans: Plan[] = [];
+    const formatFor = (hint: string): { platform: ContentPlatform; format: ContentFormat } => {
+      const h = hint.toLowerCase();
+      if (/blog|article|seo/.test(h)) return { platform: 'BLOG', format: 'BLOG_ARTICLE' };
+      if (/reel|video|short/.test(h)) return { platform: 'INSTAGRAM', format: 'REEL_SCRIPT' };
+      if (/carousel/.test(h)) return { platform: 'INSTAGRAM', format: 'CAROUSEL' };
+      if (/story/.test(h)) return { platform: 'INSTAGRAM', format: 'STORY' };
+      if (/linkedin/.test(h)) return { platform: 'LINKEDIN', format: 'TEXT_POST' };
+      if (/facebook/.test(h)) return { platform: 'FACEBOOK', format: 'FEED_POST' };
+      if (/\bx\b|twitter/.test(h)) return { platform: 'X', format: 'TEXT_POST' };
+      return { platform: 'INSTAGRAM', format: 'FEED_POST' };
+    };
+    for (const p of c.contentPillars ?? []) {
+      for (const [i, topic] of p.topics.slice(0, 2).entries()) {
+        const f = formatFor(p.formats[i] ?? p.formats[0] ?? '');
+        plans.push({ title: topic, ...f, purpose: 'EDUCATIONAL', audience: p.audience || null, keyMessages: [p.description.slice(0, 300)].filter(Boolean), notes: `Content pillar “${p.pillar}” from the strategy “${strategy.title}”.`, keywords: [] });
+      }
+    }
+    for (const v of c.videoRecommendations ?? []) plans.push({ title: v.concept, platform: 'INSTAGRAM', format: 'REEL_SCRIPT', purpose: 'BRAND_AWARENESS', audience: c.targetAudience || null, keyMessages: [v.purpose.slice(0, 300)].filter(Boolean), notes: `Video recommendation (${v.format}) from the strategy “${strategy.title}”.`, keywords: [] });
+    for (const s of c.socialRecommendations ?? []) plans.push({ title: s.idea, ...formatFor(`${s.platform} ${s.format}`), purpose: 'ENGAGEMENT', audience: c.targetAudience || null, keyMessages: [], notes: `Social recommendation from the strategy “${strategy.title}”.`, keywords: [] });
+    for (const t of c.seoStrategy?.focusTopics ?? []) plans.push({ title: t, platform: 'BLOG', format: 'BLOG_ARTICLE', purpose: 'EDUCATIONAL', audience: c.targetAudience || null, keyMessages: [], notes: `SEO focus topic from the strategy “${strategy.title}”. Keyword themes: ${(c.seoStrategy?.keywordThemes ?? []).join(', ') || 'none stated'}.`, keywords: [t.slice(0, 100)] });
+    if (!plans.length) for (const th of c.campaignThemes ?? []) plans.push({ title: th.theme, platform: 'INSTAGRAM', format: 'FEED_POST', purpose: 'BRAND_AWARENESS', audience: c.targetAudience || null, keyMessages: [th.description.slice(0, 300)].filter(Boolean), notes: `Campaign theme from the strategy “${strategy.title}”.`, keywords: [] });
+    if (!plans.length) throw Errors.conflict('This strategy has no content pillars, recommendations or themes to plan from.');
+    const created: ContentBriefDto[] = [];
+    const skipped: string[] = [];
+    for (const p of plans.slice(0, 12)) {
+      const title = p.title.slice(0, 200);
+      if (await ContentBriefModel.exists({ organizationId: org, strategyId: strategy._id, title, archivedAt: null })) {
+        skipped.push(title);
+        continue;
+      }
+      created.push(await this.create(req, actor, { title, objective, purpose: p.purpose, platform: p.platform, format: p.format, topic: title.slice(0, 300), ...(p.audience && { audience: p.audience.slice(0, 500) }), strategyId: String(strategy._id), researchIds: [], keyMessages: p.keyMessages, language: 'en', keywords: p.keywords, ...(p.platform === 'BLOG' && { wordCount: 1200 }), notes: p.notes.slice(0, 2000) }));
+    }
+    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.CONTENT_PLAN, resourceType: 'Strategy', resourceId: strategy._id, metadata: { created: created.length, skipped: skipped.length } });
+    return { created, skipped };
   }
 
   // ── Collections ────────────────────────────────────────────────────────

@@ -8,7 +8,7 @@ import { analyticsAgentFor } from '../agents/analytics.agent';
 import type { AgentDefinition, AgentServices } from '../agents/agent';
 import { brainAgent } from '../agents/brain.agent';
 import { researchAgentFor } from '../agents/research.agent';
-import { strategyAgent } from '../agents/strategy.agent';
+import { strategyAgentFor } from '../agents/strategy.agent';
 import { optimizationAgentFor } from '../../optimization/optimization.agent';
 import { chatAgent } from '../../chat/chat.agent';
 import { contentAgentFor } from '../../content-studio/content.agent';
@@ -42,7 +42,7 @@ export class AiOrchestrator {
   private readonly workerId = `ai-${process.pid}-${randomUUID().slice(0, 8)}`;
 
   constructor(private readonly ctx: AppContext) {
-    this.agents = { research: researchAgentFor(ctx), strategy: strategyAgent, analytics: analyticsAgentFor(ctx), brain: brainAgent, optimization: optimizationAgentFor(ctx), chat: chatAgent, content: contentAgentFor(ctx) };
+    this.agents = { research: researchAgentFor(ctx), strategy: strategyAgentFor(ctx), analytics: analyticsAgentFor(ctx), brain: brainAgent, optimization: optimizationAgentFor(ctx), chat: chatAgent, content: contentAgentFor(ctx) };
     this.budget = new AiBudgetService(ctx.config.ai);
     this.context = new AiContextService(ctx);
     this.tools = new AiToolRegistry(ctx);

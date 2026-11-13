@@ -225,6 +225,17 @@ export interface StrategyContentDto {
   assumptions: string[];
   measurementPlan: string;
   expectedOutcomes: Array<{ outcome: string; label: 'ESTIMATE' | 'HYPOTHESIS' }>;
+  // M13 sections (absent on strategies generated before M13)
+  historicalPerformance?: string;
+  competitorAnalysis?: { summary: string; differentiation: string; evidenceIds: string[] };
+  industryOpportunities?: Array<{ opportunity: string; whyItMatters: string; evidenceIds: string[] }>;
+  paidCampaignPlans?: Array<{ name: string; channel: string; objective: string; audience: string; message: string; budgetShare: string; evidenceIds: string[] }>;
+  organicPlan?: Array<{ channel: string; approach: string; cadence: string }>;
+  contentPillars?: Array<{ pillar: string; description: string; audience: string; formats: string[]; topics: string[]; evidenceIds: string[] }>;
+  videoRecommendations?: Array<{ concept: string; purpose: string; format: string }>;
+  socialRecommendations?: Array<{ idea: string; platform: string; format: string }>;
+  seoStrategy?: { focusTopics: string[]; keywordThemes: string[]; contentGaps: string[]; notes: string };
+  reasoning?: string;
 }
 
 export interface ReviewEntryDto {
@@ -245,6 +256,8 @@ export interface StrategyDto {
   previousId: string | null;
   inputs: { objective: string; audience: string | null; channels: string[]; horizonMonths: number; budgetNote: string | null; researchIds: string[]; revisionInstructions: string | null };
   content: StrategyContentDto;
+  /** Set when intelligence it was built on changed since (M13). The strategy itself is unchanged. */
+  outdated: { since: IsoDate; reasons: Array<{ type: string; summary: string; at: IsoDate }> } | null;
   crmScope: CrmScope;
   reviewHistory: ReviewEntryDto[];
   createdBy: CrmUserRef | null;

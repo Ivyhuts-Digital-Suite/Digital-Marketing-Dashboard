@@ -84,6 +84,7 @@ export class AiDocumentsService {
       previousId: s.previousId ? String(s.previousId) : null,
       inputs: { objective: String(inputs.objective ?? ''), audience: (inputs.audience as string) ?? null, channels: (inputs.channels as string[]) ?? [], horizonMonths: Number(inputs.horizonMonths ?? 3), budgetNote: (inputs.budgetNote as string) ?? null, researchIds: (inputs.researchIds as string[]) ?? [], revisionInstructions: (inputs.revisionInstructions as string) ?? null },
       content: s.content as unknown as StrategyContentDto,
+      outdated: s.outdated ? { since: s.outdated.since.toISOString(), reasons: s.outdated.reasons.map((r) => ({ type: r.type, summary: r.summary, at: r.at.toISOString() })) } : null,
       crmScope: s.crmScope,
       reviewHistory: this.history(s.reviewHistory, refs),
       createdBy: refs.user(s.createdBy),
