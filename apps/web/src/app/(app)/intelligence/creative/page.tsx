@@ -1,6 +1,6 @@
-import { notFound } from 'next/navigation';
+import { redirect } from 'next/navigation';
 
-/** Creative analysis is not part of the platform; the route intentionally does not exist. */
+/** The former creative placeholder is now Content Studio (M12). */
 export default function Page() {
-  notFound();
+  redirect('/content-studio');
 }

@@ -27,6 +27,8 @@ describe('navigation', () => {
     expect(matchNavItem('/crm/leads/reconciliation')?.item.title).toBe('Leads');
     expect(matchNavItem('/crm/deals/0123456789abcdef01234567')?.item.title).toBe('Deals');
     expect(matchNavItem('/crm')?.item.title).toBe('CRM Overview');
+    expect(matchNavItem('/content-studio/briefs/0123456789abcdef01234567')?.item.title).toBe('Briefs');
+    expect(matchNavItem('/content-studio/0123456789abcdef01234567')?.item.title).toBe('Content Studio');
     expect(matchNavItem('/nowhere')).toBeUndefined();
   });
 
@@ -62,6 +64,12 @@ describe('navigation', () => {
       '/intelligence/optimization',
       '/intelligence/audience',
       '/intelligence/advanced',
+      '/content-studio',
+      '/content-studio/briefs',
+      '/content-studio/library',
+      '/content-studio/review',
+      '/content-studio/calendar',
+      '/content-studio/settings',
       '/reports',
       '/reports/scheduled',
       '/workspace/organizations',
