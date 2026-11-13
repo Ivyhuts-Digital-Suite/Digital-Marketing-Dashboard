@@ -10,6 +10,7 @@ import { AiContextService } from '../context/context.service';
 import { BrainItemModel, BrainProfileModel, type BrainField, type BrainItem, type BrainProfile, type Provenance } from '../models/brain.models';
 import { ResearchReportModel } from '../models/documents.models';
 import { documentAccess, type AiActor } from '../runtime/tenant';
+import { emitIntelligenceEvent } from '../../intelligence/events';
 
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
 
@@ -85,6 +86,7 @@ export class BrainService {
     const r = await BrainProfileModel.updateOne({ organizationId: org, version: body.version }, { ...(Object.keys(set).length && { $set: set }), ...(Object.keys(unset).length && { $unset: unset }), $inc: { version: 1 } });
     if (r.matchedCount !== 1) throw Errors.conflict('The Marketing Brain was changed by someone else. Reload and try again.');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_BRAIN_UPDATE, resourceType: 'MarketingBrain', resourceId: profile._id, metadata: { fields: changed } });
+    await emitIntelligenceEvent(actor.tenant.organizationId, 'brain.updated', 'The Marketing Brain was updated').catch(() => undefined);
     return this.get(actor);
   }
 
@@ -97,6 +99,7 @@ export class BrainService {
     );
     if (r.matchedCount !== 1) throw Errors.conflict('The field is empty or was changed by someone else');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_BRAIN_VERIFY, resourceType: 'MarketingBrain', metadata: { field, state } });
+    await emitIntelligenceEvent(actor.tenant.organizationId, 'brain.updated', 'The Marketing Brain was updated').catch(() => undefined);
     return this.get(actor);
   }
 
@@ -104,6 +107,7 @@ export class BrainService {
     const now = new Date();
     const [item] = await BrainItemModel.create([{ organizationId: actor.tenant.organizationId, kind: body.kind, title: body.title, description: body.description ?? null, attributes: body.attributes ?? {}, origin: 'USER', verification: 'VERIFIED', sourceLabel: 'Entered by a team member', updatedBy: actor.userId, updatedAt: now, verifiedBy: actor.userId, verifiedAt: now, createdBy: actor.userId }]);
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_BRAIN_ITEM_CREATE, resourceType: 'BrainItem', resourceId: item!._id, metadata: { kind: body.kind } });
+    await emitIntelligenceEvent(actor.tenant.organizationId, 'brain.updated', 'The Marketing Brain was updated').catch(() => undefined);
     return { id: String(item!._id) };
   }
 
@@ -138,6 +142,7 @@ export class BrainService {
     );
     if (r.matchedCount !== 1) throw Errors.conflict('The item was changed by someone else. Reload and try again.');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_BRAIN_ITEM_UPDATE, resourceType: 'BrainItem', resourceId: item._id, metadata: { kind: item.kind, correctedFrom } });
+    await emitIntelligenceEvent(actor.tenant.organizationId, 'brain.updated', 'The Marketing Brain was updated').catch(() => undefined);
   }
 
   async verifyItem(req: Request, actor: AiActor, id: string, state: VerificationState, version: number) {
@@ -145,12 +150,14 @@ export class BrainService {
     const r = await BrainItemModel.updateOne({ _id: item._id, organizationId: item.organizationId, version }, { $set: { verification: state, verifiedBy: state === 'UNVERIFIED' ? null : actor.userId, verifiedAt: state === 'UNVERIFIED' ? null : new Date() }, $inc: { version: 1 } });
     if (r.matchedCount !== 1) throw Errors.conflict('The item was changed by someone else. Reload and try again.');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_BRAIN_VERIFY, resourceType: 'BrainItem', resourceId: item._id, metadata: { kind: item.kind, origin: item.origin, state } });
+    await emitIntelligenceEvent(actor.tenant.organizationId, 'brain.updated', 'The Marketing Brain was updated').catch(() => undefined);
   }
 
   async deleteItem(req: Request, actor: AiActor, id: string) {
     const item = await this.item(actor, id);
     await BrainItemModel.updateOne({ _id: item._id, organizationId: item.organizationId }, { $set: { archivedAt: new Date() }, $inc: { version: 1 } });
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_BRAIN_ITEM_DELETE, resourceType: 'BrainItem', resourceId: item._id, metadata: { kind: item.kind, origin: item.origin } });
+    await emitIntelligenceEvent(actor.tenant.organizationId, 'brain.updated', 'The Marketing Brain was updated').catch(() => undefined);
   }
 
   /** Adds a research finding to the Brain as an UNVERIFIED research fact with its source. */
@@ -164,6 +171,7 @@ export class BrainService {
     const now = new Date();
     const [item] = await BrainItemModel.create([{ organizationId: actor.tenant.organizationId, kind, title: finding.claim.slice(0, 200), description: finding.detail, attributes: { researchType: report.type, claimKind: finding.kind }, origin: 'RESEARCH', verification: 'UNVERIFIED', sourceLabel: `Research: ${report.topic}${source ? ` (${source.domain})` : report.mode === 'MODEL_KNOWLEDGE' ? ' (model knowledge, not live research)' : ''}`, sourceUrl: source?.url ?? null, sourceId: report._id, updatedBy: actor.userId, updatedAt: now, createdBy: actor.userId }]);
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_BRAIN_ITEM_CREATE, resourceType: 'BrainItem', resourceId: item!._id, metadata: { kind, origin: 'RESEARCH', researchId } });
+    await emitIntelligenceEvent(actor.tenant.organizationId, 'brain.updated', 'The Marketing Brain was updated').catch(() => undefined);
     return { id: String(item!._id) };
   }
 }

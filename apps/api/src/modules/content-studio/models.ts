@@ -23,6 +23,7 @@ import {
   type ContentStatus,
   type ContextEvidenceType,
 } from '@mp/shared';
+import { outdatedSchema, type OutdatedMarker } from '../ai/models/documents.models';
 import { appendOnlyPlugin } from '../../lib/mongoose/append-only.plugin';
 import { createSchema } from '../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../lib/mongoose/tenant-guard.plugin';
@@ -417,6 +418,8 @@ export interface ContentBrief {
   evidenceAvailability: Array<{ kind: ContentSourceKind; available: boolean; reason: string | null; lastUpdatedAt: string | null; items: number }>;
   evidenceCollectedAt: Date | null;
   contextVersion: string | null;
+  /** Set when the strategy or intelligence it depends on changed (M13); cleared when evidence is refreshed. */
+  outdated: OutdatedMarker | null;
   ownerId: Types.ObjectId;
   createdBy: Types.ObjectId;
   archivedAt: Date | null;
@@ -455,6 +458,7 @@ const briefSchema = createSchema<ContentBrief>(
     evidenceAvailability: { type: Schema.Types.Mixed, default: () => [] },
     evidenceCollectedAt: { type: Date, default: null },
     contextVersion: { type: String, default: null },
+    outdated: { type: outdatedSchema, default: null },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     archivedAt: { type: Date, default: null },

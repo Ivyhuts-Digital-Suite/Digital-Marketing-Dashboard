@@ -4,6 +4,9 @@ import { researchCreateSchema, type ResearchCreateInput } from '@mp/validators';
 import { ResearchReportModel, type ResearchSource } from '../models/documents.models';
 import type { SearchResult } from '../search/search';
 import { brainForPrompt, type AgentDefinition } from './agent';
+import { emitIntelligenceEvent } from '../../intelligence/events';
+import { competitorScanInputSchema, runCompetitorScan, runTrendScan, trendScanInputSchema } from '../../intelligence/scans';
+import type { AppContext } from '../../../app-context';
 
 const QUERY_HINT: Record<ResearchType, string> = {
   INDUSTRY: 'industry overview market size trends',
@@ -140,6 +143,30 @@ export const researchAgent: AgentDefinition = {
         thread: (previous?.thread ?? 0) + 1,
       },
     ]);
+    await emitIntelligenceEvent(run.organizationId, 'research.updated', `New research: ${input.topic}`.slice(0, 200), { type: 'ResearchReport', id: String(doc!._id) }).catch(() => undefined);
     return { ref: { type: 'ResearchReport', id: doc!._id }, crmScope: 'NONE' };
   },
 };
+
+/**
+ * Research agent with the M13 intelligence operations (competitor scans, market-trend scans).
+ * Same agent, same budgets and permissions path — no separate agent per feature.
+ */
+export function researchAgentFor(ctx: AppContext): AgentDefinition {
+  return {
+    ...researchAgent,
+    description: 'Industry, market, competitor, audience and channel research with source provenance; competitor and market-trend scans.',
+    version: '1.1.0',
+    operations: {
+      ...researchAgent.operations,
+      COMPETITOR_SCAN: { permissions: [PERMISSIONS.AI_USE, PERMISSIONS.INTELLIGENCE_MANAGE], usesModel: true, inputSchema: competitorScanInputSchema },
+      TREND_SCAN: { permissions: [PERMISSIONS.AI_USE, PERMISSIONS.INTELLIGENCE_MANAGE], usesModel: true, inputSchema: trendScanInputSchema },
+    },
+    outputSchemas: [...researchAgent.outputSchemas, 'competitor_scan', 'trend_scan'],
+    async run(run, kind, input, services, meta) {
+      if (kind === 'COMPETITOR_SCAN') return runCompetitorScan(ctx, run, input, services, meta);
+      if (kind === 'TREND_SCAN') return runTrendScan(ctx, run, input, services);
+      return researchAgent.run(run, kind, input, services, meta);
+    },
+  };
+}

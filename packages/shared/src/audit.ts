@@ -136,6 +136,17 @@ export const AUDIT_ACTIONS = {
   CONTENT_BRIEF_UPDATE: 'content.brief_update',
   CONTENT_BRIEF_ARCHIVE: 'content.brief_archive',
   CONTENT_COLLECTION_UPDATE: 'content.collection_update',
+  INTEL_COMPETITOR_CREATE: 'intelligence.competitor_create',
+  INTEL_COMPETITOR_UPDATE: 'intelligence.competitor_update',
+  INTEL_COMPETITOR_SCAN: 'intelligence.competitor_scan',
+  INTEL_AD_LIBRARY_SYNC: 'intelligence.ad_library_sync',
+  INTEL_TREND_SCAN: 'intelligence.trend_scan',
+  INTEL_TREND_UPDATE: 'intelligence.trend_update',
+  INTEL_OUTDATED_CLEAR: 'intelligence.outdated_clear',
+  MEDIA_GENERATE: 'media.generate',
+  VIDEO_PROJECT: 'video.project',
+  VIDEO_RENDER: 'video.render',
+  CONTENT_PLAN: 'content.plan',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -185,5 +196,10 @@ export const AUDIT_RESOURCE_TYPES = [
   'ContentCalendarEntry',
   'ContentBrief',
   'ContentCollection',
+  'Competitor',
+  'MarketTrend',
+  'MediaAsset',
+  'VideoProject',
+  'VideoSop',
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];

@@ -49,6 +49,7 @@ import {
   type StoredSource,
 } from './models';
 import { sanitizeHtml, htmlToText } from './sanitize';
+import { emitIntelligenceEvent } from '../intelligence/events';
 
 const P = PERMISSIONS;
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -515,6 +516,7 @@ export class ContentStudioService {
     const note = input.action === 'record_publication' ? [`Published outside the platform on ${updated.publication!.publishedAt}`, updated.publication!.url, input.note].filter(Boolean).join(' · ') : (input.note ?? null);
     await this.event(updated, event, actor.userId, item.status, t.to, note);
     await this.audit(req, input.action === 'record_publication' ? AUDIT_ACTIONS.CONTENT_PUBLICATION_RECORD : AUDIT_ACTIONS.CONTENT_REVIEW, updated, { action: input.action, from: item.status, to: t.to });
+    if (input.action === 'record_publication') await emitIntelligenceEvent(item.organizationId, 'content.published', `Published: ${updated.title}`.slice(0, 200), { type: 'ContentItem', id: String(item._id) }).catch(() => undefined);
     return updated;
   }
 
@@ -826,7 +828,7 @@ export class ContentStudioService {
       audiences: [
         ...segments.map((s) => ({ id: String(s._id), label: s.name, detail: s.description ?? null, source: 'SEGMENT' as const })),
         ...items.filter((i) => i.kind === 'PERSONA' || i.kind === 'SEGMENT').map((i) => ({ id: `brain:${i._id}`, label: i.title, detail: i.description ?? null, source: 'PERSONA' as const })),
-        ...(accepted ? [{ id: `strategy:${accepted._id}`, label: 'Strategy target audience', detail: (accepted.content as { targetAudience?: string }).targetAudience ?? null, source: 'STRATEGY' as const }] : []),
+        ...(accepted ? [{ id: `strategy:${accepted._id}`, label: 'Strategy target audience', detail: ((accepted.content ?? {}) as { targetAudience?: string }).targetAudience ?? null, source: 'STRATEGY' as const }] : []),
       ],
       strategies: strategies.map((s) => ({ id: String(s._id), title: `${s.title}${s.status === 'ACCEPTED' ? '' : ` (${s.status.toLowerCase().replace('_', ' ')})`}` })),
       research: research.map((r) => ({ id: String(r._id), topic: r.topic, mode: r.mode })),

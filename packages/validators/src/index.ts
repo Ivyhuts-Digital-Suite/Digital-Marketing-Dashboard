@@ -10,3 +10,4 @@ export * from './ai';
 export * from './optimization';
 export * from './reports';
 export * from './content';
+export * from './intelligence';

@@ -18,6 +18,7 @@ import { PerformanceMetricModel, type PerformanceMetric } from '../models/perfor
 import { PerformanceSyncRunModel, type PerformanceSyncMode, type SyncRunError } from '../models/performance-sync-run.model';
 import type { ProviderPerformanceRow, ReportPart } from '../reporting/types';
 import { loadSettings } from '../settings.service';
+import { emitIntelligenceEvent } from '../../intelligence/events';
 
 export interface PerformanceJobData {
   organizationId: string;
@@ -194,6 +195,7 @@ export class PerformanceSyncService {
     });
 
     await this.deps.cache.invalidate(data.organizationId);
+    await emitIntelligenceEvent(data.organizationId, 'performance.synced', 'Campaign performance data was synced').catch((error: unknown) => this.deps.logger.error({ err: error }, 'Intelligence event failed'));
     await this.deps.alerts.resolveAccountAlert(scope, account._id, 'SYNC_FAILURE');
     await this.deps.alerts.resolveAccountAlert(scope, account._id, 'STALE_DATA');
     await this.deps.alerts.evaluateAccount(scope, account).catch((error: unknown) => this.deps.logger.error({ err: error }, 'Alert evaluation failed'));

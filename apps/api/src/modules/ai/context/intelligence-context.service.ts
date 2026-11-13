@@ -179,7 +179,7 @@ export class IntelligenceContextService {
           ? await StrategyModel.findOne({ organizationId: org, _id: new Types.ObjectId(req.strategyId), ...access }).lean()
           : await StrategyModel.findOne({ organizationId: org, status: 'ACCEPTED', ...access }).sort({ updatedAt: -1 }).lean();
         if (strategy) {
-          const c = strategy.content as { targetAudience?: string; positioning?: string; campaignThemes?: Array<{ theme: string; description: string }>; channelStrategy?: Array<{ channel: string; role: string }> };
+          const c = (strategy.content ?? {}) as { targetAudience?: string; positioning?: string; campaignThemes?: Array<{ theme: string; description: string }>; channelStrategy?: Array<{ channel: string; role: string }> };
           const evidence: EvidenceType = strategy.status === 'ACCEPTED' ? 'APPROVED_PLAN' : 'AI_HYPOTHESIS';
           add('STRATEGY', evidence, `Strategy “${clip(strategy.title, 80)}”${strategy.status === 'ACCEPTED' ? ' (accepted)' : ' (not accepted)'}`, [c.positioning && `Positioning: ${c.positioning}`, c.targetAudience && `Target audience: ${c.targetAudience}`, c.campaignThemes?.length && `Themes: ${c.campaignThemes.map((t) => t.theme).join('; ')}`, c.channelStrategy?.length && `Channels: ${c.channelStrategy.map((x) => `${x.channel} (${x.role})`).join('; ')}`].filter(Boolean).join('\n'), { ref: `/intelligence/strategy/${strategy._id}`, asOf: strategy.updatedAt });
           versionParts.push(`strategy:${strategy._id}:${strategy.version ?? 0}`);

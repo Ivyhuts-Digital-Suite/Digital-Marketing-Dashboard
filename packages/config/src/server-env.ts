@@ -146,6 +146,21 @@ const rawServerEnvSchema = z.object({
   S3_SECRET_KEY: optionalString,
   S3_BUCKET: optionalString,
   S3_REGION: optionalString,
+  /** S3-compatible endpoint (e.g. R2, MinIO). Defaults to AWS S3 for the region. */
+  S3_ENDPOINT: optionalUrl,
+  /** Directory for local storage (development / single-server). */
+  STORAGE_LOCAL_DIR: z.preprocess(blankToUndefined, z.string().default('./storage')),
+
+  // Marketing intelligence (M13)
+  /** Meta Ad Library API token (a user/system token of an identity-verified Meta developer). */
+  META_AD_LIBRARY_ACCESS_TOKEN: optionalString,
+
+  // Media generation (M13)
+  IMAGE_PROVIDER: z.preprocess(blankToUndefined, z.enum(['openai', 'none']).default('none')),
+  IMAGE_MODEL: z.preprocess(blankToUndefined, z.string().max(80).default('gpt-image-1')),
+  MEDIA_MONTHLY_IMAGE_LIMIT: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(100_000).default(200)),
+  VIDEO_RENDER_ENABLED: z.preprocess(blankToUndefined, z.enum(['true', 'false']).default('false')),
+  VIDEO_MONTHLY_RENDER_LIMIT: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(10_000).default(20)),
 
   // Email
   SMTP_HOST: optionalString,
@@ -319,8 +334,16 @@ export interface ServerConfig {
   tokenVault: { keys: Buffer[] } | null;
   ai: AiConfig;
   storage:
-    | { provider: 'local' }
-    | { provider: 's3'; accessKey: string; secretKey: string; bucket: string; region: string };
+    | { provider: 'local'; dir: string }
+    | { provider: 's3'; accessKey: string; secretKey: string; bucket: string; region: string; endpoint: string | null };
+  intelligence: { adLibrary: { accessToken: string; graphApiVersion: string } | null };
+  media: {
+    /** Image provider; 'openai' needs OPENAI_API_KEY. The test provider is used only when AI_TEST_PROVIDER_ENABLED. */
+    image: { provider: 'openai'; model: string; apiKey: string } | null;
+    monthlyImageLimit: number;
+    videoRenderEnabled: boolean;
+    monthlyRenderLimit: number;
+  };
   email:
     | { configured: true; host: string; port: number; user?: string; password?: string; from: string }
     | { configured: false };
@@ -425,8 +448,16 @@ function toConfig(env: RawServerEnv): ServerConfig {
             secretKey: env.S3_SECRET_KEY!,
             bucket: env.S3_BUCKET!,
             region: env.S3_REGION!,
+            endpoint: env.S3_ENDPOINT ?? null,
           }
-        : { provider: 'local' },
+        : { provider: 'local', dir: env.STORAGE_LOCAL_DIR },
+    intelligence: { adLibrary: env.META_AD_LIBRARY_ACCESS_TOKEN ? { accessToken: env.META_AD_LIBRARY_ACCESS_TOKEN, graphApiVersion: env.META_GRAPH_API_VERSION } : null },
+    media: {
+      image: env.IMAGE_PROVIDER === 'openai' && env.OPENAI_API_KEY ? { provider: 'openai', model: env.IMAGE_MODEL, apiKey: env.OPENAI_API_KEY } : null,
+      monthlyImageLimit: env.MEDIA_MONTHLY_IMAGE_LIMIT,
+      videoRenderEnabled: env.VIDEO_RENDER_ENABLED === 'true',
+      monthlyRenderLimit: env.VIDEO_MONTHLY_RENDER_LIMIT,
+    },
     email:
       env.SMTP_HOST && env.SMTP_PORT && env.EMAIL_FROM
         ? {

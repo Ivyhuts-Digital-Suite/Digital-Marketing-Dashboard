@@ -63,7 +63,7 @@ export class ContentBriefService {
     });
     // The brief itself is not evidence for the brief.
     const items = built.items.filter((i) => i.kind !== 'BRIEF' && i.kind !== 'REFERENCE').slice(0, CONTENT_LIMITS.maxBriefEvidence);
-    return { evidence: toStoredSources(items), evidenceAvailability: built.availability.filter((a) => a.kind !== 'BRIEF' && a.kind !== 'REFERENCE'), evidenceCollectedAt: built.builtAt, contextVersion: built.contextVersion };
+    return { evidence: toStoredSources(items), evidenceAvailability: built.availability.filter((a) => a.kind !== 'BRIEF' && a.kind !== 'REFERENCE'), evidenceCollectedAt: built.builtAt, contextVersion: built.contextVersion, outdated: null };
   }
 
   private async refs(actor: AiActor, briefs: ContentBrief[]) {

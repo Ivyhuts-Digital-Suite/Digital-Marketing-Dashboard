@@ -124,7 +124,15 @@ export interface Strategy extends DocBase {
   revision: number;
   inputs: Record<string, unknown>;
   content: Record<string, unknown>;
+  /** Set when intelligence it was built on changed (M13). The strategy itself is never rewritten. */
+  outdated: OutdatedMarker | null;
 }
+
+export interface OutdatedMarker {
+  since: Date;
+  reasons: Array<{ type: string; summary: string; at: Date }>;
+}
+export const outdatedSchema = new Schema<OutdatedMarker>({ since: Date, reasons: { type: [new Schema({ type: String, summary: String, at: Date }, { _id: false })], default: [] } }, { _id: false });
 
 const strategySchema = createSchema<Strategy>({
   ...docBase,
@@ -134,6 +142,7 @@ const strategySchema = createSchema<Strategy>({
   revision: { type: Number, default: 1 },
   inputs: { type: Schema.Types.Mixed, default: () => ({}) },
   content: { type: Schema.Types.Mixed, required: true },
+  outdated: { type: outdatedSchema, default: null },
 });
 strategySchema.plugin(tenantGuardPlugin);
 strategySchema.index({ organizationId: 1, status: 1, createdAt: -1 });

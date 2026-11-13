@@ -134,6 +134,13 @@ export const PERMISSIONS = {
   CONTENT_SETTINGS_MANAGE: 'content:settings_manage',
   CONTENT_PERFORMANCE_READ: 'content:performance_read',
 
+  // Marketing intelligence (M13): competitor profiles and snapshots, market trends, campaign
+  // intelligence and the Command Center. Scans also need ai:use.
+  INTELLIGENCE_READ: 'intelligence:read',
+  INTELLIGENCE_MANAGE: 'intelligence:manage',
+  /** Generate images and render videos (media cost limits apply). */
+  MEDIA_GENERATE: 'media:generate',
+
   // Analytics configuration: conversion definitions, alert thresholds, alert acknowledgement
   ANALYTICS_MANAGE: 'analytics:manage',
 

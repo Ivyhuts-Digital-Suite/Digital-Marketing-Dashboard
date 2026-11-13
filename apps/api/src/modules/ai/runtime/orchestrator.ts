@@ -7,7 +7,7 @@ import { AppError, Errors } from '../../../lib/errors';
 import { analyticsAgentFor } from '../agents/analytics.agent';
 import type { AgentDefinition, AgentServices } from '../agents/agent';
 import { brainAgent } from '../agents/brain.agent';
-import { researchAgent } from '../agents/research.agent';
+import { researchAgentFor } from '../agents/research.agent';
 import { strategyAgent } from '../agents/strategy.agent';
 import { optimizationAgentFor } from '../../optimization/optimization.agent';
 import { chatAgent } from '../../chat/chat.agent';
@@ -23,7 +23,7 @@ import { actorForUser, has, systemActor, type AiActor } from './tenant';
 
 const LEASE_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 3;
-const KIND_AGENT: Record<AiTaskKind, AiAgentId> = { RESEARCH: 'research', STRATEGY: 'strategy', STRATEGY_REVISION: 'strategy', ANALYSIS: 'analytics', BRAIN_REFRESH: 'brain', BRAIN_SUGGEST: 'brain', OPTIMIZATION: 'optimization', OPTIMIZATION_EXPLAIN: 'optimization', CHAT: 'chat', CONTENT_GENERATE: 'content', CONTENT_REGENERATE: 'content', CONTENT_VARIATIONS: 'content' };
+const KIND_AGENT: Record<AiTaskKind, AiAgentId> = { RESEARCH: 'research', STRATEGY: 'strategy', STRATEGY_REVISION: 'strategy', ANALYSIS: 'analytics', BRAIN_REFRESH: 'brain', BRAIN_SUGGEST: 'brain', OPTIMIZATION: 'optimization', OPTIMIZATION_EXPLAIN: 'optimization', CHAT: 'chat', CONTENT_GENERATE: 'content', CONTENT_REGENERATE: 'content', CONTENT_VARIATIONS: 'content', COMPETITOR_SCAN: 'research', TREND_SCAN: 'research' };
 const BLOCKING: AiErrorCategory[] = ['BUDGET_EXCEEDED', 'LIMIT_EXCEEDED', 'PERMISSION', 'NOT_CONFIGURED'];
 
 const stableJson = (v: unknown): string => (Array.isArray(v) ? `[${v.map(stableJson).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v));
@@ -42,7 +42,7 @@ export class AiOrchestrator {
   private readonly workerId = `ai-${process.pid}-${randomUUID().slice(0, 8)}`;
 
   constructor(private readonly ctx: AppContext) {
-    this.agents = { research: researchAgent, strategy: strategyAgent, analytics: analyticsAgentFor(ctx), brain: brainAgent, optimization: optimizationAgentFor(ctx), chat: chatAgent, content: contentAgentFor(ctx) };
+    this.agents = { research: researchAgentFor(ctx), strategy: strategyAgent, analytics: analyticsAgentFor(ctx), brain: brainAgent, optimization: optimizationAgentFor(ctx), chat: chatAgent, content: contentAgentFor(ctx) };
     this.budget = new AiBudgetService(ctx.config.ai);
     this.context = new AiContextService(ctx);
     this.tools = new AiToolRegistry(ctx);

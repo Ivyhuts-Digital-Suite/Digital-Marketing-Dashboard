@@ -8,6 +8,7 @@ import { AppError, Errors } from '../../../lib/errors';
 import { RefResolver } from '../../crm/references';
 import { AnalysisReportModel, RecommendationModel, ResearchReportModel, StrategyModel, type AnalysisReport, type GenerationMeta, type Recommendation, type ResearchReport, type ReviewEntry, type Strategy } from '../models/documents.models';
 import { documentAccess, has, type AiActor } from '../runtime/tenant';
+import { emitIntelligenceEvent } from '../../intelligence/events';
 
 type DocKind = 'research' | 'strategy' | 'analysis';
 const MODELS = { research: ResearchReportModel, strategy: StrategyModel, analysis: AnalysisReportModel } as const;
@@ -172,6 +173,8 @@ export class AiDocumentsService {
     const r = await model.updateOne({ _id: doc._id, organizationId: actor.tenant.organizationId, version: body.version, status: doc.status }, { $set: { status: to }, $push: { reviewHistory: entry }, $inc: { version: 1 } });
     if (r.matchedCount !== 1) throw Errors.conflict('The document was changed by someone else. Reload and try again.');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_DOCUMENT_DECISION, resourceType: AUDIT_TYPE[kind], resourceId: doc._id, metadata: { from: doc.status, to, hasNote: Boolean(body.note) } });
+    if (kind === 'strategy' && to === 'ACCEPTED') await emitIntelligenceEvent(actor.tenant.organizationId, 'strategy.accepted', 'A strategy was accepted', { type: 'Strategy', id: String(doc._id) }).catch(() => undefined);
+    if (kind === 'research' && to === 'ACCEPTED') await emitIntelligenceEvent(actor.tenant.organizationId, 'research.updated', 'Research was accepted', { type: 'ResearchReport', id: String(doc._id) }).catch(() => undefined);
   }
 
   // ── Recommendations ────────────────────────────────────────────────────────

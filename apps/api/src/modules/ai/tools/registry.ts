@@ -165,7 +165,7 @@ export const TOOLS = {
     schema: z.object({}).strict(),
     async run(actor) {
       const rows = await StrategyModel.find({ organizationId: actor.tenant.organizationId, status: 'ACCEPTED', ...documentAccess(actor.viewer) }, { title: 1, content: 1, createdAt: 1 }).sort({ createdAt: -1 }).limit(3).lean();
-      return rows.map((s) => ({ id: String(s._id), title: s.title, executiveSummary: (s.content as { executiveSummary?: string }).executiveSummary ?? null, objective: (s.content as { businessObjective?: string }).businessObjective ?? null }));
+      return rows.map((s) => ({ id: String(s._id), title: s.title, executiveSummary: ((s.content ?? {}) as { executiveSummary?: string }).executiveSummary ?? null, objective: ((s.content ?? {}) as { businessObjective?: string }).businessObjective ?? null }));
     },
   }),
   get_optimization_summary: define({
