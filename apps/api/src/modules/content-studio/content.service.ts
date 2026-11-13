@@ -55,13 +55,6 @@ const P = PERMISSIONS;
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
 
-/** Media-generation providers. None is integrated: prompts and briefs work without one. */
-export interface CreativeAssetProvider {
-  readonly id: string;
-  readonly kinds: Array<'IMAGE' | 'VIDEO'>;
-  generate(input: { prompt: string; kind: 'IMAGE' | 'VIDEO' }): Promise<{ externalId: string }>;
-}
-export const CREATIVE_PROVIDERS: CreativeAssetProvider[] = [];
 
 /**
  * Content Studio (M11): content items, generation through the M6 orchestrator, versions, review
@@ -737,33 +730,149 @@ export class ContentStudioService {
 
   // ── Assets ─────────────────────────────────────────────────────────────
 
-  private assetDto(a: ContentAsset, user: (id: Types.ObjectId) => { id: string; name: string } | null): ContentAssetDto {
-    return { id: String(a._id), contentId: String(a.contentId), kind: a.kind, status: a.status, prompt: a.prompt, purpose: a.purpose, provider: a.provider, createdBy: user(a.createdBy), createdAt: a.createdAt.toISOString() };
+  private assetDto(a: ContentAsset, user: (id: Types.ObjectId | null | undefined) => { id: string; name: string } | null): ContentAssetDto {
+    return {
+      id: String(a._id),
+      contentId: String(a.contentId),
+      kind: a.kind,
+      status: a.status,
+      prompt: a.prompt,
+      purpose: a.purpose,
+      provider: a.provider,
+      model: a.model ?? null,
+      size: a.size ?? '1024x1024',
+      fileUrl: a.storageKey ? `/content-studio/assets/${a._id}/file` : null,
+      mimeType: a.mimeType ?? null,
+      placeholder: Boolean(a.placeholder),
+      variantOf: a.variantOf ? String(a.variantOf) : null,
+      error: a.error ?? null,
+      generatedAt: iso(a.generatedAt),
+      approved: a.approvedAt ? { by: user(a.approvedBy), at: a.approvedAt.toISOString() } : null,
+      createdBy: user(a.createdBy),
+      createdAt: a.createdAt.toISOString(),
+    };
+  }
+
+  /** Images whose generation was interrupted (process restart) are shown as failed. */
+  private async settleAssets(org: Types.ObjectId) {
+    await ContentAssetModel.updateMany({ organizationId: org, status: 'PENDING', generationStartedAt: { $lt: new Date(Date.now() - 10 * 60_000) } }, { $set: { status: 'FAILED', error: 'The generation was interrupted. Try again.' } });
+  }
+
+  mediaStatus(actor: AiActor) {
+    const image = this.ctx.media.image;
+    const allowed = has(actor.tenant, P.MEDIA_GENERATE);
+    return {
+      image: image
+        ? { available: allowed, provider: image.id, model: image.model, placeholder: image.placeholder, reason: allowed ? null : 'Your role cannot generate media.' }
+        : { available: false, provider: null, model: null, placeholder: false, reason: 'No image generation provider is configured (IMAGE_PROVIDER=openai with OPENAI_API_KEY). Prompts are saved for a designer or an external tool.' },
+      monthlyImageLimit: this.ctx.config.media.monthlyImageLimit,
+    };
   }
 
   async assets(actor: AiActor, contentId: string) {
     const item = await this.find(actor, contentId);
+    await this.settleAssets(item.organizationId);
     const rows = await ContentAssetModel.find({ organizationId: item.organizationId, contentId: item._id, archivedAt: null }).sort({ createdAt: -1 }).limit(50).lean<ContentAsset[]>();
-    const user = await this.users(rows.map((r) => r.createdBy));
-    return { items: rows.map((a) => this.assetDto(a, user)), providers: CREATIVE_PROVIDERS.map((p) => ({ id: p.id, kinds: p.kinds })), note: CREATIVE_PROVIDERS.length ? null : 'No image or video generation provider is integrated. Assets are saved as prompts and briefs for a designer or an external tool.' };
+    const user = await this.users(rows.flatMap((r) => [r.createdBy, r.approvedBy]));
+    const status = this.mediaStatus(actor);
+    return { items: rows.map((a) => this.assetDto(a, user)), media: status, note: status.image.reason };
   }
 
-  async createAsset(req: Request, actor: AiActor, contentId: string, input: { kind: 'IMAGE' | 'VIDEO'; prompt: string; purpose?: string | undefined }) {
+  async createAsset(req: Request, actor: AiActor, contentId: string, input: { kind: 'IMAGE' | 'VIDEO'; prompt: string; purpose?: string | undefined; size?: string | undefined }) {
     if (!has(actor.tenant, P.CONTENT_ASSETS_MANAGE)) throw Errors.forbidden('You cannot manage creative assets');
     const item = await this.find(actor, contentId, false);
-    const [a] = await ContentAssetModel.create([{ organizationId: item.organizationId, contentId: item._id, kind: input.kind, status: 'PROMPT_ONLY', prompt: input.prompt, purpose: input.purpose ?? null, createdBy: actor.userId! }]);
+    const [a] = await ContentAssetModel.create([{ organizationId: item.organizationId, contentId: item._id, kind: input.kind, status: 'PROMPT_ONLY', prompt: input.prompt, purpose: input.purpose ?? null, size: input.size ?? '1024x1024', createdBy: actor.userId! }]);
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.CONTENT_ASSET, resourceType: 'ContentAsset', resourceId: a!._id, metadata: { kind: input.kind, contentId } });
     const user = await this.users([actor.userId]);
     return this.assetDto(a!.toObject(), user);
   }
 
-  async generateAsset(actor: AiActor, assetId: string): Promise<never> {
-    if (!has(actor.tenant, P.CONTENT_ASSETS_MANAGE)) throw Errors.forbidden('You cannot manage creative assets');
-    const a = await ContentAssetModel.findOne({ _id: new Types.ObjectId(assetId), organizationId: actor.tenant.organizationId, archivedAt: null }).lean();
-    if (!a) throw Errors.notFound('Asset');
-    const provider = CREATIVE_PROVIDERS.find((p) => p.kinds.includes(a.kind));
-    if (!provider) throw new AppError(409, 'CONFLICT', `No ${a.kind === 'IMAGE' ? 'image' : 'video'} generation provider is integrated. The prompt is saved and can be used in an external tool.`);
-    throw new AppError(409, 'CONFLICT', 'Media generation is not available.');
+  /** Brand-aware image prompt: the member's prompt plus brand guidelines and safety rules. */
+  private async imagePrompt(org: Types.ObjectId, prompt: string) {
+    const s = await this.context.settings(org);
+    return [
+      prompt,
+      s?.imageStyle ? `Visual style: ${s.imageStyle}.` : '',
+      s?.brandColors?.length ? `Use the brand colour palette ${s.brandColors.join(', ')}.` : '',
+      s?.typography ? `Typography direction: ${s.typography}.` : '',
+      'Do not draw logos, brand marks or trademarks; do not add text that states prices, statistics, rankings or claims. Leave space for the official logo to be added by a designer.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  /** Background media jobs in flight (awaited by tests and graceful shutdown). */
+  readonly pendingMedia = new Set<Promise<void>>();
+  async settleMedia() {
+    await Promise.all([...this.pendingMedia]);
+  }
+
+  /**
+   * Generates (or regenerates / varies) an image for an asset with the configured provider.
+   * Runs in the background; the asset is PENDING until stored. Monthly per-organization limit,
+   * media:generate permission and per-member rate limits apply. Never marks anything approved.
+   */
+  async generateAsset(req: Request, actor: AiActor, assetId: string, input: { variation: boolean; prompt?: string | undefined }) {
+    if (!has(actor.tenant, P.CONTENT_ASSETS_MANAGE) || !has(actor.tenant, P.MEDIA_GENERATE)) throw Errors.forbidden('You cannot generate media');
+    const org = actor.tenant.organizationId;
+    if (!Types.ObjectId.isValid(assetId)) throw Errors.notFound('Asset');
+    const source = await ContentAssetModel.findOne({ _id: new Types.ObjectId(assetId), organizationId: org, archivedAt: null }).lean<ContentAsset>();
+    if (!source) throw Errors.notFound('Asset');
+    if (source.kind !== 'IMAGE') throw new AppError(409, 'CONFLICT', 'Videos are produced in Video Production, not generated as single assets.');
+    const provider = this.ctx.media.image;
+    if (!provider) throw new AppError(409, 'CONFLICT', this.mediaStatus(actor).image.reason ?? 'Image generation is unavailable.');
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const used = await ContentAssetModel.countDocuments({ organizationId: org, kind: 'IMAGE', generationStartedAt: { $gte: monthStart }, status: { $in: ['PENDING', 'GENERATED'] } });
+    if (used >= this.ctx.config.media.monthlyImageLimit) throw new AppError(429, 'RATE_LIMITED', `The monthly image limit (${this.ctx.config.media.monthlyImageLimit}) for this organization is reached.`);
+    const prompt = input.prompt ?? source.prompt;
+    let target: ContentAsset;
+    if (input.variation) {
+      const [v] = await ContentAssetModel.create([{ organizationId: org, contentId: source.contentId, kind: 'IMAGE', status: 'PENDING', prompt, purpose: source.purpose, size: source.size, variantOf: source.variantOf ?? source._id, generationStartedAt: now, createdBy: actor.userId! }]);
+      target = v!.toObject();
+    } else {
+      const claimed = await ContentAssetModel.findOneAndUpdate({ _id: source._id, organizationId: org, status: { $ne: 'PENDING' } }, { $set: { status: 'PENDING', prompt, error: null, generationStartedAt: now, approvedBy: null, approvedAt: null } }, { returnDocument: 'after' }).lean<ContentAsset>();
+      if (!claimed) throw Errors.conflict('This image is already being generated.');
+      target = claimed;
+    }
+    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.MEDIA_GENERATE, resourceType: 'ContentAsset', resourceId: target._id, metadata: { provider: provider.id, model: provider.model, variation: input.variation } });
+    const fullPrompt = await this.imagePrompt(org, prompt);
+    const job = (async () => {
+      try {
+        const out = await provider.generate({ prompt: fullPrompt, size: (target.size || '1024x1024') as '1024x1024' });
+        const ext = out.mimeType === 'image/png' ? 'png' : out.mimeType === 'image/svg+xml' ? 'svg' : 'bin';
+        const key = `${String(org)}/images/${String(target._id)}-${Date.now()}.${ext}`;
+        await this.ctx.media.storage.put(key, out.data, out.mimeType);
+        const previous = target.storageKey;
+        await ContentAssetModel.updateOne({ _id: target._id, organizationId: org }, { $set: { status: 'GENERATED', storageKey: key, mimeType: out.mimeType, bytes: out.data.length, provider: provider.id, model: provider.model, placeholder: provider.placeholder, generatedAt: new Date(), error: null } });
+        if (previous && previous !== key) await this.ctx.media.storage.delete(previous).catch(() => undefined);
+      } catch (error) {
+        await ContentAssetModel.updateOne({ _id: target._id, organizationId: org }, { $set: { status: 'FAILED', error: error instanceof AppError ? error.message : 'Image generation failed.' } }).catch(() => undefined);
+        this.ctx.logger.warn({ assetId: String(target._id), reason: error instanceof AppError ? error.message : 'unexpected' }, 'Image generation failed');
+      }
+    })();
+    this.pendingMedia.add(job);
+    void job.finally(() => this.pendingMedia.delete(job));
+    const user = await this.users([actor.userId]);
+    return this.assetDto({ ...target, status: 'PENDING' }, user);
+  }
+
+  async approveAsset(req: Request, actor: AiActor, assetId: string) {
+    if (!has(actor.tenant, P.CONTENT_APPROVE)) throw Errors.forbidden('You cannot approve media');
+    const a = await ContentAssetModel.findOneAndUpdate({ _id: new Types.ObjectId(assetId), organizationId: actor.tenant.organizationId, status: 'GENERATED', archivedAt: null }, { $set: { approvedBy: actor.userId, approvedAt: new Date() } }, { returnDocument: 'after' }).lean<ContentAsset>();
+    if (!a) throw Errors.conflict('Only a generated image can be approved.');
+    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.CONTENT_ASSET, resourceType: 'ContentAsset', resourceId: a._id, metadata: { approved: true } });
+    return this.assetDto(a, await this.users([a.createdBy, a.approvedBy]));
+  }
+
+  /** The stored file of an asset (organization-scoped; only via the authenticated API). */
+  async assetFile(actor: AiActor, assetId: string) {
+    if (!Types.ObjectId.isValid(assetId)) throw Errors.notFound('Asset');
+    const a = await ContentAssetModel.findOne({ _id: new Types.ObjectId(assetId), organizationId: actor.tenant.organizationId }, { storageKey: 1 }).lean();
+    if (!a?.storageKey) throw Errors.notFound('Asset file');
+    const file = await this.ctx.media.storage.get(a.storageKey);
+    if (!file) throw Errors.notFound('Asset file');
+    return file;
   }
 
   async archiveAsset(req: Request, actor: AiActor, assetId: string) {
@@ -777,13 +886,13 @@ export class ContentStudioService {
 
   async settingsDto(organizationId: Types.ObjectId): Promise<ContentSettingsDto> {
     const s = await this.context.settings(organizationId);
-    return { brandVoice: s?.brandVoice ?? null, messagingRules: s?.messagingRules ?? [], bannedPhrases: s?.bannedPhrases ?? [], requiredDisclaimer: s?.requiredDisclaimer ?? null, defaultLanguage: s?.defaultLanguage ?? 'en', defaultCta: s?.defaultCta ?? null, alwaysHashtags: s?.alwaysHashtags ?? [], cadence: s?.cadence ?? {}, timezone: s?.timezone ?? 'UTC', version: s?.version ?? 0, updatedAt: iso(s?.updatedAt) };
+    return { brandVoice: s?.brandVoice ?? null, messagingRules: s?.messagingRules ?? [], bannedPhrases: s?.bannedPhrases ?? [], requiredDisclaimer: s?.requiredDisclaimer ?? null, defaultLanguage: s?.defaultLanguage ?? 'en', defaultCta: s?.defaultCta ?? null, alwaysHashtags: s?.alwaysHashtags ?? [], cadence: s?.cadence ?? {}, timezone: s?.timezone ?? 'UTC', brandColors: s?.brandColors ?? [], typography: s?.typography ?? null, imageStyle: s?.imageStyle ?? null, version: s?.version ?? 0, updatedAt: iso(s?.updatedAt) };
   }
 
   async updateSettings(req: Request, actor: AiActor, input: ContentSettingsInput) {
     const org = actor.tenant.organizationId;
     const { version, ...fields } = input;
-    const set = { brandVoice: fields.brandVoice ?? null, messagingRules: fields.messagingRules, bannedPhrases: fields.bannedPhrases, requiredDisclaimer: fields.requiredDisclaimer ?? null, defaultLanguage: fields.defaultLanguage, defaultCta: fields.defaultCta ?? null, alwaysHashtags: fields.alwaysHashtags.map((h) => `#${h.replace(/^#/, '')}`), cadence: fields.cadence, timezone: fields.timezone, updatedBy: actor.userId };
+    const set = { brandVoice: fields.brandVoice ?? null, messagingRules: fields.messagingRules, bannedPhrases: fields.bannedPhrases, requiredDisclaimer: fields.requiredDisclaimer ?? null, defaultLanguage: fields.defaultLanguage, defaultCta: fields.defaultCta ?? null, alwaysHashtags: fields.alwaysHashtags.map((h) => `#${h.replace(/^#/, '')}`), cadence: fields.cadence, timezone: fields.timezone, brandColors: fields.brandColors, typography: fields.typography ?? null, imageStyle: fields.imageStyle ?? null, updatedBy: actor.userId };
     const existing = await ContentSettingsModel.findOne({ organizationId: org }, { version: 1 }).lean();
     if (!existing) {
       if (version !== 0) throw Errors.conflict('The settings changed. Reload and try again.');

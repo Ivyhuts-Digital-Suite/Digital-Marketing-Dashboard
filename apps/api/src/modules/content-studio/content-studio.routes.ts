@@ -16,6 +16,7 @@ import {
   contentCollectionCreateSchema,
   contentCollectionUpdateSchema,
   contentAssetCreateSchema,
+  contentAssetGenerateSchema,
   contentCommentSchema,
   contentCreateSchema,
   contentLibraryQuerySchema,
@@ -150,10 +151,20 @@ export function createContentStudioRouter(ctx: AppContext, ai: AiModule) {
   router.post('/items/:id/assets', can(P.CONTENT_ASSETS_MANAGE), writeLimiter, async (req, res) => {
     sendSuccess(res, { asset: await service.createAsset(req, actorOf(req), id(req), input.body(req, contentAssetCreateSchema)) }, { status: 201 });
   });
-  router.post('/assets/:id/generate', can(P.CONTENT_ASSETS_MANAGE), async (req, res) => {
-    await service.generateAsset(actorOf(req), id(req));
-    sendSuccess(res, { ok: true });
+  router.post('/assets/:id/generate', can(P.CONTENT_ASSETS_MANAGE, P.MEDIA_GENERATE), generateLimiter, async (req, res) => {
+    sendSuccess(res, { asset: await service.generateAsset(req, actorOf(req), id(req), input.body(req, contentAssetGenerateSchema)) }, { status: 202 });
   });
+  router.post('/assets/:id/approve', can(P.CONTENT_APPROVE), writeLimiter, async (req, res) => sendSuccess(res, { asset: await service.approveAsset(req, actorOf(req), id(req)) }));
+  router.get('/assets/:id/file', async (req, res) => {
+    const file = await service.assetFile(actorOf(req), id(req));
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Generated files are data, never active content (SVG placeholders included).
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.end(file.data);
+  });
+  router.get('/media/status', (req, res) => sendSuccess(res, service.mediaStatus(actorOf(req))));
   router.delete('/assets/:id', can(P.CONTENT_ASSETS_MANAGE), writeLimiter, async (req, res) => {
     await service.archiveAsset(req, actorOf(req), id(req));
     sendSuccess(res, { ok: true });

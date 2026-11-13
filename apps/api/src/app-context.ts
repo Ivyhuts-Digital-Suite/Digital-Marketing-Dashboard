@@ -13,6 +13,8 @@ import { createMailer } from './lib/mailer';
 import { AnalyticsCache } from './lib/cache/analytics-cache';
 import { AiProviderRegistry } from './modules/ai/providers/registry';
 import { createSearchProvider, type SearchProvider } from './modules/ai/search/search';
+import { createImageProvider, type ImageProvider } from './modules/content-studio/image-providers';
+import { createStorage, type ObjectStorage } from './lib/storage';
 
 /** Advertising-integration runtime shared by the API and the worker. */
 export interface IntegrationsRuntime {
@@ -40,6 +42,8 @@ export interface AppContext {
   analyticsCache: AnalyticsCache;
   /** AI providers and external research search (M6). */
   ai: { providers: AiProviderRegistry; search: SearchProvider | null };
+  /** Generated media: image provider (null when none is configured) and object storage (M13). */
+  media: { image: ImageProvider | null; storage: ObjectStorage };
 }
 
 export function createAppContext(options: {
@@ -53,6 +57,8 @@ export function createAppContext(options: {
   /** Override AI providers / search (tests inject deterministic fakes). */
   aiProviders?: AiProviderRegistry;
   search?: SearchProvider | null;
+  imageProvider?: ImageProvider | null;
+  storage?: ObjectStorage;
 }): AppContext {
   const { config, logger, redis, queues } = options;
   const audit = new AuditService(logger);
@@ -77,6 +83,10 @@ export function createAppContext(options: {
     ai: {
       providers: options.aiProviders ?? new AiProviderRegistry(config.ai, {}, logger),
       search: options.search !== undefined ? options.search : createSearchProvider(config.ai.search),
+    },
+    media: {
+      image: options.imageProvider !== undefined ? options.imageProvider : createImageProvider(config.media, config.ai.testProvider),
+      storage: options.storage ?? createStorage(config.storage),
     },
   };
 }

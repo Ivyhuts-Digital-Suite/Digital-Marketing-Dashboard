@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
 import mongoose from 'mongoose';
@@ -23,6 +25,8 @@ export const TEST_PASSWORD = 'Correct-Horse-42-Battery';
 export const BASE_TEST_ENV: Record<string, string> = {
   NODE_ENV: 'test',
   LOG_LEVEL: 'silent',
+  // Generated media in tests go to a temporary directory, never into the repository.
+  STORAGE_LOCAL_DIR: path.join(tmpdir(), 'mp-test-storage'),
   WEB_URL: 'http://localhost:3000',
   API_URL: 'http://localhost:4000',
   JWT_ACCESS_SECRET: 'test-access-secret-0123456789-abcdefghijklmnop',

@@ -227,11 +227,15 @@ export const contentSettingsSchema = z
     alwaysHashtags: z.array(z.string().trim().regex(/^#?[\p{L}\p{N}_]{1,60}$/u)).max(10).default([]),
     cadence: z.object(Object.fromEntries(CONTENT_PLATFORMS.map((p) => [p, z.number().int().min(0).max(28)])) as Record<(typeof CONTENT_PLATFORMS)[number], z.ZodNumber>).partial().default({}),
     timezone: z.string().max(64).refine(isValidTimeZone, 'Unknown time zone').default('UTC'),
+    brandColors: z.array(z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'Use hex colours such as #1A73E8')).max(6).default([]),
+    typography: opt(200),
+    imageStyle: opt(500),
     version,
   })
   .strict();
 
-export const contentAssetCreateSchema = z.object({ kind: z.enum(CONTENT_ASSET_KINDS), prompt: text(2000).min(3), purpose: opt(200) }).strict();
+export const contentAssetCreateSchema = z.object({ kind: z.enum(CONTENT_ASSET_KINDS), prompt: text(2000).min(3), purpose: opt(200), size: z.enum(['1024x1024', '1024x1536', '1536x1024']).default('1024x1024') }).strict();
+export const contentAssetGenerateSchema = z.object({ variation: z.boolean().default(false), prompt: opt(2000) }).strict();
 
 // ── Content briefs ───────────────────────────────────────────────────────────
 

@@ -324,6 +324,20 @@ export interface ContentAsset {
   prompt: string;
   purpose: string | null;
   provider: string | null;
+  /** M13: generated file and lineage. */
+  model: string | null;
+  size: string;
+  storageKey: string | null;
+  mimeType: string | null;
+  bytes: number | null;
+  /** True for the labeled test placeholder (never real generated art). */
+  placeholder: boolean;
+  variantOf: Types.ObjectId | null;
+  error: string | null;
+  generatedAt: Date | null;
+  generationStartedAt: Date | null;
+  approvedBy: Types.ObjectId | null;
+  approvedAt: Date | null;
   createdBy: Types.ObjectId;
   archivedAt: Date | null;
   createdAt: Date;
@@ -337,10 +351,23 @@ const assetSchema = createSchema<ContentAsset>({
   prompt: { type: String, required: true, maxlength: 2000 },
   purpose: { type: String, default: null },
   provider: { type: String, default: null },
+  model: { type: String, default: null },
+  size: { type: String, default: '1024x1024' },
+  storageKey: { type: String, default: null },
+  mimeType: { type: String, default: null },
+  bytes: { type: Number, default: null },
+  placeholder: { type: Boolean, default: false },
+  variantOf: { type: Schema.Types.ObjectId, default: null },
+  error: { type: String, default: null },
+  generatedAt: { type: Date, default: null },
+  generationStartedAt: { type: Date, default: null },
+  approvedBy: { type: Schema.Types.ObjectId, default: null },
+  approvedAt: { type: Date, default: null },
   createdBy: { type: Schema.Types.ObjectId, required: true },
   archivedAt: { type: Date, default: null },
 });
 assetSchema.plugin(tenantGuardPlugin);
+assetSchema.index({ organizationId: 1, status: 1, generatedAt: -1 });
 assetSchema.index({ organizationId: 1, contentId: 1, archivedAt: 1 });
 export const ContentAssetModel = model<ContentAsset>('ContentAsset', assetSchema);
 
@@ -356,6 +383,10 @@ export interface ContentSettings {
   alwaysHashtags: string[];
   cadence: Partial<Record<ContentPlatform, number>>;
   timezone: string;
+  /** Visual identity used for image generation (M13). */
+  brandColors: string[];
+  typography: string | null;
+  imageStyle: string | null;
   updatedBy: Types.ObjectId | null;
   version: number;
   createdAt: Date;
@@ -373,6 +404,9 @@ const settingsSchema = createSchema<ContentSettings>(
     alwaysHashtags: { type: [String], default: [] },
     cadence: { type: Schema.Types.Mixed, default: () => ({}) },
     timezone: { type: String, default: 'UTC' },
+    brandColors: { type: [String], default: [] },
+    typography: { type: String, default: null },
+    imageStyle: { type: String, default: null },
     updatedBy: { type: Schema.Types.ObjectId, default: null },
     version: { type: Number, default: 0 },
   },

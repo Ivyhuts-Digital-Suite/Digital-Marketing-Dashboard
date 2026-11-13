@@ -27,3 +27,6 @@ coverage/
 
 # Browser review screenshots
 e2e-output/
+
+# Generated media (local storage)
+storage/

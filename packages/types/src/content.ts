@@ -148,6 +148,16 @@ export interface ContentAssetDto {
   prompt: string;
   purpose: string | null;
   provider: string | null;
+  model: string | null;
+  size: string;
+  /** API path of the stored file (authenticated), when generated. */
+  fileUrl: string | null;
+  mimeType: string | null;
+  placeholder: boolean;
+  variantOf: string | null;
+  error: string | null;
+  generatedAt: IsoDate | null;
+  approved: { by: { id: string; name: string } | null; at: IsoDate } | null;
   createdBy: { id: string; name: string } | null;
   createdAt: IsoDate;
 }
@@ -206,6 +216,9 @@ export interface ContentSettingsDto {
   alwaysHashtags: string[];
   cadence: Partial<Record<ContentPlatform, number>>;
   timezone: string;
+  brandColors: string[];
+  typography: string | null;
+  imageStyle: string | null;
   version: number;
   updatedAt: IsoDate | null;
 }

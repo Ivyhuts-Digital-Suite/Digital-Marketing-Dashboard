@@ -593,16 +593,72 @@ describe('Content Studio — briefs, lineage, publication, collections', () => {
 });
 
 describe('Content Studio — assets, settings, overview, performance', () => {
-  it('saves prompt-only assets and refuses media generation without a provider', async () => {
-    const item = (await as(analyst).post('/items', { type: 'SOCIAL', platform: 'INSTAGRAM', format: 'FEED_POST', title: 'Asset post' })).body.data.item;
-    const a = await as(analyst).post(`/items/${item.id}/assets`, { kind: 'IMAGE', prompt: 'Product on a desk' });
+  it('generates brand-aware images (labeled test placeholder), stores them privately, and supports variations and approval', async () => {
+    // Own member: the per-member generation rate limit is shared with earlier tests in this file.
+    const designer = await registerUser(app, 'Image Analyst');
+    await addMember(owner, orgId, designer, 'MARKETING_ANALYST');
+    const item = (await as(designer).post('/items', { type: 'SOCIAL', platform: 'INSTAGRAM', format: 'FEED_POST', title: 'Asset post' })).body.data.item;
+    const a = await as(designer).post(`/items/${item.id}/assets`, { kind: 'IMAGE', prompt: 'Product on a desk' });
     expect(a.status).toBe(201);
     expect(a.body.data.asset.status).toBe('PROMPT_ONLY');
-    const gen = await as(analyst).post(`/assets/${a.body.data.asset.id}/generate`);
-    expect(gen.status).toBe(409);
-    expect(gen.body.error.message).toMatch(/No image generation provider is integrated/);
+    const assetId = a.body.data.asset.id;
+    const settled = async () => {
+      for (let i = 0; i < 100; i += 1) {
+        const items = (await as(designer).get(`/items/${item.id}/assets`)).body.data.items as Array<{ id: string; status: string }>;
+        if (!items.some((x) => x.status === 'PENDING')) return items;
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      throw new Error('asset still pending');
+    };
+    const gen = await as(designer).post(`/assets/${assetId}/generate`, {});
+    expect(gen.status).toBe(202);
+    expect(gen.body.data.asset.status).toBe('PENDING');
+    const [done] = (await settled()) as Array<Record<string, unknown>>;
+    expect(done).toMatchObject({ status: 'GENERATED', provider: 'test', placeholder: true, mimeType: 'image/svg+xml', fileUrl: `/content-studio/assets/${assetId}/file`, approved: null });
+    // The stored file is served only through the organization-scoped API, as inert data.
+    const file = await viewer.agent.get(`/api/v1/content-studio/assets/${assetId}/file`).set(ORGANIZATION_HEADER, orgId);
+    expect(file.status).toBe(200);
+    expect(file.headers['content-type']).toBe('image/svg+xml');
+    expect(file.headers['content-security-policy']).toContain('sandbox');
+    expect(file.headers['x-content-type-options']).toBe('nosniff');
+    expect(String(file.body ?? file.text)).toContain('TEST PLACEHOLDER');
+    expect((await outsider.agent.get(`/api/v1/content-studio/assets/${assetId}/file`).set(ORGANIZATION_HEADER, otherOrg)).status).toBe(404);
+    // Approval needs content:approve.
+    expect((await as(designer).post(`/assets/${assetId}/approve`)).status).toBe(403);
+    const approved = await as(manager).post(`/assets/${assetId}/approve`);
+    expect(approved.body.data.asset.approved.by.name).toBe('Content Manager');
+    // A variation is a new asset linked to the original; regenerating clears approval.
+    const variation = await as(designer).post(`/assets/${assetId}/generate`, { variation: true });
+    expect(variation.body.data.asset.variantOf).toBe(assetId);
+    const regen = await as(designer).post(`/assets/${assetId}/generate`, { prompt: 'Product on a desk, morning light' });
+    expect(regen.body.data.asset.approved).toBeNull();
+    const all = await settled();
+    expect(all.filter((x) => x.status === 'GENERATED')).toHaveLength(2);
+    // Permissions and inputs.
     expect((await as(viewer).post(`/items/${item.id}/assets`, { kind: 'IMAGE', prompt: 'x y z' })).status).toBe(403);
-    expect((await as(viewer).get(`/items/${item.id}/assets`)).body.data.note).toMatch(/No image or video generation provider/);
+    expect((await as(viewer).post(`/assets/${assetId}/generate`, {})).status).toBe(403);
+    const video = (await as(designer).post(`/items/${item.id}/assets`, { kind: 'VIDEO', prompt: 'Short clip' })).body.data.asset;
+    expect((await as(designer).post(`/assets/${video.id}/generate`, {})).status).toBe(409);
+  });
+
+  it('refuses image generation without a provider and enforces the monthly image limit', async () => {
+    const paused = await registerUser(noAiApp, 'Paused Asset Analyst');
+    await addMember(owner, orgId, paused, 'MARKETING_ANALYST');
+    const item = (await as(analyst).post('/items', { type: 'SOCIAL', platform: 'INSTAGRAM', format: 'FEED_POST', title: 'No provider post' })).body.data.item;
+    const asset = (await as(analyst).post(`/items/${item.id}/assets`, { kind: 'IMAGE', prompt: 'Office scene' })).body.data.asset;
+    const refused = await paused.agent.post(`/api/v1/content-studio/assets/${asset.id}/generate`).set(ORGANIZATION_HEADER, orgId).send({});
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toMatch(/No image generation provider is configured/);
+    const note = (await paused.agent.get(`/api/v1/content-studio/items/${item.id}/assets`).set(ORGANIZATION_HEADER, orgId)).body.data.note;
+    expect(note).toMatch(/IMAGE_PROVIDER=openai/);
+    // A limited app (same database): the organization already used its quota above.
+    const limitedConfig = testConfig({ AI_TEST_PROVIDER_ENABLED: 'true', MEDIA_MONTHLY_IMAGE_LIMIT: '1' });
+    const limitedApp = buildApp(buildContext(limitedConfig));
+    const limited = await registerUser(limitedApp, 'Limited Analyst');
+    await addMember(owner, orgId, limited, 'MARKETING_ANALYST');
+    const over = await limited.agent.post(`/api/v1/content-studio/assets/${asset.id}/generate`).set(ORGANIZATION_HEADER, orgId).send({});
+    expect(over.status).toBe(429);
+    expect(over.body.error.message).toMatch(/monthly image limit/);
   });
 
   it('settings: permission, optimistic version, used by generation', async () => {
