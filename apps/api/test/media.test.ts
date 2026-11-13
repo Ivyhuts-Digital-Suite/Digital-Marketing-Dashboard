@@ -16,7 +16,7 @@ describe('image providers', () => {
   it('maps provider errors without echoing the request or key', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error: { message: 'Your request was rejected by the safety system.' } }), { status: 400 }));
     const p = new OpenAIImageProvider({ apiKey: 'sk-test-secret', model: 'gpt-image-1' }, fetchImpl as unknown as typeof fetch);
-    const err = await p.generate({ prompt: 'x', size: '1024x1024' }).catch((e: unknown) => e as Error & { status: number });
+    const err = (await p.generate({ prompt: 'x', size: '1024x1024' }).then(() => null, (e: unknown) => e)) as Error & { status: number };
     expect(err.status).toBe(422);
     expect(err.message).toBe('Image provider: Your request was rejected by the safety system.');
     expect(err.message).not.toContain('sk-test-secret');

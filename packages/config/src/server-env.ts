@@ -161,6 +161,8 @@ const rawServerEnvSchema = z.object({
   MEDIA_MONTHLY_IMAGE_LIMIT: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(100_000).default(200)),
   VIDEO_RENDER_ENABLED: z.preprocess(blankToUndefined, z.enum(['true', 'false']).default('false')),
   VIDEO_MONTHLY_RENDER_LIMIT: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(10_000).default(20)),
+  /** Directory of the @mp/video workspace (Remotion compositions and render entry). */
+  VIDEO_RENDERER_DIR: optionalString,
 
   // Email
   SMTP_HOST: optionalString,
@@ -343,6 +345,7 @@ export interface ServerConfig {
     monthlyImageLimit: number;
     videoRenderEnabled: boolean;
     monthlyRenderLimit: number;
+    videoRendererDir: string | null;
   };
   email:
     | { configured: true; host: string; port: number; user?: string; password?: string; from: string }
@@ -457,6 +460,7 @@ function toConfig(env: RawServerEnv): ServerConfig {
       monthlyImageLimit: env.MEDIA_MONTHLY_IMAGE_LIMIT,
       videoRenderEnabled: env.VIDEO_RENDER_ENABLED === 'true',
       monthlyRenderLimit: env.VIDEO_MONTHLY_RENDER_LIMIT,
+      videoRendererDir: env.VIDEO_RENDERER_DIR ?? null,
     },
     email:
       env.SMTP_HOST && env.SMTP_PORT && env.EMAIL_FROM

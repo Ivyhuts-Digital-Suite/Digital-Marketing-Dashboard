@@ -23,7 +23,7 @@ import { actorForUser, has, systemActor, type AiActor } from './tenant';
 
 const LEASE_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 3;
-const KIND_AGENT: Record<AiTaskKind, AiAgentId> = { RESEARCH: 'research', STRATEGY: 'strategy', STRATEGY_REVISION: 'strategy', ANALYSIS: 'analytics', BRAIN_REFRESH: 'brain', BRAIN_SUGGEST: 'brain', OPTIMIZATION: 'optimization', OPTIMIZATION_EXPLAIN: 'optimization', CHAT: 'chat', CONTENT_GENERATE: 'content', CONTENT_REGENERATE: 'content', CONTENT_VARIATIONS: 'content', COMPETITOR_SCAN: 'research', TREND_SCAN: 'research' };
+const KIND_AGENT: Record<AiTaskKind, AiAgentId> = { RESEARCH: 'research', STRATEGY: 'strategy', STRATEGY_REVISION: 'strategy', ANALYSIS: 'analytics', BRAIN_REFRESH: 'brain', BRAIN_SUGGEST: 'brain', OPTIMIZATION: 'optimization', OPTIMIZATION_EXPLAIN: 'optimization', CHAT: 'chat', CONTENT_GENERATE: 'content', CONTENT_REGENERATE: 'content', CONTENT_VARIATIONS: 'content', COMPETITOR_SCAN: 'research', TREND_SCAN: 'research', VIDEO_PLAN: 'content' };
 const BLOCKING: AiErrorCategory[] = ['BUDGET_EXCEEDED', 'LIMIT_EXCEEDED', 'PERMISSION', 'NOT_CONFIGURED'];
 
 const stableJson = (v: unknown): string => (Array.isArray(v) ? `[${v.map(stableJson).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v));

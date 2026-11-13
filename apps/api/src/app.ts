@@ -26,6 +26,7 @@ import { createChatRouter } from './modules/chat/chat.routes';
 import { createReportsModule, createReportsRouter } from './modules/reports/reports.routes';
 import { createContentStudioRouter } from './modules/content-studio/content-studio.routes';
 import { createIntelligenceRouter } from './modules/intelligence/intelligence.routes';
+import { createVideoRouter } from './modules/video/video.routes';
 import { createLeadModule, createLeadRouters, createLeadWebhookRouter, createPublicFormRouter } from './modules/leads/lead.routes';
 
 export interface AppOptions {
@@ -97,6 +98,7 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   api.use('/reports', createReportsRouter(ctx, createReportsModule(ctx)));
   api.use('/content-studio', createContentStudioRouter(ctx, aiModule));
   api.use('/intelligence', createIntelligenceRouter(ctx, aiModule));
+  api.use('/video', createVideoRouter(ctx, aiModule).router);
   api.use('/audiences', createAudiencesRouter(ctx));
   api.use('/lead-sources', sourcesRouter);
   api.use('/lead-ingestion', ingestionRouter);

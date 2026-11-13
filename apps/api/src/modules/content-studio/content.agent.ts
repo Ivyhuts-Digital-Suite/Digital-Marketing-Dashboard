@@ -20,6 +20,7 @@ import type { AgentRun } from '../ai/runtime/agent-run';
 import { ContentContextBuilder, toStoredSources, type BuiltContext, type ContextRequest } from './context';
 import { ContentGenerationRunModel, ContentItemModel, ContentVersionModel, type ContentItem, type StoredSource } from './models';
 import { htmlToText, markdownToHtml } from './sanitize';
+import { runVideoPlan, videoPlanInputSchema } from '../video/plan';
 
 export const contentTaskInputSchema = z
   .object({
@@ -291,12 +292,13 @@ export function contentAgentFor(ctx: AppContext): AgentDefinition {
     description: 'Writes social posts, carousels, reel scripts, stories and blog articles from the organization’s marketing intelligence.',
     purpose: 'Intelligence-grounded content drafts for human review. Never publishes, never changes campaigns or CRM records.',
     version: '1.0.0',
-    operations: { CONTENT_GENERATE: ops, CONTENT_REGENERATE: ops, CONTENT_VARIATIONS: ops },
+    operations: { CONTENT_GENERATE: ops, CONTENT_REGENERATE: ops, CONTENT_VARIATIONS: ops, VIDEO_PLAN: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE, PERMISSIONS.MEDIA_GENERATE], usesModel: true, inputSchema: videoPlanInputSchema } },
     allowedTools: [],
-    outputSchemas: ['content_social', 'content_blog', 'content_section', 'content_variations'],
+    outputSchemas: ['content_social', 'content_blog', 'content_section', 'content_variations', 'video_plan'],
     limits: { maxOutputTokens: 8_000, maxToolRounds: 0, estimatedCalls: 2, estimatedInputTokens: 14_000 },
 
     async run(run: AgentRun, kind, rawInput) {
+      if (kind === 'VIDEO_PLAN') return runVideoPlan(ctx, run, rawInput);
       const input = contentTaskInputSchema.parse(rawInput);
       const org = run.organizationId;
       const item = await ContentItemModel.findOne({ _id: new Types.ObjectId(input.contentId), organizationId: org }).lean<ContentItem>();

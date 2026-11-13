@@ -11,7 +11,7 @@ export const AI_AGENT_IDS = ['research', 'strategy', 'analytics', 'brain', 'opti
 export type AiAgentId = (typeof AI_AGENT_IDS)[number];
 export const AI_AGENT_LABELS: Record<AiAgentId, string> = { research: 'Research Agent', strategy: 'Strategy Agent', analytics: 'Analytics Intelligence Agent', brain: 'Marketing Brain', optimization: 'Optimization Agent', chat: 'Marketing Chat', content: 'Content Studio' };
 
-export const AI_TASK_KINDS = ['RESEARCH', 'STRATEGY', 'STRATEGY_REVISION', 'ANALYSIS', 'BRAIN_REFRESH', 'BRAIN_SUGGEST', 'OPTIMIZATION', 'OPTIMIZATION_EXPLAIN', 'CHAT', 'CONTENT_GENERATE', 'CONTENT_REGENERATE', 'CONTENT_VARIATIONS', 'COMPETITOR_SCAN', 'TREND_SCAN'] as const;
+export const AI_TASK_KINDS = ['RESEARCH', 'STRATEGY', 'STRATEGY_REVISION', 'ANALYSIS', 'BRAIN_REFRESH', 'BRAIN_SUGGEST', 'OPTIMIZATION', 'OPTIMIZATION_EXPLAIN', 'CHAT', 'CONTENT_GENERATE', 'CONTENT_REGENERATE', 'CONTENT_VARIATIONS', 'COMPETITOR_SCAN', 'TREND_SCAN', 'VIDEO_PLAN'] as const;
 export type AiTaskKind = (typeof AI_TASK_KINDS)[number];
 export const AI_TASK_STATUSES = ['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
 export type AiTaskStatus = (typeof AI_TASK_STATUSES)[number];

@@ -21,6 +21,18 @@ export default defineConfig([
     },
   },
 
+  // Video compositions and render entry (Remotion)
+  {
+    files: ['apps/video/**/*.{ts,tsx}'],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+    rules: {
+      '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      '@typescript-eslint/no-explicit-any': 'error',
+    },
+  },
+
   // Frontend
   {
     files: ['apps/web/**/*.{ts,tsx,mjs}'],
