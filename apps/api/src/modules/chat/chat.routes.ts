@@ -52,6 +52,7 @@ function messageDto(m: ChatMessage): ChatMessageDto {
     sources: m.sources,
     links: m.links.filter((k): k is ChatLinkKey => k in CHAT_LINKS).map((k) => ({ ...CHAT_LINKS[k] })),
     followUps: m.followUps,
+    actions: (m.actions ?? []) as ChatMessageDto['actions'],
     meta: m.meta ? { provider: m.meta.provider as ChatMessageDto['meta'] extends infer M ? (M extends { provider: infer P } ? P : never) : never, model: m.meta.model, executionId: m.meta.executionId ? String(m.meta.executionId) : null, contextVersion: null, generatedAt: m.meta.generatedAt.toISOString(), fallbackFrom: m.meta.fallbackFrom } : null,
     error: m.error,
   };

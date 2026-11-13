@@ -161,3 +161,43 @@ export interface IntelligenceStatusDto {
   adLibrary: { available: boolean; reason: string | null };
   scans: { available: boolean; reason: string | null };
 }
+
+// ── Command Center ───────────────────────────────────────────────────────────
+
+export interface AttentionItemDto {
+  id: string;
+  severity: 'critical' | 'warning' | 'info';
+  title: string;
+  href: string;
+  explanation: InsightExplanationDto;
+}
+
+type Section<T> = ({ available: true; reason: null } & T) | { available: false; reason: string };
+
+export interface CommandCenterDto {
+  generatedAt: IsoDate;
+  business: Section<{ name: string; description: string | null; objectives: string[]; products: number; profileCompleteness: { filled: number; total: number } }>;
+  campaigns: Section<{ intelligence: CampaignIntelligenceDto }>;
+  competitors: Section<{ tracked: number; recent: Array<{ id: string; name: string; capturedAt: IsoDate; kind: CompetitorSnapshotKind; summary: string; changes: string[] }>; scansAvailable: boolean; scanReason: string | null }>;
+  trends: Section<{ items: MarketTrendDto[] }>;
+  strategy: Section<{
+    active: { id: string; title: string; summary: string; acceptedAt: IsoDate; outdated: OutdatedDto | null; pillars: string[] } | null;
+    recommendations: { pendingReview: number; accepted: number; top: Array<{ id: string; title: string; priority: string; status: string; confidence: string }> };
+  }>;
+  content: Section<{
+    byStatus: Record<string, number>;
+    pendingReview: Array<{ id: string; title: string; platform: string }>;
+    upcoming: Array<{ id: string; title: string; date: string; platform: string; contentId: string | null }>;
+    briefs: { draft: number; ready: number; outdated: number };
+    images: { generated: number; awaitingApproval: number; recent: Array<{ id: string; fileUrl: string; contentId: string; placeholder: boolean }> };
+    videos: { byStatus: Record<string, number>; recent: Array<{ id: string; title: string; status: string; hasVideo: boolean }> };
+  }>;
+  measurement: Section<{
+    published: { count: number; last30Days: number };
+    contentPerformance: { available: false; reason: string };
+    crm: { leads: number | null; qualified: number | null; wonDeals: number | null; scope: 'ORG' | 'OWN' | 'NONE' };
+    strategyEffectiveness: string;
+  }>;
+  attention: AttentionItemDto[];
+  recentChanges: IntelligenceEventDto[];
+}

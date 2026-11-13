@@ -14,6 +14,7 @@ export interface ChatMessage {
   sources: Array<{ id: string; tool: string; label: string; range: { from: string; to: string } | null }>;
   links: string[];
   followUps: string[];
+  actions: Array<{ type: string; label: string; title: string; objective: string; topic: string }>;
   meta: { provider: string; model: string; executionId: Types.ObjectId | null; generatedAt: Date; fallbackFrom: string | null } | null;
   error: string | null;
 }
@@ -46,6 +47,7 @@ const messageSchema = new Schema<ChatMessage>(
     sources: { type: [new Schema({ id: String, tool: String, label: String, range: { type: new Schema({ from: String, to: String }, { _id: false }), default: null } }, { _id: false })], default: [] },
     links: { type: [String], default: [] },
     followUps: { type: [String], default: [] },
+    actions: { type: Schema.Types.Mixed, default: () => [] },
     meta: { type: new Schema({ provider: String, model: String, executionId: { type: Schema.Types.ObjectId, default: null }, generatedAt: Date, fallbackFrom: { type: String, default: null } }, { _id: false }), default: null },
     error: { type: String, default: null },
   },

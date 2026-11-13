@@ -339,3 +339,34 @@ describe('strategy engine and content planning', () => {
     expect((await cs('/plans', { strategyId: s.id })).body.data.skipped).toHaveLength(4);
   });
 });
+
+describe('command center', () => {
+  it('aggregates every section with permissions, attention items and explanations', async () => {
+    const cc = (await as(manager).get('/command-center')).body.data;
+    expect(cc.business).toMatchObject({ available: true, name: 'Intel Org', products: 1 });
+    expect(cc.campaigns.available).toBe(true);
+    expect(cc.campaigns.intelligence.findings.length).toBeGreaterThan(0);
+    expect(cc.competitors).toMatchObject({ available: true, tracked: 1 });
+    expect(cc.competitors.recent.length).toBeGreaterThan(0);
+    expect(cc.trends.available).toBe(true);
+    expect(cc.strategy.available).toBe(true);
+    expect(cc.strategy.active.title).toBe('Unified plan');
+    expect(cc.content.available).toBe(true);
+    expect(cc.content.briefs.draft).toBeGreaterThan(0);
+    expect(cc.measurement.contentPerformance).toMatchObject({ available: false });
+    const spend = cc.attention.find((a: { id: string }) => a.id.startsWith('campaign:SPEND_WITHOUT_OUTCOMES'));
+    expect(spend).toMatchObject({ severity: 'critical' });
+    expect(spend.explanation).toMatchObject({ what: expect.any(String), why: expect.any(String), whyItMatters: expect.any(String), nextSteps: expect.any(Array), dashboardHelp: expect.any(Array), limitations: expect.any(Array) });
+    expect(cc.recentChanges.length).toBeGreaterThan(0);
+    // A sales rep sees only what the role allows; restricted sections explain why.
+    const repCc = (await as(rep).get('/command-center')).body.data;
+    expect(repCc.campaigns).toMatchObject({ available: false });
+    expect(repCc.content).toMatchObject({ available: false, reason: expect.stringMatching(/Content Studio/) });
+    expect(repCc.competitors.available).toBe(false);
+    expect(repCc.recentChanges).toEqual([]);
+    // Other organizations see none of it.
+    const other = (await as(outsider, otherOrg).get('/command-center')).body.data;
+    expect(other.competitors.tracked).toBe(0);
+    expect(other.content.byStatus).toEqual({});
+  });
+});

@@ -121,6 +121,8 @@ export interface ChatMessageDto {
   sources: ChatSourceDto[];
   links: Array<{ href: string; label: string }>;
   followUps: string[];
+  /** Proposed workflows (confirmed by the member in the normal form; never executed by chat). */
+  actions: Array<{ type: 'CREATE_STRATEGY' | 'CREATE_BRIEF' | 'PLAN_VIDEO' | 'SCAN_TRENDS'; label: string; title: string; objective: string; topic: string }>;
   meta: GenerationMetaDto | null;
   error: string | null;
 }

@@ -13,6 +13,7 @@ import type { AiModule } from '../ai/ai.routes';
 import type { AiActor } from '../ai/runtime/tenant';
 import { crmViewer } from '../crm/access';
 import { CampaignIntelligenceService } from './campaign-intelligence.service';
+import { CommandCenterService } from './command-center.service';
 import { IntelligenceService } from './intelligence.service';
 
 const P = PERMISSIONS;
@@ -26,6 +27,7 @@ const kindParam = z.object({ kind: z.enum(['strategy', 'brief']), id: z.string()
 export function createIntelligenceRouter(ctx: AppContext, ai: AiModule, fetchImpl?: typeof fetch) {
   const service = new IntelligenceService(ctx, ai, fetchImpl);
   const campaigns = new CampaignIntelligenceService(ctx);
+  const commandCenter = new CommandCenterService(ctx, ai);
   const router = Router();
   router.use(authenticate(ctx), requireOrganization(ctx));
   const read = requirePermission(P.INTELLIGENCE_READ);
@@ -39,6 +41,8 @@ export function createIntelligenceRouter(ctx: AppContext, ai: AiModule, fetchImp
   const scanLimiter: RequestHandler = createRateLimiter('intelligence-scan', { windowMs: 60_000, limit: 6, keyGenerator: memberKey }, ctx.redis);
   const id = (req: Request) => input.params(req, idParam).id;
 
+  // Command Center: each section checks its own permissions (no blanket requirement).
+  router.get('/command-center', async (req, res) => sendSuccess(res, await commandCenter.build(actorOf(req))));
   router.get('/status', read, (req, res) => sendSuccess(res, service.status(actorOf(req))));
   router.get('/events', read, async (req, res) => sendSuccess(res, { items: await service.events(actorOf(req)) }));
   router.get('/campaigns', read, async (req, res) => sendSuccess(res, await campaigns.analyze(actorOf(req), input.query(req, campaignIntelligenceQuerySchema).days)));

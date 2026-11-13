@@ -1,9 +1,10 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { addDays, CHAT_CLAIM_KINDS, CHAT_LIMITS, CHAT_LINK_KEYS, fenceUntrusted, PERMISSIONS, todayIn, type ChatLinkKey } from '@mp/shared';
+import { addDays, CHAT_ACTION_TYPES, CHAT_CLAIM_KINDS, CHAT_LIMITS, CHAT_LINK_KEYS, fenceUntrusted, PERMISSIONS, todayIn, type ChatActionType, type ChatLinkKey, type Permission } from '@mp/shared';
 import type { AgentDefinition } from '../ai/agents/agent';
 import { AiProviderError } from '../ai/providers/types';
 import type { ToolName } from '../ai/tools/registry';
+import { has } from '../ai/runtime/tenant';
 import { ChatConversationModel, type ChatConversation } from './models';
 
 export const chatInputSchema = z.object({ conversationId: z.string().regex(/^[a-f\d]{24}$/i), messageId: z.string().min(1).max(40) }).strict();
@@ -13,7 +14,20 @@ export const chatOutputSchema = z.object({
   claims: z.array(z.object({ text: z.string().max(600), kind: z.enum(CHAT_CLAIM_KINDS), sourceIds: z.array(z.string().max(8)).max(6) })).max(12),
   followUps: z.array(z.string().max(200)).max(3),
   links: z.array(z.enum(CHAT_LINK_KEYS as [ChatLinkKey, ...ChatLinkKey[]])).max(3),
+  /** Proposed workflows only — the member confirms them in the normal form. */
+  actions: z
+    .array(z.object({ type: z.enum(CHAT_ACTION_TYPES), label: z.string().max(120), title: z.string().max(200), objective: z.string().max(500), topic: z.string().max(300) }))
+    .max(2)
+    .default([]),
 });
+
+/** Who may be offered which workflow (the target endpoint re-checks permissions anyway). */
+const ACTION_PERMISSIONS: Record<ChatActionType, Permission[]> = {
+  CREATE_STRATEGY: [PERMISSIONS.AI_USE, PERMISSIONS.AI_STRATEGY_MANAGE],
+  CREATE_BRIEF: [PERMISSIONS.CONTENT_CREATE],
+  PLAN_VIDEO: [PERMISSIONS.CONTENT_CREATE, PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.MEDIA_GENERATE],
+  SCAN_TRENDS: [PERMISSIONS.INTELLIGENCE_MANAGE, PERMISSIONS.AI_USE],
+};
 
 const CHAT_TOOLS: readonly ToolName[] = [
   'get_marketing_brain',
@@ -27,6 +41,11 @@ const CHAT_TOOLS: readonly ToolName[] = [
   'get_audience_segments',
   'search_research',
   'get_approved_strategies',
+  'get_campaign_intelligence',
+  'get_competitor_intelligence',
+  'get_market_trends',
+  'get_content_status',
+  'explain_dashboard_feature',
 ];
 
 const TOOL_LABELS: Partial<Record<ToolName, string>> = {
@@ -41,6 +60,11 @@ const TOOL_LABELS: Partial<Record<ToolName, string>> = {
   get_audience_segments: 'Audience segments',
   search_research: 'Saved research',
   get_approved_strategies: 'Approved strategies',
+  get_campaign_intelligence: 'Campaign intelligence (ad platform + CRM)',
+  get_competitor_intelligence: 'Competitor intelligence (public sources)',
+  get_market_trends: 'Market trends (dated sources)',
+  get_content_status: 'Content Studio status',
+  explain_dashboard_feature: 'Dashboard help',
 };
 
 /** Requests to change something are answered by pointing to the approval workflows. */
@@ -111,14 +135,14 @@ export const chatAgent: AgentDefinition = {
       [
         'Write a concise answer in plain language. Then list the key claims, each typed:',
         'FACT = a value stated in a source; CALCULATION = derived arithmetic from cited source values (same currency only); RESEARCH = from saved external research (search_research); HYPOTHESIS = a possible explanation or anything not directly supported.',
-        'Every FACT, CALCULATION and RESEARCH claim must cite the source ids it relies on. Suggest up to 3 follow-up questions and up to 3 relevant links from the allowed list.',
+        'Every FACT, CALCULATION and RESEARCH claim must cite the source ids it relies on. Suggest up to 3 follow-up questions and up to 3 relevant links from the allowed list. If the member asks to create something (a strategy, a content brief, a video, a trend scan), propose it in actions with a title, objective and topic — it is only a proposal the member will confirm; never say it was done.',
       ].join(' '),
     ].join('\n\n');
     const out = await run.structured(system, answerPrompt, chatOutputSchema, 'chat_answer');
 
     // Claims that cite nothing real are not presented as facts.
     const known = new Set(sources.map((s) => s.id));
-    const researchIds = new Set(sources.filter((s) => s.tool === 'search_research').map((s) => s.id));
+    const researchIds = new Set(sources.filter((s) => ['search_research', 'get_competitor_intelligence', 'get_market_trends'].includes(s.tool)).map((s) => s.id));
     const claims = out.claims.map((c) => {
       const sourceIds = c.sourceIds.filter((id) => known.has(id));
       let kind = c.kind;
@@ -138,6 +162,7 @@ export const chatAgent: AgentDefinition = {
           'messages.$.sources': sources.map(({ content: _c, ...s }) => s),
           'messages.$.links': [...links].slice(0, 4),
           'messages.$.followUps': out.followUps,
+          'messages.$.actions': out.actions.filter((a) => ACTION_PERMISSIONS[a.type].every((p) => has(run.actor.tenant, p))),
           'messages.$.meta': { provider: run.provider, model: run.model, executionId: run.executionId, generatedAt: new Date(), fallbackFrom: run.fallbackFrom },
         },
       },

@@ -143,7 +143,30 @@ export const CHAT_LINKS = {
   campaigns: { href: '/campaigns', label: 'All Campaigns' },
   pipeline: { href: '/crm/pipeline', label: 'Pipeline' },
   brain: { href: '/intelligence/brain', label: 'Marketing Brain' },
+  commandCenter: { href: '/command-center', label: 'Command Center' },
+  competitors: { href: '/intelligence/competitors', label: 'Competitors' },
+  trends: { href: '/intelligence/trends', label: 'Market Trends' },
+  contentStudio: { href: '/content-studio', label: 'Content Studio' },
+  briefs: { href: '/content-studio/briefs', label: 'Content briefs' },
+  video: { href: '/content-studio/video', label: 'Video Production' },
 } as const;
+
+/** Workflows the chat may PROPOSE. The member confirms in the normal form; chat never executes. */
+export const CHAT_ACTION_TYPES = ['CREATE_STRATEGY', 'CREATE_BRIEF', 'PLAN_VIDEO', 'SCAN_TRENDS'] as const;
+export type ChatActionType = (typeof CHAT_ACTION_TYPES)[number];
+
+/** Plain-language help for dashboard features (used by Marketing Chat). */
+export const DASHBOARD_HELP: Record<string, { title: string; href: string; text: string }> = {
+  commandCenter: { title: 'Command Center', href: '/command-center', text: 'The starting point: performance, competitor activity, trends, strategy, content progress and what needs your attention, each with a "Why am I seeing this?" explanation.' },
+  campaigns: { title: 'Campaign intelligence', href: '/command-center', text: 'Compares the last period with the one before for each campaign, using ad-platform data and your CRM separately. Findings explain what happened, possible causes (as hypotheses) and next steps.' },
+  competitors: { title: 'Competitors', href: '/intelligence/competitors', text: 'Track competitor profiles, run scans of their public pages (needs a web search provider) and see Meta Ad Library ads (needs an Ad Library token). Every observation keeps its source and date.' },
+  trends: { title: 'Market trends', href: '/intelligence/trends', text: 'Trends are kept only when several dated sources from different sites show them, and are tracked over time.' },
+  strategy: { title: 'Strategy', href: '/intelligence/strategy', text: 'Evidence-based strategies that cite campaign findings, competitor observations, trends and audience insights. Accepted strategies can be turned into a content plan.' },
+  contentStudio: { title: 'Content Studio', href: '/content-studio', text: 'Briefs, AI or manual drafts, images, review and approval, scheduling and publication records. Nothing is posted automatically.' },
+  video: { title: 'Video Production', href: '/content-studio/video', text: 'SOP-governed vertical videos: research-led plan, automatic SOP checks, Remotion render with output inspection, and human approval.' },
+  reports: { title: 'Reports', href: '/reports', text: 'Build, download and schedule PDF/CSV reports.' },
+  optimization: { title: 'Optimization', href: '/intelligence/optimization', text: 'Proposed campaign changes that are executed only after a member approves them.' },
+};
 export type ChatLinkKey = keyof typeof CHAT_LINKS;
 export const CHAT_LINK_KEYS = Object.keys(CHAT_LINKS) as ChatLinkKey[];
 

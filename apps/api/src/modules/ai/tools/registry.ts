@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { AI_LIMITS, isValidDay, PERMISSIONS, SEGMENT_FIELDS, type Permission, type SegmentField } from '@mp/shared';
+import { AI_LIMITS, DASHBOARD_HELP, isValidDay, PERMISSIONS, SEGMENT_FIELDS, TREND_STALE_DAYS, type Permission, type SegmentField } from '@mp/shared';
 import { analyticsQuerySchema, campaignsQuerySchema } from '@mp/validators';
 import type { AppContext } from '../../../app-context';
 import { CrmReportService } from '../../crm/report.service';
@@ -8,6 +8,10 @@ import { AnalyticsService } from '../../performance/analytics/analytics.service'
 import { AiContextService } from '../context/context.service';
 import { AudiencesService } from '../../insights/audiences.service';
 import { InsightsService } from '../../insights/insights.service';
+import { CampaignIntelligenceService } from '../../intelligence/campaign-intelligence.service';
+import { CompetitorModel, CompetitorSnapshotModel, MarketTrendModel } from '../../intelligence/models';
+import { ContentBriefModel, ContentItemModel } from '../../content-studio/models';
+import { VideoProjectModel } from '../../video/models';
 import { OptimizationActionModel, OptimizationRunModel } from '../../optimization/models';
 import { BrainItemModel, BrainProfileModel, type BrainItem, type BrainProfile } from '../models/brain.models';
 import { ResearchReportModel, StrategyModel } from '../models/documents.models';
@@ -42,6 +46,7 @@ interface ToolDeps {
   context: AiContextService;
   insights: InsightsService;
   audiences: AudiencesService;
+  campaigns: CampaignIntelligenceService;
 }
 
 const define = <S extends z.ZodType>(t: ToolDefinition<S>) => t as unknown as ToolDefinition<z.ZodType>;
@@ -209,6 +214,81 @@ export const TOOLS = {
       return { range: e.range, scope: e.crmScope, dimension: e.dimension, baseline: e.baseline, segments: e.segments.map((s) => ({ segment: s.label, size: s.metrics.size, suppressed: s.metrics.suppressed, qualifiedRate: s.metrics.qualifiedRate, conversionRate: s.metrics.conversionRate, wonDeals: s.metrics.wonDeals, flag: s.flag, evidence: s.evidence })), limitations: e.limitations };
     },
   }),
+  get_campaign_intelligence: define({
+    name: 'get_campaign_intelligence',
+    description: 'Deterministic campaign findings comparing the last N days with the previous N days: top and under-performers by cost per qualified CRM lead, spend without results, cost-per-lead changes, lead quality, budget concentration and data gaps. Each finding has what happened, possible causes (hypotheses), why it matters, evidence and next steps.',
+    permissions: [PERMISSIONS.INSIGHTS_READ, PERMISSIONS.CAMPAIGNS_READ],
+    schema: z.object({ days: z.number().int().refine((d) => [7, 14, 30, 60, 90].includes(d), 'Use 7, 14, 30, 60 or 90') }).strict(),
+    async run(actor, input, deps) {
+      const r = await deps.campaigns.analyze(actor, input.days);
+      return { range: r.range, previous: r.previous, crmScope: r.crmScope, available: r.available, reason: r.reason, summary: r.summary, findings: r.findings.slice(0, 12).map((f) => ({ kind: f.kind, severity: f.severity, title: f.title, campaign: f.campaign?.name ?? null, what: f.explanation.what, possibleCauses: f.explanation.why, whyItMatters: f.explanation.whyItMatters, evidence: f.explanation.evidence.map((e) => `${e.label}: ${e.value} (${e.sourceKind === 'CRM' ? 'CRM' : 'ad platform'})`), nextSteps: f.explanation.nextSteps })), limitations: r.limitations };
+    },
+  }),
+  get_competitor_intelligence: define({
+    name: 'get_competitor_intelligence',
+    description: 'Tracked competitors with their latest public-source observations (positioning, offers, messaging, content themes, channels, CTAs, strengths, weaknesses) each with its source URL and date, observed Meta Ad Library ads, and what changed since the previous snapshot. No competitor spend or performance data exists.',
+    permissions: [PERMISSIONS.INTELLIGENCE_READ],
+    schema: z.object({ name: z.string().trim().max(120).optional() }).strict(),
+    async run(actor, input) {
+      const org = actor.tenant.organizationId;
+      const term = input.name?.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const competitors = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', ...(term && { name: { $regex: term, $options: 'i' } }) }).limit(10).lean();
+      const out = [];
+      for (const c of competitors) {
+        const [scan, ads] = await Promise.all([
+          CompetitorSnapshotModel.findOne({ organizationId: org, competitorId: c._id, kind: 'WEB_SCAN' }).sort({ capturedAt: -1 }).lean(),
+          CompetitorSnapshotModel.findOne({ organizationId: org, competitorId: c._id, kind: 'AD_LIBRARY' }).sort({ capturedAt: -1 }).lean(),
+        ]);
+        out.push({
+          name: c.name,
+          website: c.website,
+          lastScan: scan ? { capturedAt: scan.capturedAt.toISOString().slice(0, 10), summary: scan.summary, observations: scan.observations.slice(0, 12).map((o) => ({ aspect: o.aspect, text: o.text, source: o.provenance.url ?? o.provenance.source, published: o.provenance.publishedAt?.toISOString().slice(0, 10) ?? null })), opportunities: scan.opportunities.map((o) => `${o.text} (AI interpretation; basis: ${o.basis})`), changes: scan.changes } : null,
+          ads: ads ? { capturedAt: ads.capturedAt.toISOString().slice(0, 10), count: ads.ads.length, running: ads.ads.filter((a) => !a.stoppedAt).length, examples: ads.ads.slice(0, 5).map((a) => ({ text: a.bodies[0]?.slice(0, 200) ?? null, title: a.titles[0] ?? null, platforms: a.platforms, started: a.startedAt })), limitations: ads.limitations } : null,
+        });
+      }
+      return { competitors: out, note: out.length ? 'Observations come from public sources; competitor spend, reach and results are not available.' : 'No competitors are tracked yet.' };
+    },
+  }),
+  get_market_trends: define({
+    name: 'get_market_trends',
+    description: 'Market trends the organization tracks: each kept only with several dated sources from different sites; includes direction, audience, why it matters, relevance, opportunity, content ideas, first/last seen and sources.',
+    permissions: [PERMISSIONS.INTELLIGENCE_READ],
+    schema: z.object({}).strict(),
+    async run(actor) {
+      const rows = await MarketTrendModel.find({ organizationId: actor.tenant.organizationId, status: { $in: ['ACTIVE', 'WATCH'] } }).sort({ lastSeenAt: -1 }).limit(10).lean();
+      return {
+        trends: rows.map((t) => ({ title: t.title, direction: t.direction, stale: Date.now() - t.lastSeenAt.getTime() > TREND_STALE_DAYS * 86_400_000, audience: t.audience, description: t.description, whyItMatters: t.whyItMatters, relevance: t.relevance, opportunity: t.opportunity, contentIdeas: t.contentIdeas, firstSeen: t.firstSeenAt.toISOString().slice(0, 10), lastSeen: t.lastSeenAt.toISOString().slice(0, 10), sources: t.evidence.slice(-4).map((e) => ({ title: e.source, url: e.url, published: e.publishedAt?.toISOString().slice(0, 10) ?? null })) })),
+        note: rows.length ? 'Direction and relevance are AI interpretations of the cited dated sources.' : 'No market trends have been identified yet. Run a trend scan (needs a web search provider).',
+      };
+    },
+  }),
+  get_content_status: define({
+    name: 'get_content_status',
+    description: 'Content production status: content by status, items waiting for review, recently published (recorded) items, briefs (draft/ready/outdated) and video projects by status. No organic content performance data is integrated.',
+    permissions: [PERMISSIONS.CONTENT_READ],
+    schema: z.object({}).strict(),
+    async run(actor) {
+      const org = actor.tenant.organizationId;
+      const [byStatus, pending, published, briefs, outdated, videos] = await Promise.all([
+        ContentItemModel.aggregate<{ _id: string; n: number }>([{ $match: { organizationId: org, archivedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+        ContentItemModel.find({ organizationId: org, archivedAt: null, status: 'PENDING_REVIEW' }, { title: 1, platform: 1 }).limit(8).lean(),
+        ContentItemModel.find({ organizationId: org, status: 'PUBLISHED' }, { title: 1, platform: 1, publication: 1 }).sort({ updatedAt: -1 }).limit(5).lean(),
+        ContentBriefModel.aggregate<{ _id: string; n: number }>([{ $match: { organizationId: org, archivedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+        ContentBriefModel.countDocuments({ organizationId: org, archivedAt: null, outdated: { $ne: null } }),
+        VideoProjectModel.aggregate<{ _id: string; n: number }>([{ $match: { organizationId: org } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+      ]);
+      return { contentByStatus: Object.fromEntries(byStatus.map((x) => [x._id, x.n])), waitingForReview: pending.map((p) => `${p.title} (${p.platform})`), recentlyPublished: published.map((p) => ({ title: p.title, platform: p.platform, publishedAt: p.publication?.publishedAt ?? null, url: p.publication?.url ?? null })), briefs: Object.fromEntries(briefs.map((x) => [x._id, x.n])), briefsPotentiallyOutdated: outdated, videoProjects: Object.fromEntries(videos.map((x) => [x._id, x.n])), note: 'Publication is recorded by members; organic reach and engagement are not integrated.' };
+    },
+  }),
+  explain_dashboard_feature: define({
+    name: 'explain_dashboard_feature',
+    description: 'Plain-language help about a dashboard feature and where to find it. Topics: ' + Object.keys(DASHBOARD_HELP).join(', ') + '.',
+    permissions: [],
+    schema: z.object({ topic: z.enum(Object.keys(DASHBOARD_HELP) as [string, ...string[]]) }).strict(),
+    async run(_actor, input) {
+      return DASHBOARD_HELP[input.topic];
+    },
+  }),
 } as const;
 
 export type ToolName = keyof typeof TOOLS;
@@ -217,7 +297,7 @@ export class AiToolRegistry {
   private readonly deps: ToolDeps;
 
   constructor(ctx: AppContext) {
-    this.deps = { analytics: new AnalyticsService(ctx), reports: new CrmReportService(), context: new AiContextService(ctx), insights: new InsightsService(ctx), audiences: new AudiencesService(ctx) };
+    this.deps = { analytics: new AnalyticsService(ctx), reports: new CrmReportService(), context: new AiContextService(ctx), insights: new InsightsService(ctx), audiences: new AudiencesService(ctx), campaigns: new CampaignIntelligenceService(ctx) };
   }
 
   /** Tool specs for a model: only allow-listed tools the actor is permitted to use. */
