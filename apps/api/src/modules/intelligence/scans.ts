@@ -14,14 +14,14 @@ import { CompetitorModel, CompetitorSnapshotModel, MarketTrendModel, TrendScanMo
 export const competitorScanInputSchema = z.object({ competitorId: objectIdSchema }).strict();
 export const trendScanInputSchema = z.object({ scanId: objectIdSchema }).strict();
 
-const competitorOutputSchema = z.object({
+export const competitorOutputSchema = z.object({
   summary: z.string().max(2000),
   observations: z.array(z.object({ aspect: z.enum(COMPETITOR_ASPECTS), text: z.string().max(600), sourceIds: z.array(z.string().max(100)).max(5), confidence: z.enum(['HIGH', 'MEDIUM', 'LOW']) })).max(30),
   opportunities: z.array(z.object({ text: z.string().max(500), basis: z.string().max(500) })).max(8),
   limitations: z.array(z.string().max(400)).max(6),
 });
 
-const trendOutputSchema = z.object({
+export const trendOutputSchema = z.object({
   trends: z
     .array(
       z.object({

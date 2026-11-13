@@ -13,7 +13,7 @@ import { validatePlan } from './sop';
 
 export const videoPlanInputSchema = z.object({ projectId: objectIdSchema }).strict();
 
-const outputSchema = z.object({
+export const videoPlanOutputSchema = z.object({
   concept: z.string().max(1500),
   productConnection: z.string().max(800),
   researchLog: z.array(z.object({ fact: z.string().max(500), sourceIds: z.array(z.string().max(100)).max(5) })).max(12),
@@ -34,7 +34,7 @@ const outputSchema = z.object({
       }),
     )
     .max(VIDEO_LIMITS.maxScenes),
-  assetInventory: z.array(z.object({ need: z.string().max(300), type: z.string().max(40), source: z.enum(VIDEO_ASSET_SOURCES) })).max(20),
+  assetInventory: z.array(z.object({ need: z.string().max(300), type: z.string().max(100), source: z.enum(VIDEO_ASSET_SOURCES) })).max(20),
   renderInstructions: z.array(z.string().max(300)).max(10),
 });
 
@@ -74,7 +74,7 @@ export async function runVideoPlan(ctx: AppContext, run: AgentRun, rawInput: unk
       `Scene kinds: ${VIDEO_SCENE_KINDS.join(', ')}. Use CHECKLIST for practical steps, COMPARISON rows as "A | B", COST_BREAKDOWN rows as "Item | Amount", END_CARD for the advertisement. The first scene is the hook (≤ 5 s). Give each scene a short caption, a visual direction and the narration line. State the genuine product capability the video connects to in productConnection.`,
     ].join('\n\n');
     await run.progress('writing', 45, 'Writing the script and storyboard');
-    const out = await run.structured(system, prompt, outputSchema, 'video_plan');
+    const out = await run.structured(system, prompt, videoPlanOutputSchema, 'video_plan');
     const byId = new Map(context.items.map((i) => [i.id, i]));
     const valid = (ids: string[]) => ids.filter((id) => byId.has(id));
     const label = (ids: string[]) => {

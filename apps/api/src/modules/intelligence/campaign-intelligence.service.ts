@@ -45,7 +45,10 @@ export class CampaignIntelligenceService {
     const findings: CampaignFindingDto[] = [];
     const period = { from, to };
     const href = (r: FunnelRowDto) => (r.campaignId ? `/campaigns/${r.campaignId}` : '/marketing-analytics');
-    const add = (kind: CampaignFindingKind, severity: CampaignFindingDto['severity'], r: FunnelRowDto | null, title: string, explanation: InsightExplanationDto) => findings.push({ id: `${kind}:${r?.key ?? 'org'}`, kind, severity, title, campaign: r ? { id: r.campaignId, name: r.label, provider: r.provider, currency: r.currency } : null, explanation });
+    // Every finding states its limits; when nothing more specific applies, the data caveat is shown.
+    const BASE_LIMITATION = 'Based on platform-reported metrics and CRM records for this period only; tracking or attribution gaps can hide results.';
+    const add = (kind: CampaignFindingKind, severity: CampaignFindingDto['severity'], r: FunnelRowDto | null, title: string, explanation: InsightExplanationDto) =>
+      findings.push({ id: `${kind}:${r?.key ?? 'org'}`, kind, severity, title, campaign: r ? { id: r.campaignId, name: r.label, provider: r.provider, currency: r.currency } : null, explanation: { ...explanation, limitations: explanation.limitations.length ? explanation.limitations : [BASE_LIMITATION] } });
     const fact = (label: string, value: string, sourceKind: 'CAMPAIGN_DATA' | 'CRM', calc = false) => ({ label, value, evidence: calc ? ('CALCULATION' as const) : ('VERIFIED_FACT' as const), sourceKind, period });
 
     for (const currency of [...new Set(cur.byCampaign.map((r) => r.currency))]) {
