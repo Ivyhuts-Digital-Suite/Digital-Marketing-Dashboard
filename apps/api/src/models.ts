@@ -30,4 +30,4 @@ export { AnalysisReportModel, RecommendationModel, ResearchReportModel, Strategy
 export { AudienceSegmentModel, OptimizationActionEventModel, OptimizationActionModel, OptimizationRunModel, OptimizationSettingsModel } from './modules/optimization/models';
 export { ChatConversationModel } from './modules/chat/models';
 export { ReportDefinitionModel, ReportRunModel, ReportScheduleModel } from './modules/reports/models';
-export { ContentAssetModel, ContentCalendarEntryModel, ContentGenerationRunModel, ContentItemModel, ContentReviewModel, ContentSettingsModel, ContentVersionModel } from './modules/content-studio/models';
+export { ContentAssetModel, ContentBriefModel, ContentCollectionModel, ContentCalendarEntryModel, ContentGenerationRunModel, ContentItemModel, ContentReviewModel, ContentSettingsModel, ContentVersionModel } from './modules/content-studio/models';

@@ -2,6 +2,9 @@ import { model, Schema, type Types } from 'mongoose';
 import {
   CONTENT_ASSET_KINDS,
   CONTENT_ASSET_STATUSES,
+  CONTENT_BRIEF_STATUSES,
+  CONTENT_TONES,
+  SEARCH_INTENTS,
   CONTENT_FORMATS,
   CONTENT_PLATFORMS,
   CONTENT_PURPOSES,
@@ -9,6 +12,9 @@ import {
   CONTENT_STATUSES,
   type ContentAssetKind,
   type ContentAssetStatus,
+  type ContentBriefStatus,
+  type ContentTone,
+  type SearchIntent,
   type ContentFormat,
   type ContentPlatform,
   type ContentPurpose,
@@ -78,9 +84,28 @@ export interface ContentItem {
   wordCount: number;
   archivedAt: Date | null;
   statusBeforeArchive: ContentStatus | null;
+  /** Lineage: why the content exists, who it is for, and the plan it implements. */
+  objective: string | null;
+  audience: string | null;
+  strategyId: Types.ObjectId | null;
+  audienceSegmentId: Types.ObjectId | null;
+  briefId: Types.ObjectId | null;
+  collectionIds: Types.ObjectId[];
+  /** Evidence snapshot for content drafted from a brief (generated content keeps its sources on `generation`). */
+  evidence: StoredSource[];
+  /** Recorded by a member after posting outside the platform (no publishing integration). */
+  publication: ContentPublication | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface ContentPublication {
+  publishedAt: string;
+  url: string | null;
+  recordedAt: Date;
+  recordedBy: Types.ObjectId | null;
+  method: 'MANUAL_RECORD';
 }
 
 const generationSchema = new Schema<ContentGeneration>(
@@ -123,11 +148,26 @@ const itemSchema = createSchema<ContentItem>(
     wordCount: { type: Number, default: 0 },
     archivedAt: { type: Date, default: null },
     statusBeforeArchive: { type: String, default: null },
+    objective: { type: String, default: null, maxlength: 500 },
+    audience: { type: String, default: null, maxlength: 500 },
+    strategyId: { type: Schema.Types.ObjectId, default: null },
+    audienceSegmentId: { type: Schema.Types.ObjectId, default: null },
+    briefId: { type: Schema.Types.ObjectId, default: null },
+    collectionIds: { type: [Schema.Types.ObjectId], default: [] },
+    evidence: { type: [sourceSchema], default: [] },
+    publication: {
+      type: new Schema<ContentPublication>({ publishedAt: String, url: { type: String, default: null }, recordedAt: Date, recordedBy: { type: Schema.Types.ObjectId, default: null }, method: { type: String, enum: ['MANUAL_RECORD'] } }, { _id: false }),
+      default: null,
+    },
     version: { type: Number, default: 0 },
   },
   { minimize: false },
 );
 itemSchema.plugin(tenantGuardPlugin);
+itemSchema.index({ organizationId: 1, briefId: 1 });
+itemSchema.index({ organizationId: 1, collectionIds: 1 });
+itemSchema.index({ organizationId: 1, strategyId: 1 });
+itemSchema.index({ organizationId: 1, createdBy: 1, 'inputs.clientRequestId': 1 }, { partialFilterExpression: { 'inputs.clientRequestId': { $type: 'string' } } });
 itemSchema.index({ organizationId: 1, archivedAt: 1, updatedAt: -1 });
 itemSchema.index({ organizationId: 1, status: 1, updatedAt: -1 });
 itemSchema.index({ organizationId: 1, platform: 1, format: 1 });
@@ -340,3 +380,112 @@ const settingsSchema = createSchema<ContentSettings>(
 settingsSchema.plugin(tenantGuardPlugin);
 settingsSchema.index({ organizationId: 1 }, { unique: true });
 export const ContentSettingsModel = model<ContentSettings>('ContentSettings', settingsSchema);
+
+/**
+ * Content brief: the planning record content is generated or drafted from. Holds the business
+ * objective, audience, platform/format, campaign and strategy references, messaging, tone, CTA and
+ * an evidence snapshot collected from the shared intelligence context (deterministic, no AI).
+ */
+export interface ContentBrief {
+  _id: Types.ObjectId;
+  organizationId: Types.ObjectId;
+  title: string;
+  status: ContentBriefStatus;
+  objective: string;
+  purpose: ContentPurpose;
+  platform: ContentPlatform;
+  format: ContentFormat;
+  topic: string | null;
+  audience: string | null;
+  audienceSegmentId: Types.ObjectId | null;
+  campaignId: Types.ObjectId | null;
+  strategyId: Types.ObjectId | null;
+  productItemId: Types.ObjectId | null;
+  researchIds: Types.ObjectId[];
+  keyMessages: string[];
+  tone: ContentTone | null;
+  toneNotes: string | null;
+  cta: string | null;
+  language: string;
+  keywords: string[];
+  searchIntent: SearchIntent | null;
+  wordCount: number | null;
+  length: 'SHORT' | 'MEDIUM' | 'LONG' | null;
+  notes: string | null;
+  searchText: string;
+  evidence: StoredSource[];
+  evidenceAvailability: Array<{ kind: ContentSourceKind; available: boolean; reason: string | null; lastUpdatedAt: string | null; items: number }>;
+  evidenceCollectedAt: Date | null;
+  contextVersion: string | null;
+  ownerId: Types.ObjectId;
+  createdBy: Types.ObjectId;
+  archivedAt: Date | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+const briefSchema = createSchema<ContentBrief>(
+  {
+    organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true },
+    title: { type: String, required: true, maxlength: 200 },
+    status: { type: String, enum: CONTENT_BRIEF_STATUSES, default: 'DRAFT' },
+    objective: { type: String, required: true, maxlength: 500 },
+    purpose: { type: String, enum: CONTENT_PURPOSES, required: true },
+    platform: { type: String, enum: CONTENT_PLATFORMS, required: true },
+    format: { type: String, enum: CONTENT_FORMATS, required: true },
+    topic: { type: String, default: null },
+    audience: { type: String, default: null },
+    audienceSegmentId: { type: Schema.Types.ObjectId, default: null },
+    campaignId: { type: Schema.Types.ObjectId, default: null },
+    strategyId: { type: Schema.Types.ObjectId, default: null },
+    productItemId: { type: Schema.Types.ObjectId, default: null },
+    researchIds: { type: [Schema.Types.ObjectId], default: [] },
+    keyMessages: { type: [String], default: [] },
+    tone: { type: String, enum: [...CONTENT_TONES, null], default: null },
+    toneNotes: { type: String, default: null },
+    cta: { type: String, default: null },
+    language: { type: String, default: 'en' },
+    keywords: { type: [String], default: [] },
+    searchIntent: { type: String, enum: [...SEARCH_INTENTS, null], default: null },
+    wordCount: { type: Number, default: null },
+    length: { type: String, enum: ['SHORT', 'MEDIUM', 'LONG', null], default: null },
+    notes: { type: String, default: null },
+    searchText: { type: String, default: '' },
+    evidence: { type: [sourceSchema], default: [] },
+    evidenceAvailability: { type: Schema.Types.Mixed, default: () => [] },
+    evidenceCollectedAt: { type: Date, default: null },
+    contextVersion: { type: String, default: null },
+    ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    archivedAt: { type: Date, default: null },
+    version: { type: Number, default: 0 },
+  },
+  { minimize: false },
+);
+briefSchema.plugin(tenantGuardPlugin);
+briefSchema.index({ organizationId: 1, archivedAt: 1, updatedAt: -1 });
+briefSchema.index({ organizationId: 1, strategyId: 1 });
+briefSchema.index({ organizationId: 1, status: 1, updatedAt: -1 });
+export const ContentBriefModel = model<ContentBrief>('ContentBrief', briefSchema);
+
+/** A named group of content items (campaign kits, series, themes). Items reference collections. */
+export interface ContentCollection {
+  _id: Types.ObjectId;
+  organizationId: Types.ObjectId;
+  name: string;
+  description: string | null;
+  createdBy: Types.ObjectId;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+const collectionSchema = createSchema<ContentCollection>({
+  organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true },
+  name: { type: String, required: true, maxlength: 80 },
+  description: { type: String, default: null, maxlength: 500 },
+  createdBy: { type: Schema.Types.ObjectId, required: true },
+  version: { type: Number, default: 0 },
+});
+collectionSchema.plugin(tenantGuardPlugin);
+collectionSchema.index({ organizationId: 1, name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+export const ContentCollectionModel = model<ContentCollection>('ContentCollection', collectionSchema);

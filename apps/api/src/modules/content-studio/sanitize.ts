@@ -16,6 +16,8 @@ const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').r
 
 export function safeHref(raw: string | undefined): string | null {
   if (!raw) return null;
+  // Control characters are stripped on purpose (they can hide a "javascript:" scheme).
+  // eslint-disable-next-line no-control-regex
   const v = decode(raw).trim().replace(/[\u0000-\u001f\s]+/g, '');
   if (/^https?:\/\//i.test(v) || /^mailto:/i.test(v) || /^\/(?!\/)/.test(v) || /^#[\w-]*$/.test(v)) return v.slice(0, 500);
   return null;

@@ -31,9 +31,15 @@ export const contentTaskInputSchema = z
   })
   .strict();
 
-const claims = z.array(z.object({ text: z.string().max(500), kind: z.enum(['FACT', 'RESEARCH', 'ANALYSIS', 'HYPOTHESIS']), sourceIds: z.array(z.string().max(8)).max(6) })).max(15);
+/*
+ * Output schemas. Providers do not see length or range limits (they are stripped from the JSON
+ * schema sent to them; see providers/json-schema.ts), so limits the model cannot infer are kept
+ * lenient here and normalized in code: source ids are checked against the known context ids,
+ * section levels are normalized to 2 or 3.
+ */
+const claims = z.array(z.object({ text: z.string().max(500), kind: z.enum(['FACT', 'RESEARCH', 'ANALYSIS', 'HYPOTHESIS']), sourceIds: z.array(z.string().max(100)).max(6) })).max(15);
 const slide = z.object({ title: z.string().max(200), text: z.string().max(1000), visual: z.string().max(1000) });
-const scene = z.object({ timing: z.string().max(40), visual: z.string().max(600), voiceover: z.string().max(600), onScreenText: z.string().max(200) });
+const scene = z.object({ timing: z.string().max(120), visual: z.string().max(600), voiceover: z.string().max(600), onScreenText: z.string().max(200) });
 const frame = z.object({ text: z.string().max(300), visual: z.string().max(600), interactive: z.string().max(200) });
 
 export const socialOutputSchema = z.object({
@@ -59,13 +65,13 @@ export const blogOutputSchema = z.object({
   metaDescription: z.string().max(320),
   secondaryKeywords: z.array(z.string().max(100)).max(15),
   introduction: z.string().max(8000),
-  sections: z.array(z.object({ heading: z.string().max(200), level: z.number().int().min(2).max(3), markdown: z.string().max(12_000) })).min(1).max(30),
+  sections: z.array(z.object({ heading: z.string().max(200), level: z.number().int(), markdown: z.string().max(12_000) })).min(1).max(30),
   faqs: z.array(z.object({ question: z.string().max(300), answer: z.string().max(2000) })).max(10),
   conclusion: z.string().max(5000),
   cta: z.string().max(500),
   internalLinks: z.array(z.object({ anchor: z.string().max(150), topic: z.string().max(300) })).max(10),
-  references: z.array(z.object({ sourceId: z.string().max(8) })).max(15),
-  statistics: z.array(z.object({ text: z.string().max(500), sourceId: z.string().max(8) })).max(15),
+  references: z.array(z.object({ sourceId: z.string().max(100) })).max(15),
+  statistics: z.array(z.object({ text: z.string().max(500), sourceId: z.string().max(100) })).max(15),
   imageSuggestions: z.array(z.object({ description: z.string().max(500), prompt: z.string().max(1500), placement: z.string().max(100) })).max(8),
   featuredImage: z.object({ description: z.string().max(500), prompt: z.string().max(1500) }),
   claims,
@@ -109,6 +115,8 @@ interface Inputs extends Record<string, unknown> {
   wordCount?: number;
   market?: string;
   category?: string;
+  keyMessages?: string[];
+  brief?: ContextRequest['brief'];
 }
 
 function contextRequest(item: ContentItem): ContextRequest {
@@ -119,10 +127,11 @@ function contextRequest(item: ContentItem): ContextRequest {
     format: item.format,
     topic: i.topic ?? item.title,
     keywords: [i.primaryKeyword, ...(i.secondaryKeywords ?? [])].filter((k): k is string => Boolean(k)),
-    audienceSegmentId: i.audienceSegmentId,
+    audienceSegmentId: i.audienceSegmentId ?? (item.audienceSegmentId ? String(item.audienceSegmentId) : undefined),
     productItemId: i.productItemId,
     campaignId: i.campaignId ?? (item.campaignId ? String(item.campaignId) : undefined),
-    strategyId: i.strategyId,
+    strategyId: i.strategyId ?? (item.strategyId ? String(item.strategyId) : undefined),
+    brief: i.brief,
     researchIds: i.researchIds,
     reference: i.reference,
     referenceUrls: i.referenceUrls,
@@ -136,7 +145,7 @@ function briefOf(item: ContentItem, boundary: string): string {
     `Platform: ${CONTENT_PLATFORM_LABELS[item.platform as ContentPlatform]}. Format: ${CONTENT_FORMAT_LABELS[item.format as ContentFormat]}. Purpose: ${CONTENT_PURPOSE_LABELS[item.purpose as ContentPurpose]}. Language: ${i.language ?? item.language}.`,
     item.type === 'SOCIAL' ? `Platform limits: caption up to ${rules.maxCaptionChars} characters, at most ${rules.maxHashtags} hashtags${rules.maxCarouselSlides ? `, carousels up to ${rules.maxCarouselSlides} slides` : ''}. Aspect ratio for visuals: ${rules.aspect[item.format as ContentFormat] ?? 'platform default'}. Length: ${i.length ?? 'MEDIUM'}.` : `Target length: about ${i.wordCount ?? 1200} words. Primary keyword: ${i.primaryKeyword}. Secondary keywords: ${(i.secondaryKeywords ?? []).join(', ') || 'suggest some'}. Search intent: ${i.searchIntent}.${i.market ? ` Market: ${i.market}.` : ''}${i.category ? ` Category: ${i.category}.` : ''}`,
   ];
-  const member = [`Topic: ${i.topic}`, i.objective && `Objective: ${i.objective}`, i.audience && `Audience: ${i.audience}`, i.tone && `Tone: ${i.tone}`, i.cta && `Call to action: ${i.cta}`].filter(Boolean).join('\n');
+  const member = [`Topic: ${i.topic}`, i.objective && `Objective: ${i.objective}`, i.audience && `Audience: ${i.audience}`, i.tone && `Tone: ${i.tone}`, i.keyMessages?.length && `Key messages (cover each): ${i.keyMessages.join(' | ')}`, i.cta && `Call to action: ${i.cta}`].filter(Boolean).join('\n');
   return `${lines.join('\n')}\nMember brief:\n${fenceUntrusted('brief', member, boundary, 3000).text}`;
 }
 
@@ -350,7 +359,7 @@ export function contentAgentFor(ctx: AppContext): AgentDefinition {
         {
           $set: {
             title,
-            searchText: `${title} ${item.tags.join(' ')}`.toLowerCase(),
+            searchText: `${title} ${item.tags.join(' ')} ${item.objective ?? ''}`.toLowerCase(),
             body,
             wordCount: wordsOf(item, body),
             generation: { status: 'SUCCEEDED', runId: new Types.ObjectId(input.runId), taskId: item.generation?.taskId ?? null, error: null, provider: run.provider, model: run.model, executionId: run.executionId, generatedAt: now, fallbackFrom: run.fallbackFrom, contextVersion: context.contextVersion, sources: mergedSources, notes: [...notes, ...claimList.filter((c) => c.kind === 'HYPOTHESIS').slice(0, 5).map((c) => `AI analysis, not a sourced fact: ${c.text}`)] },

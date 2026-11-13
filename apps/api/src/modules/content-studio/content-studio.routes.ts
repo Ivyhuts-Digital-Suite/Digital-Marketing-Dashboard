@@ -8,6 +8,13 @@ import {
   calendarEntryMoveSchema,
   calendarPlanQuerySchema,
   calendarQuerySchema,
+  contentBriefCreateSchema,
+  contentBriefDraftSchema,
+  contentBriefGenerateSchema,
+  contentBriefListQuerySchema,
+  contentBriefUpdateSchema,
+  contentCollectionCreateSchema,
+  contentCollectionUpdateSchema,
   contentAssetCreateSchema,
   contentCommentSchema,
   contentCreateSchema,
@@ -30,6 +37,7 @@ import { requirePermission } from '../../middleware/require-permission';
 import type { AiModule } from '../ai/ai.routes';
 import type { AiActor } from '../ai/runtime/tenant';
 import { crmViewer } from '../crm/access';
+import { ContentBriefService } from './briefs.service';
 import { ContentStudioService } from './content.service';
 
 const P = PERMISSIONS;
@@ -43,6 +51,7 @@ const versionBody = z.object({ version: z.number().int().min(0) }).strict();
  */
 export function createContentStudioRouter(ctx: AppContext, ai: AiModule) {
   const service = new ContentStudioService(ctx, ai);
+  const briefs = new ContentBriefService(ctx, service);
   const router = Router();
   router.use(authenticate(ctx), requireOrganization(ctx), requirePermission(P.CONTENT_READ));
   const can = (...p: Array<(typeof P)[keyof typeof P]>) => requirePermission(...p);
@@ -64,11 +73,11 @@ export function createContentStudioRouter(ctx: AppContext, ai: AiModule) {
   // Generation (queued; 409 when no AI provider is available — nothing is fabricated)
   router.post('/generate/social', can(P.CONTENT_CREATE, P.CONTENT_GENERATE, P.AI_USE), generateLimiter, async (req, res) => {
     const out = await service.generate(req, actorOf(req), 'SOCIAL', input.body(req, socialGenerateSchema));
-    sendSuccess(res, out, { status: 202 });
+    sendSuccess(res, out, { status: 'replayed' in out ? 200 : 202 });
   });
   router.post('/generate/blog', can(P.CONTENT_CREATE, P.CONTENT_GENERATE, P.AI_USE), generateLimiter, async (req, res) => {
     const out = await service.generate(req, actorOf(req), 'BLOG', input.body(req, blogGenerateSchema));
-    sendSuccess(res, out, { status: 202 });
+    sendSuccess(res, out, { status: 'replayed' in out ? 200 : 202 });
   });
 
   // Items
@@ -104,6 +113,9 @@ export function createContentStudioRouter(ctx: AppContext, ai: AiModule) {
   router.post('/items/:id/comments', writeLimiter, async (req, res) => {
     await service.comment(req, actorOf(req), id(req), input.body(req, contentCommentSchema).text);
     sendSuccess(res, { ok: true }, { status: 201 });
+  });
+  router.post('/items/:id/generate', can(P.CONTENT_UPDATE, P.CONTENT_GENERATE, P.AI_USE), generateLimiter, async (req, res) => {
+    sendSuccess(res, await service.regenerateAll(req, actorOf(req), id(req), input.body(req, versionBody).version), { status: 202 });
   });
   router.post('/items/:id/regenerate', can(P.CONTENT_UPDATE, P.CONTENT_GENERATE, P.AI_USE), generateLimiter, async (req, res) => {
     sendSuccess(res, await service.regenerate(req, actorOf(req), id(req), input.body(req, contentRegenerateSchema)), { status: 202 });
@@ -158,6 +170,33 @@ export function createContentStudioRouter(ctx: AppContext, ai: AiModule) {
   });
   router.delete('/calendar/entries/:id', can(P.CONTENT_SCHEDULE), writeLimiter, async (req, res) => {
     await service.deletePlan(req, actorOf(req), id(req));
+    sendSuccess(res, { ok: true });
+  });
+
+  // Briefs (evidence is collected deterministically; generation goes through the orchestrator)
+  router.get('/briefs', async (req, res) => sendSuccess(res, await briefs.list(actorOf(req), input.query(req, contentBriefListQuerySchema))));
+  router.post('/briefs', can(P.CONTENT_CREATE), writeLimiter, async (req, res) => sendSuccess(res, { brief: await briefs.create(req, actorOf(req), input.body(req, contentBriefCreateSchema)) }, { status: 201 }));
+  router.get('/briefs/:id', async (req, res) => sendSuccess(res, { brief: await briefs.get(actorOf(req), id(req)) }));
+  router.patch('/briefs/:id', can(P.CONTENT_UPDATE), writeLimiter, async (req, res) => sendSuccess(res, { brief: await briefs.update(req, actorOf(req), id(req), input.body(req, contentBriefUpdateSchema)) }));
+  router.post('/briefs/:id/evidence', can(P.CONTENT_UPDATE), writeLimiter, async (req, res) => sendSuccess(res, { brief: await briefs.refreshEvidence(req, actorOf(req), id(req), input.body(req, versionBody).version) }));
+  router.post('/briefs/:id/archive', can(P.CONTENT_DELETE), writeLimiter, async (req, res) => sendSuccess(res, { brief: await briefs.setArchived(req, actorOf(req), id(req), true) }));
+  router.post('/briefs/:id/restore', can(P.CONTENT_DELETE), writeLimiter, async (req, res) => sendSuccess(res, { brief: await briefs.setArchived(req, actorOf(req), id(req), false) }));
+  router.post('/briefs/:id/generate', can(P.CONTENT_CREATE, P.CONTENT_GENERATE, P.AI_USE), generateLimiter, async (req, res) => {
+    const out = await briefs.generate(req, actorOf(req), id(req), input.body(req, contentBriefGenerateSchema).clientRequestId);
+    sendSuccess(res, out, { status: 'replayed' in out ? 200 : 202 });
+  });
+  router.post('/briefs/:id/draft', can(P.CONTENT_CREATE), writeLimiter, async (req, res) => {
+    const actor = actorOf(req);
+    const item = await briefs.draft(req, actor, id(req), input.body(req, contentBriefDraftSchema).title);
+    sendSuccess(res, { item: await service.dto(actor, item) }, { status: 201 });
+  });
+
+  // Collections
+  router.get('/collections', async (req, res) => sendSuccess(res, { items: await briefs.collections(actorOf(req)) }));
+  router.post('/collections', can(P.CONTENT_UPDATE), writeLimiter, async (req, res) => sendSuccess(res, { collection: await briefs.createCollection(req, actorOf(req), input.body(req, contentCollectionCreateSchema)) }, { status: 201 }));
+  router.patch('/collections/:id', can(P.CONTENT_UPDATE), writeLimiter, async (req, res) => sendSuccess(res, { collection: await briefs.updateCollection(req, actorOf(req), id(req), input.body(req, contentCollectionUpdateSchema)) }));
+  router.delete('/collections/:id', can(P.CONTENT_MANAGE), writeLimiter, async (req, res) => {
+    await briefs.deleteCollection(req, actorOf(req), id(req));
     sendSuccess(res, { ok: true });
   });
 

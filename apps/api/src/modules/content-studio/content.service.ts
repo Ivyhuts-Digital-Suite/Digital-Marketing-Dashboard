@@ -3,6 +3,9 @@ import { Types } from 'mongoose';
 import {
   addDays,
   AUDIT_ACTIONS,
+  CONTENT_ACTION_LABELS,
+  CONTENT_LIMITS,
+  CONTENT_STATUS_LABELS,
   CONTENT_STATUSES,
   CONTENT_TRANSITIONS,
   EDITABLE_CONTENT_STATUSES,
@@ -16,7 +19,7 @@ import {
   type ContentStatus,
 } from '@mp/shared';
 import type { CalendarEntryDto, CalendarPlanDto, ContentAssetDto, ContentItemDto, ContentListItemDto, ContentOverviewDto, ContentPerformanceDto, ContentReviewEventDto, ContentSettingsDto, ContentSuggestionDto, ContentSuggestionsDto, ContentVersionDto } from '@mp/types';
-import { blogBodySchema, campaignsQuerySchema, socialBodySchema, type BlogGenerateInput, type ContentLibraryQuery, type ContentSettingsInput, type SocialGenerateInput } from '@mp/validators';
+import { blogBodySchema, campaignsQuerySchema, socialBodySchema, type BlogGenerateInput, type ContentCreateInput, type ContentLibraryQuery, type ContentSettingsInput, type ContentUpdateInput, type SocialGenerateInput } from '@mp/validators';
 import type { AppContext } from '../../app-context';
 import { AppError, Errors } from '../../lib/errors';
 import type { AiModule } from '../ai/ai.routes';
@@ -31,6 +34,8 @@ import { UserModel } from '../users/user.model';
 import { ContentContextBuilder } from './context';
 import {
   ContentAssetModel,
+  ContentBriefModel,
+  ContentCollectionModel,
   ContentCalendarEntryModel,
   ContentGenerationRunModel,
   ContentItemModel,
@@ -40,8 +45,8 @@ import {
   type ContentAsset,
   type ContentCalendarEntry,
   type ContentItem,
-  type ContentSettings,
   type ContentVersion,
+  type StoredSource,
 } from './models';
 import { sanitizeHtml, htmlToText } from './sanitize';
 
@@ -124,8 +129,32 @@ export class ContentStudioService {
     return (id: Types.ObjectId | null | undefined) => (id ? { id: String(id), name: rows.find((c) => c._id.equals(id))?.name ?? 'Campaign' } : null);
   }
 
+  /** Names for lineage references (strategy, segment, brief, collections), resolved within the organization and the member's access. */
+  private async lineage(actor: AiActor, refs: { strategyIds: Array<Types.ObjectId | null | undefined>; segmentIds: Array<Types.ObjectId | null | undefined>; briefIds: Array<Types.ObjectId | null | undefined>; collectionIds: Types.ObjectId[] }) {
+    const org = actor.tenant.organizationId;
+    const ids = (l: Array<Types.ObjectId | null | undefined>) => [...new Set(l.filter(Boolean).map(String))].map((s) => new Types.ObjectId(s));
+    const [strategies, segments, briefs, collections] = await Promise.all([
+      ids(refs.strategyIds).length && has(actor.tenant, P.AI_READ) ? StrategyModel.find({ organizationId: org, _id: { $in: ids(refs.strategyIds) }, ...documentAccess(actor.viewer) }, { title: 1 }).lean() : [],
+      ids(refs.segmentIds).length && has(actor.tenant, P.AUDIENCES_READ) ? AudienceSegmentModel.find({ organizationId: org, _id: { $in: ids(refs.segmentIds) } }, { name: 1 }).lean() : [],
+      ids(refs.briefIds).length ? ContentBriefModel.find({ organizationId: org, _id: { $in: ids(refs.briefIds) } }, { title: 1 }).lean() : [],
+      refs.collectionIds.length ? ContentCollectionModel.find({ organizationId: org, _id: { $in: ids(refs.collectionIds) } }, { name: 1 }).lean() : [],
+    ]);
+    const find = <T extends { _id: Types.ObjectId }>(rows: T[], id: Types.ObjectId | null | undefined) => (id ? rows.find((r) => r._id.equals(id)) : undefined);
+    return {
+      // A reference the member cannot read is shown without its title rather than hidden.
+      strategy: (id: Types.ObjectId | null) => (id ? { id: String(id), title: find(strategies, id)?.title ?? 'Strategy (restricted)' } : null),
+      segment: (id: Types.ObjectId | null) => (id ? { id: String(id), name: find(segments, id)?.name ?? 'Audience segment' } : null),
+      brief: (id: Types.ObjectId | null) => (id ? { id: String(id), title: find(briefs, id)?.title ?? 'Brief' } : null),
+      collections: (l: Types.ObjectId[]) => l.map((id) => find(collections, id)).filter((c): c is NonNullable<typeof c> => Boolean(c)).map((c) => ({ id: String(c._id), name: c.name })),
+    };
+  }
+
   async dto(actor: AiActor, item: ContentItem): Promise<ContentItemDto> {
-    const [user, campaign] = await Promise.all([this.users([item.ownerId, item.createdBy]), this.campaigns(actor, [item.campaignId])]);
+    const [user, campaign, lineage] = await Promise.all([
+      this.users([item.ownerId, item.createdBy, item.publication?.recordedBy]),
+      this.campaigns(actor, [item.campaignId]),
+      this.lineage(actor, { strategyIds: [item.strategyId], segmentIds: [item.audienceSegmentId], briefIds: [item.briefId], collectionIds: item.collectionIds ?? [] }),
+    ]);
     const g = item.generation;
     const reviewable = has(actor.tenant, P.CONTENT_APPROVE) && !item.archivedAt;
     return {
@@ -160,6 +189,14 @@ export class ContentStudioService {
       archivedAt: iso(item.archivedAt),
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
+      objective: item.objective ?? null,
+      audience: item.audience ?? null,
+      strategy: lineage.strategy(item.strategyId ?? null),
+      audienceSegment: lineage.segment(item.audienceSegmentId ?? null),
+      brief: lineage.brief(item.briefId ?? null),
+      collections: lineage.collections(item.collectionIds ?? []),
+      evidence: (g?.status === 'SUCCEEDED' && g.sources.length ? g.sources : (item.evidence ?? [])).map((x) => ({ ...x, asOf: iso(x.asOf) })),
+      publication: item.publication ? { publishedAt: item.publication.publishedAt, url: item.publication.url, recordedAt: item.publication.recordedAt.toISOString(), recordedBy: user(item.publication.recordedBy), method: item.publication.method } : null,
       allowed: {
         edit: this.canEdit(actor, item),
         generate: this.canEdit(actor, item) && has(actor.tenant, P.CONTENT_GENERATE) && has(actor.tenant, P.AI_USE),
@@ -169,13 +206,14 @@ export class ContentStudioService {
         archive: !item.archivedAt && has(actor.tenant, P.CONTENT_DELETE) && (this.isOwner(actor, item) || has(actor.tenant, P.CONTENT_MANAGE)),
         restore: Boolean(item.archivedAt) && has(actor.tenant, P.CONTENT_DELETE) && (this.isOwner(actor, item) || has(actor.tenant, P.CONTENT_MANAGE)),
         reopen: !item.archivedAt && ['APPROVED', 'SCHEDULED'].includes(item.status) && (has(actor.tenant, P.CONTENT_APPROVE) || has(actor.tenant, P.CONTENT_MANAGE)),
+        recordPublication: !item.archivedAt && ['APPROVED', 'SCHEDULED'].includes(item.status) && has(actor.tenant, P.CONTENT_SCHEDULE),
       },
     };
   }
 
   private async listDtos(actor: AiActor, items: ContentItem[]): Promise<ContentListItemDto[]> {
     const [user, campaign] = await Promise.all([this.users(items.map((i) => i.ownerId)), this.campaigns(actor, items.map((i) => i.campaignId))]);
-    return items.map((i) => ({ id: String(i._id), type: i.type, platform: i.platform, format: i.format, title: i.title, status: i.status, tags: i.tags, owner: user(i.ownerId), campaign: campaign(i.campaignId), generationStatus: i.generation?.status ?? null, scheduleDate: i.schedule?.date ?? null, archivedAt: iso(i.archivedAt), createdAt: i.createdAt.toISOString(), updatedAt: i.updatedAt.toISOString() }));
+    return items.map((i) => ({ id: String(i._id), type: i.type, platform: i.platform, format: i.format, title: i.title, status: i.status, tags: i.tags, owner: user(i.ownerId), campaign: campaign(i.campaignId), generationStatus: i.generation?.status ?? null, scheduleDate: i.schedule?.date ?? null, objective: i.objective ?? null, briefId: i.briefId ? String(i.briefId) : null, collectionIds: (i.collectionIds ?? []).map(String), archivedAt: iso(i.archivedAt), createdAt: i.createdAt.toISOString(), updatedAt: i.updatedAt.toISOString() }));
   }
 
   private emptyBody(type: 'SOCIAL' | 'BLOG') {
@@ -195,8 +233,10 @@ export class ContentStudioService {
     return htmlToText(text).split(/\s+/).filter(Boolean).length;
   }
 
-  private async assertRefs(actor: AiActor, refs: { campaignId?: string | null | undefined; audienceSegmentId?: string | undefined; productItemId?: string | undefined; strategyId?: string | undefined; researchIds?: string[] | undefined }) {
+  async assertRefs(actor: AiActor, refs: { campaignId?: string | null | undefined; audienceSegmentId?: string | null | undefined; productItemId?: string | null | undefined; strategyId?: string | null | undefined; researchIds?: string[] | undefined; collectionIds?: string[] | undefined }) {
     const org = actor.tenant.organizationId;
+    const collections = [...new Set(refs.collectionIds ?? [])];
+    if (collections.length && (await ContentCollectionModel.countDocuments({ organizationId: org, _id: { $in: collections.map((c) => new Types.ObjectId(c)) } })) !== collections.length) throw Errors.badRequest('Unknown collection');
     if (refs.campaignId && !(await CampaignModel.exists({ organizationId: org, _id: new Types.ObjectId(refs.campaignId) }))) throw Errors.badRequest('Unknown campaign');
     if (refs.audienceSegmentId && !(await AudienceSegmentModel.exists({ organizationId: org, _id: new Types.ObjectId(refs.audienceSegmentId), archivedAt: null }))) throw Errors.badRequest('Unknown audience segment');
     if (refs.productItemId && !(await BrainItemModel.exists({ organizationId: org, _id: new Types.ObjectId(refs.productItemId), archivedAt: null }))) throw Errors.badRequest('Unknown Marketing Brain item');
@@ -206,15 +246,58 @@ export class ContentStudioService {
 
   // ── Creation and generation ────────────────────────────────────────────
 
-  async createManual(req: Request, actor: AiActor, input: { type: 'SOCIAL' | 'BLOG'; platform: ContentPlatform; format: ContentFormat; purpose: ContentItem['purpose']; title: string; tags: string[]; campaignId?: string | undefined; language: string }) {
-    await this.assertRefs(actor, { campaignId: input.campaignId });
+  async createManual(req: Request, actor: AiActor, input: ContentCreateInput & { briefId?: Types.ObjectId; evidence?: StoredSource[] }) {
+    await this.assertRefs(actor, input);
     const body = this.emptyBody(input.type);
-    const [item] = await ContentItemModel.create([{ organizationId: actor.tenant.organizationId, type: input.type, platform: input.platform, format: input.format, purpose: input.purpose, title: input.title, searchText: `${input.title} ${input.tags.join(' ')}`.toLowerCase(), language: input.language, tags: input.tags, campaignId: input.campaignId ? new Types.ObjectId(input.campaignId) : null, ownerId: actor.userId!, createdBy: actor.userId!, body, status: 'DRAFT' }]);
+    const oid = (v: string | undefined) => (v ? new Types.ObjectId(v) : null);
+    const [item] = await ContentItemModel.create([
+      {
+        organizationId: actor.tenant.organizationId,
+        type: input.type,
+        platform: input.platform,
+        format: input.format,
+        purpose: input.purpose,
+        title: input.title,
+        searchText: `${input.title} ${input.tags.join(' ')} ${input.objective ?? ''}`.toLowerCase(),
+        language: input.language,
+        tags: input.tags,
+        campaignId: oid(input.campaignId),
+        objective: input.objective ?? null,
+        audience: input.audience ?? null,
+        strategyId: oid(input.strategyId),
+        audienceSegmentId: oid(input.audienceSegmentId),
+        briefId: input.briefId ?? null,
+        collectionIds: [...new Set(input.collectionIds ?? [])].map((c) => new Types.ObjectId(c)),
+        // A draft from a brief keeps the brief's evidence snapshot as its provenance.
+        evidence: input.evidence ?? [],
+        ownerId: actor.userId!,
+        createdBy: actor.userId!,
+        body,
+        status: 'DRAFT',
+      },
+    ]);
     const doc = item!.toObject();
     await ContentVersionModel.create([{ organizationId: doc.organizationId, contentId: doc._id, version: 0, reason: 'CREATED', title: doc.title, body, createdBy: actor.userId }]);
-    await this.event(doc, 'CREATED', actor.userId, null, 'DRAFT');
-    await this.audit(req, AUDIT_ACTIONS.CONTENT_CREATE, doc, { manual: true });
+    await this.event(doc, 'CREATED', actor.userId, null, 'DRAFT', input.briefId ? 'Drafted from a brief' : null);
+    await this.audit(req, AUDIT_ACTIONS.CONTENT_CREATE, doc, { manual: true, briefId: input.briefId ? String(input.briefId) : null });
     return doc;
+  }
+
+  /** Usage limit per member and day (in addition to the AI budgets and rate limits). */
+  private async assertDailyCap(actor: AiActor) {
+    const since = new Date(Date.now() - 86_400_000);
+    const n = await ContentGenerationRunModel.countDocuments({ organizationId: actor.tenant.organizationId, requestedBy: actor.userId, createdAt: { $gte: since } });
+    if (n >= CONTENT_LIMITS.maxGenerationsPerMemberPerDay) throw new AppError(429, 'RATE_LIMITED', `You have reached the limit of ${CONTENT_LIMITS.maxGenerationsPerMemberPerDay} content generations in 24 hours.`);
+  }
+
+  /** The item an earlier submit with the same client request id created (double-click / retry safety). */
+  private async replay(actor: AiActor, clientRequestId: string | undefined) {
+    if (!clientRequestId) return null;
+    const since = new Date(Date.now() - CONTENT_LIMITS.idempotencyWindowMinutes * 60_000);
+    const existing = await ContentItemModel.findOne({ organizationId: actor.tenant.organizationId, createdBy: actor.userId, 'inputs.clientRequestId': clientRequestId, createdAt: { $gte: since } }).lean<ContentItem>();
+    if (!existing) return null;
+    const item = await this.settle(existing);
+    return { item: await this.dto(actor, item), taskId: item.generation?.taskId ? String(item.generation.taskId) : null, replayed: true };
   }
 
   /** Refuses up front (no content created) when no AI provider can run the content agent. */
@@ -243,10 +326,15 @@ export class ContentStudioService {
     }
   }
 
-  async generate(req: Request, actor: AiActor, type: 'SOCIAL' | 'BLOG', input: SocialGenerateInput | BlogGenerateInput) {
+  async generate(req: Request, actor: AiActor, type: 'SOCIAL' | 'BLOG', input: (SocialGenerateInput | BlogGenerateInput) & { brief?: { id: Types.ObjectId; title: string; objective: string; audience: string | null; keyMessages: string[]; cta: string | null; tone: string | null; notes: string | null; evidence: StoredSource[] } }) {
     if (!has(actor.tenant, P.CONTENT_CREATE)) throw Errors.forbidden('You do not have permission to create content');
+    const replayed = await this.replay(actor, input.clientRequestId);
+    if (replayed) return replayed;
     await this.assertGenerator(actor);
+    await this.assertDailyCap(actor);
     await this.assertRefs(actor, input);
+    const { brief, ...rest } = input;
+    const inputs = { ...rest, ...(brief && { keyMessages: brief.keyMessages, brief: { title: brief.title, objective: brief.objective, audience: brief.audience, keyMessages: brief.keyMessages, cta: brief.cta, tone: brief.tone, notes: brief.notes } }) };
     const platform: ContentPlatform = type === 'BLOG' ? 'BLOG' : (input as SocialGenerateInput).platform;
     const format: ContentFormat = type === 'BLOG' ? 'BLOG_ARTICLE' : (input as SocialGenerateInput).format;
     const title = input.title ?? input.topic.slice(0, 200);
@@ -261,16 +349,23 @@ export class ContentStudioService {
         searchText: title.toLowerCase(),
         language: input.language,
         campaignId: input.campaignId ? new Types.ObjectId(input.campaignId) : null,
+        objective: brief?.objective ?? input.objective ?? null,
+        audience: brief?.audience ?? input.audience ?? null,
+        strategyId: input.strategyId ? new Types.ObjectId(input.strategyId) : null,
+        audienceSegmentId: input.audienceSegmentId ? new Types.ObjectId(input.audienceSegmentId) : null,
+        briefId: brief?.id ?? null,
+        // The brief's evidence is the provenance until a generation succeeds (then its own sources are shown).
+        evidence: brief?.evidence ?? [],
         ownerId: actor.userId!,
         createdBy: actor.userId!,
         body: this.emptyBody(type),
-        inputs: input as unknown as Record<string, unknown>,
+        inputs: inputs as unknown as Record<string, unknown>,
         generation: { status: 'PENDING', sources: [], notes: [] },
         status: 'DRAFT',
       },
     ]);
     const item = created!.toObject();
-    await this.event(item, 'CREATED', actor.userId, null, 'DRAFT', 'Created for AI generation');
+    await this.event(item, 'CREATED', actor.userId, null, 'DRAFT', brief ? `Created for AI generation from the brief “${brief.title}”` : 'Created for AI generation');
     const task = await this.startRun(req, actor, item, 'GENERATE');
     return { item: await this.dto(actor, await this.find(actor, String(item._id))), taskId: String(task._id) };
   }
@@ -293,8 +388,21 @@ export class ContentStudioService {
     const social = !input.section.startsWith('section:') && !['seoTitle', 'metaDescription', 'introduction', 'faqs', 'conclusion', 'imageSuggestions'].includes(input.section);
     if ((item.type === 'SOCIAL') !== social && input.section !== 'cta') throw Errors.badRequest('This section does not exist for this content type');
     if (!item.inputs) throw Errors.conflict('Manually created content has no generation brief. Generate new content from a studio instead.');
+    await this.assertDailyCap(actor);
     const claimed = await this.claimGeneration(actor, item, input.version);
     const task = await this.startRun(req, actor, claimed, 'REGENERATE', { section: input.section, instructions: input.instructions });
+    return { item: await this.dto(actor, await this.find(actor, id)), taskId: String(task._id) };
+  }
+
+  /** Runs the full generation again for an editable item with a generation brief (e.g. after a failure). */
+  async regenerateAll(req: Request, actor: AiActor, id: string, version: number) {
+    const item = await this.find(actor, id, false);
+    this.assertEdit(actor, item);
+    await this.assertGenerator(actor);
+    if (!item.inputs) throw Errors.conflict('Manually created content has no generation brief. Create a brief and generate from it instead.');
+    await this.assertDailyCap(actor);
+    const claimed = await this.claimGeneration(actor, item, version);
+    const task = await this.startRun(req, actor, claimed, 'GENERATE');
     return { item: await this.dto(actor, await this.find(actor, id)), taskId: String(task._id) };
   }
 
@@ -304,6 +412,7 @@ export class ContentStudioService {
     this.assertEdit(actor, item);
     await this.assertGenerator(actor);
     if (!item.inputs) throw Errors.conflict('Manually created content has no generation brief.');
+    await this.assertDailyCap(actor);
     const claimed = await this.claimGeneration(actor, item, input.version);
     const task = await this.startRun(req, actor, claimed, 'VARIATIONS', { kinds: input.kinds });
     return { item: await this.dto(actor, await this.find(actor, id)), taskId: String(task._id) };
@@ -311,10 +420,10 @@ export class ContentStudioService {
 
   // ── Editing, versions ──────────────────────────────────────────────────
 
-  async update(req: Request, actor: AiActor, id: string, input: { title?: string | undefined; tags?: string[] | undefined; campaignId?: string | null | undefined; purpose?: ContentItem['purpose'] | undefined; body?: Record<string, unknown> | undefined; autosave: boolean; version: number }) {
+  async update(req: Request, actor: AiActor, id: string, input: ContentUpdateInput) {
     const item = await this.find(actor, id, false);
     this.assertEdit(actor, item);
-    if (input.campaignId) await this.assertRefs(actor, { campaignId: input.campaignId });
+    await this.assertRefs(actor, { campaignId: input.campaignId, strategyId: input.strategyId, audienceSegmentId: input.audienceSegmentId, collectionIds: input.collectionIds });
     let body: Record<string, unknown> | undefined;
     try {
       body = input.body ? this.cleanBody(item.type, input.body) : undefined;
@@ -323,7 +432,21 @@ export class ContentStudioService {
     }
     const title = input.title ?? item.title;
     const tags = input.tags ?? item.tags;
-    const set: Record<string, unknown> = { title, tags, searchText: `${title} ${tags.join(' ')}`.toLowerCase(), ...(input.purpose && { purpose: input.purpose }), ...(input.campaignId !== undefined && { campaignId: input.campaignId ? new Types.ObjectId(input.campaignId) : null }), ...(body && { body, wordCount: this.words(item.type, body) }) };
+    const objective = input.objective !== undefined ? input.objective : item.objective;
+    const ref = (v: string | null) => (v ? new Types.ObjectId(v) : null);
+    const set: Record<string, unknown> = {
+      title,
+      tags,
+      searchText: `${title} ${tags.join(' ')} ${objective ?? ''}`.toLowerCase(),
+      ...(input.purpose && { purpose: input.purpose }),
+      ...(input.campaignId !== undefined && { campaignId: ref(input.campaignId) }),
+      ...(input.objective !== undefined && { objective: input.objective }),
+      ...(input.audience !== undefined && { audience: input.audience }),
+      ...(input.strategyId !== undefined && { strategyId: ref(input.strategyId) }),
+      ...(input.audienceSegmentId !== undefined && { audienceSegmentId: ref(input.audienceSegmentId) }),
+      ...(input.collectionIds && { collectionIds: [...new Set(input.collectionIds)].map((c) => new Types.ObjectId(c)) }),
+      ...(body && { body, wordCount: this.words(item.type, body) }),
+    };
     const updated = await ContentItemModel.findOneAndUpdate({ _id: item._id, organizationId: item.organizationId, version: input.version }, { $set: set, $inc: { version: 1 } }, { returnDocument: 'after' }).lean<ContentItem>();
     if (!updated) throw Errors.conflict('The content was changed elsewhere (another tab, editor or generation). Reload to continue.');
     // Autosaves keep the latest text; manual saves create a version and a history entry.
@@ -364,7 +487,7 @@ export class ContentStudioService {
 
   // ── Review workflow ────────────────────────────────────────────────────
 
-  async review(req: Request, actor: AiActor, id: string, input: { action: ContentAction; note?: string | undefined; version: number }) {
+  async review(req: Request, actor: AiActor, id: string, input: { action: ContentAction; note?: string | undefined; publishedUrl?: string | undefined; publishedAt?: string | undefined; version: number }) {
     const item = await this.find(actor, id, false);
     const t = CONTENT_TRANSITIONS[input.action];
     if (input.action === 'submit') {
@@ -372,17 +495,26 @@ export class ContentStudioService {
       if (item.generation?.status === 'PENDING') throw Errors.conflict('Generation is still running.');
     } else if (input.action === 'reopen') {
       if (!has(actor.tenant, P.CONTENT_APPROVE) && !has(actor.tenant, P.CONTENT_MANAGE)) throw Errors.forbidden('You cannot reopen approved content');
+    } else if (input.action === 'record_publication') {
+      if (!has(actor.tenant, P.CONTENT_SCHEDULE)) throw Errors.forbidden('You cannot record publications');
     } else if (!has(actor.tenant, P.CONTENT_APPROVE)) throw Errors.forbidden('You do not have permission to review content');
-    if (!t.from.includes(item.status)) throw Errors.conflict(`Content in status ${item.status.toLowerCase().replace('_', ' ')} cannot be ${input.action.replace('_', ' ')}${input.action.endsWith('e') ? 'd' : 'ed'}.`);
+    if (!t.from.includes(item.status)) throw Errors.conflict(`“${CONTENT_ACTION_LABELS[input.action]}” is not available for content that is ${CONTENT_STATUS_LABELS[item.status].toLowerCase()}.`);
     if ((input.action === 'reject' || input.action === 'request_changes') && !input.note) throw Errors.badRequest('Add a note explaining what should change');
     const set: Record<string, unknown> = { status: t.to };
     if (input.action === 'reopen') set.schedule = null;
+    if (input.action === 'record_publication') {
+      const today = todayIn(actor.tenant.organization.timezone || 'UTC');
+      const publishedAt = input.publishedAt ?? item.schedule?.date ?? today;
+      if (publishedAt > today) throw Errors.badRequest('The publication date cannot be in the future. Schedule the content instead.');
+      set.publication = { publishedAt, url: input.publishedUrl ?? null, recordedAt: new Date(), recordedBy: actor.userId, method: 'MANUAL_RECORD' };
+    }
     const updated = await ContentItemModel.findOneAndUpdate({ _id: item._id, organizationId: item.organizationId, status: item.status, version: input.version }, { $set: set, $inc: { version: 1 } }, { returnDocument: 'after' }).lean<ContentItem>();
     if (!updated) throw Errors.conflict('The content changed. Reload and review it again.');
     if (input.action === 'reopen') await ContentCalendarEntryModel.deleteOne({ organizationId: item.organizationId, contentId: item._id });
-    const event: ContentReviewEvent = { submit: 'SUBMITTED', approve: 'APPROVED', reject: 'REJECTED', request_changes: 'CHANGES_REQUESTED', reopen: 'REOPENED' }[input.action] as ContentReviewEvent;
-    await this.event(updated, event, actor.userId, item.status, t.to, input.note ?? null);
-    await this.audit(req, AUDIT_ACTIONS.CONTENT_REVIEW, updated, { action: input.action, from: item.status, to: t.to });
+    const event: ContentReviewEvent = ({ submit: 'SUBMITTED', approve: 'APPROVED', reject: 'REJECTED', request_changes: 'CHANGES_REQUESTED', reopen: 'REOPENED', record_publication: 'PUBLISHED' } as const)[input.action];
+    const note = input.action === 'record_publication' ? [`Published outside the platform on ${updated.publication!.publishedAt}`, updated.publication!.url, input.note].filter(Boolean).join(' · ') : (input.note ?? null);
+    await this.event(updated, event, actor.userId, item.status, t.to, note);
+    await this.audit(req, input.action === 'record_publication' ? AUDIT_ACTIONS.CONTENT_PUBLICATION_RECORD : AUDIT_ACTIONS.CONTENT_REVIEW, updated, { action: input.action, from: item.status, to: t.to });
     return updated;
   }
 
@@ -452,7 +584,35 @@ export class ContentStudioService {
     if (!has(actor.tenant, P.CONTENT_CREATE)) throw Errors.forbidden('You cannot create content');
     const item = await this.find(actor, id);
     const title = `Copy of ${item.title}`.slice(0, 200);
-    const [copy] = await ContentItemModel.create([{ organizationId: item.organizationId, type: item.type, platform: item.platform, format: item.format, purpose: item.purpose, title, searchText: `${title} ${item.tags.join(' ')}`.toLowerCase(), language: item.language, tags: item.tags, campaignId: item.campaignId, ownerId: actor.userId!, createdBy: actor.userId!, body: item.body, inputs: item.inputs, generation: item.generation?.status === 'SUCCEEDED' ? item.generation : null, status: 'DRAFT', wordCount: item.wordCount }]);
+    const { clientRequestId: _c, ...inputs } = (item.inputs ?? {}) as Record<string, unknown>;
+    const [copy] = await ContentItemModel.create([
+      {
+        organizationId: item.organizationId,
+        type: item.type,
+        platform: item.platform,
+        format: item.format,
+        purpose: item.purpose,
+        title,
+        searchText: `${title} ${item.tags.join(' ')} ${item.objective ?? ''}`.toLowerCase(),
+        language: item.language,
+        tags: item.tags,
+        campaignId: item.campaignId,
+        // Lineage and evidence travel with the copy; publication and schedule do not.
+        objective: item.objective ?? null,
+        audience: item.audience ?? null,
+        strategyId: item.strategyId ?? null,
+        audienceSegmentId: item.audienceSegmentId ?? null,
+        briefId: item.briefId ?? null,
+        collectionIds: item.collectionIds ?? [],
+        ownerId: actor.userId!,
+        createdBy: actor.userId!,
+        body: item.body,
+        inputs: item.inputs ? inputs : null,
+        generation: item.generation?.status === 'SUCCEEDED' ? item.generation : null,
+        status: 'DRAFT',
+        wordCount: item.wordCount,
+      },
+    ]);
     const doc = copy!.toObject();
     await ContentVersionModel.create([{ organizationId: doc.organizationId, contentId: doc._id, version: 0, reason: 'CREATED', title, body: doc.body, createdBy: actor.userId }]);
     await this.event(doc, 'DUPLICATED', actor.userId, null, 'DRAFT', `Duplicated from ${item.title}`);
@@ -471,6 +631,9 @@ export class ContentStudioService {
     if (q.campaignId) filter.campaignId = new Types.ObjectId(q.campaignId);
     if (q.ownerId) filter.ownerId = new Types.ObjectId(q.ownerId);
     if (q.tag) filter.tags = q.tag;
+    if (q.collectionId) filter.collectionIds = new Types.ObjectId(q.collectionId);
+    if (q.briefId) filter.briefId = new Types.ObjectId(q.briefId);
+    if (q.strategyId) filter.strategyId = new Types.ObjectId(q.strategyId);
     if (q.q) filter.searchText = { $regex: escapeRegex(q.q.toLowerCase()) };
     const sort: Record<string, 1 | -1> = q.sort === 'title' ? { title: 1 } : q.sort === 'created' ? { createdAt: -1 } : { updatedAt: -1 };
     const [items, total] = await Promise.all([ContentItemModel.find(filter, { body: 0, inputs: 0 }).sort(sort).skip((q.page - 1) * q.limit).limit(q.limit).lean<ContentItem[]>(), ContentItemModel.countDocuments(filter)]);
@@ -677,7 +840,7 @@ export class ContentStudioService {
     const org = actor.tenant.organizationId;
     const today = todayIn(actor.tenant.organization.timezone || 'UTC');
     const since = new Date(Date.now() - 30 * 86_400_000);
-    const [byStatus, byPlatform, byFormat, upcoming, recent, runs, availability, generator, suggestions] = await Promise.all([
+    const [byStatus, byPlatform, byFormat, upcoming, recent, runs, availability, generator, suggestions, pending, briefCounts] = await Promise.all([
       ContentItemModel.aggregate<{ _id: ContentStatus; n: number }>([{ $match: { organizationId: org } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       ContentItemModel.aggregate<{ _id: ContentPlatform; n: number }>([{ $match: { organizationId: org, archivedAt: null } }, { $group: { _id: '$platform', n: { $sum: 1 } } }]),
       ContentItemModel.aggregate<{ _id: ContentFormat; n: number }>([{ $match: { organizationId: org, archivedAt: null } }, { $group: { _id: '$format', n: { $sum: 1 } } }]),
@@ -687,6 +850,8 @@ export class ContentStudioService {
       this.context.build(actor, { type: 'SOCIAL', platform: 'INSTAGRAM', format: 'FEED_POST', topic: '' }).then((c) => c.availability),
       this.ai.orchestrator.availability(org, 'content', 'CONTENT_GENERATE'),
       this.suggestions(actor),
+      ContentItemModel.find({ organizationId: org, archivedAt: null, status: 'PENDING_REVIEW' }, { body: 0, inputs: 0 }).sort({ updatedAt: -1 }).limit(8).lean<ContentItem[]>(),
+      ContentBriefModel.aggregate<{ _id: string; n: number }>([{ $match: { organizationId: org, archivedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
     ]);
     const testMode = this.ctx.ai.providers.status().some((p) => p.provider === 'test');
     const all = byStatus.filter((s) => s._id !== 'ARCHIVED').reduce((n, s) => n + s.n, 0);
@@ -694,6 +859,8 @@ export class ContentStudioService {
       totals: { all, byStatus: Object.fromEntries(CONTENT_STATUSES.map((s) => [s, byStatus.find((x) => x._id === s)?.n ?? 0])), byPlatform: Object.fromEntries(byPlatform.map((x) => [x._id, x.n])), byFormat: Object.fromEntries(byFormat.map((x) => [x._id, x.n])) },
       upcoming: await this.entryDtos(actor, upcoming),
       recent: await this.listDtos(actor, recent),
+      pendingReview: await this.listDtos(actor, pending),
+      briefs: { draft: briefCounts.find((b) => b._id === 'DRAFT')?.n ?? 0, ready: briefCounts.find((b) => b._id === 'READY')?.n ?? 0 },
       activity: runs.map((r) => ({ day: r._id, generations: r.generations, failed: r.failed })),
       intelligence: availability,
       opportunities: suggestions.opportunities,
