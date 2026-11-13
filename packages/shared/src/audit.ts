@@ -131,6 +131,11 @@ export const AUDIT_ACTIONS = {
   CONTENT_VERSION_RESTORE: 'content.version_restore',
   CONTENT_ASSET: 'content.asset',
   CONTENT_SETTINGS_UPDATE: 'content.settings_update',
+  CONTENT_PUBLICATION_RECORD: 'content.publication_record',
+  CONTENT_BRIEF_CREATE: 'content.brief_create',
+  CONTENT_BRIEF_UPDATE: 'content.brief_update',
+  CONTENT_BRIEF_ARCHIVE: 'content.brief_archive',
+  CONTENT_COLLECTION_UPDATE: 'content.collection_update',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -178,5 +183,7 @@ export const AUDIT_RESOURCE_TYPES = [
   'ContentAsset',
   'ContentSettings',
   'ContentCalendarEntry',
+  'ContentBrief',
+  'ContentCollection',
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];

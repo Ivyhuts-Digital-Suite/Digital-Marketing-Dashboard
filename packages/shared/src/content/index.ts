@@ -1,3 +1,4 @@
+import { EVIDENCE_TYPES, INTELLIGENCE_SOURCE_KINDS, INTELLIGENCE_SOURCE_LABELS, type EvidenceType } from '../ai/intelligence';
 /**
  * Content Studio (M11) vocabulary: platforms, formats and their constraints, lifecycle, and the
  * intelligence sources content generation may use. Platform rules are data, so adding a platform
@@ -69,7 +70,7 @@ export const CONTENT_STATUS_LABELS: Record<ContentStatus, string> = {
   ARCHIVED: 'Archived',
 };
 
-export const CONTENT_ACTIONS = ['submit', 'approve', 'reject', 'request_changes', 'reopen'] as const;
+export const CONTENT_ACTIONS = ['submit', 'approve', 'reject', 'request_changes', 'reopen', 'record_publication'] as const;
 export type ContentAction = (typeof CONTENT_ACTIONS)[number];
 /** Review transitions (scheduling and archiving have their own endpoints). */
 export const CONTENT_TRANSITIONS: Record<ContentAction, { from: readonly ContentStatus[]; to: ContentStatus }> = {
@@ -78,35 +79,39 @@ export const CONTENT_TRANSITIONS: Record<ContentAction, { from: readonly Content
   reject: { from: ['PENDING_REVIEW'], to: 'DRAFT' },
   request_changes: { from: ['PENDING_REVIEW'], to: 'CHANGES_REQUESTED' },
   reopen: { from: ['APPROVED', 'SCHEDULED'], to: 'DRAFT' },
+  // The member confirms the content was posted outside the platform (no publishing integration).
+  record_publication: { from: ['APPROVED', 'SCHEDULED'], to: 'PUBLISHED' },
 };
+export const CONTENT_ACTION_LABELS: Record<ContentAction, string> = { submit: 'Submit for review', approve: 'Approve', reject: 'Reject', request_changes: 'Request changes', reopen: 'Reopen as draft', record_publication: 'Record publication' };
 /** Statuses in which content may be edited (edits after approval require reopening). */
 export const EDITABLE_CONTENT_STATUSES: readonly ContentStatus[] = ['DRAFT', 'CHANGES_REQUESTED'];
 
-export const CONTENT_REVIEW_EVENTS = ['CREATED', 'GENERATED', 'EDITED', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CHANGES_REQUESTED', 'REOPENED', 'COMMENT', 'SCHEDULED', 'UNSCHEDULED', 'ARCHIVED', 'RESTORED', 'VERSION_RESTORED', 'DUPLICATED'] as const;
+export const CONTENT_REVIEW_EVENTS = ['CREATED', 'GENERATED', 'EDITED', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CHANGES_REQUESTED', 'REOPENED', 'COMMENT', 'SCHEDULED', 'UNSCHEDULED', 'ARCHIVED', 'RESTORED', 'VERSION_RESTORED', 'DUPLICATED', 'PUBLISHED', 'BRIEF_LINKED'] as const;
 export type ContentReviewEvent = (typeof CONTENT_REVIEW_EVENTS)[number];
 
-/** Intelligence sources the context builder can use. */
-export const CONTENT_SOURCE_KINDS = ['BRAIN', 'RESEARCH', 'STRATEGY', 'ANALYTICS', 'CAMPAIGNS', 'AUDIENCE', 'CRM', 'RECOMMENDATIONS', 'OPTIMIZATION', 'CONTENT_HISTORY', 'CONTENT_PERFORMANCE', 'SETTINGS', 'REFERENCE'] as const;
+/** Context sources for content: the shared intelligence sources plus content-specific ones. */
+export const CONTENT_SOURCE_KINDS = [...INTELLIGENCE_SOURCE_KINDS, 'BRIEF', 'CONTENT_HISTORY', 'CONTENT_PERFORMANCE', 'SETTINGS', 'REFERENCE'] as const;
 export type ContentSourceKind = (typeof CONTENT_SOURCE_KINDS)[number];
 export const CONTENT_SOURCE_LABELS: Record<ContentSourceKind, string> = {
-  BRAIN: 'Marketing Brain',
-  RESEARCH: 'Research',
-  STRATEGY: 'Strategy',
-  ANALYTICS: 'Analytics Intelligence',
-  CAMPAIGNS: 'Campaign performance',
-  AUDIENCE: 'Audience Intelligence',
-  CRM: 'CRM outcomes',
-  RECOMMENDATIONS: 'Recommendations',
-  OPTIMIZATION: 'Optimization',
+  ...INTELLIGENCE_SOURCE_LABELS,
+  BRIEF: 'Content brief',
   CONTENT_HISTORY: 'Previous content',
   CONTENT_PERFORMANCE: 'Content performance',
-  SETTINGS: 'Content settings',
+  SETTINGS: 'Brand guidelines',
   REFERENCE: 'Reference material (member-provided)',
 };
 
-/** How a context item is supported. */
-export const CONTEXT_EVIDENCE_TYPES = ['VERIFIED_FACT', 'UNVERIFIED_FACT', 'CALCULATION', 'EXTERNAL_RESEARCH', 'APPROVED_PLAN', 'ESTIMATE', 'AI_HYPOTHESIS', 'MEMBER_INPUT'] as const;
-export type ContextEvidenceType = (typeof CONTEXT_EVIDENCE_TYPES)[number];
+/** How a context item is supported (alias of the shared evidence vocabulary). */
+export const CONTEXT_EVIDENCE_TYPES = EVIDENCE_TYPES;
+export type ContextEvidenceType = EvidenceType;
+
+/** Content briefs: the planning record content is generated or drafted from. */
+export const CONTENT_BRIEF_STATUSES = ['DRAFT', 'READY', 'ARCHIVED'] as const;
+export type ContentBriefStatus = (typeof CONTENT_BRIEF_STATUSES)[number];
+export const CONTENT_BRIEF_STATUS_LABELS: Record<ContentBriefStatus, string> = { DRAFT: 'Draft', READY: 'Ready', ARCHIVED: 'Archived' };
+export const CONTENT_TONES = ['PROFESSIONAL', 'FRIENDLY', 'CONVERSATIONAL', 'AUTHORITATIVE', 'PLAYFUL', 'INSPIRATIONAL', 'EMPATHETIC'] as const;
+export type ContentTone = (typeof CONTENT_TONES)[number];
+export const CONTENT_TONE_LABELS: Record<ContentTone, string> = { PROFESSIONAL: 'Professional', FRIENDLY: 'Friendly', CONVERSATIONAL: 'Conversational', AUTHORITATIVE: 'Authoritative', PLAYFUL: 'Playful', INSPIRATIONAL: 'Inspirational', EMPATHETIC: 'Empathetic' };
 
 /** Sections a social item can regenerate individually. */
 export const SOCIAL_SECTIONS = ['hook', 'caption', 'cta', 'hashtags', 'slides', 'scenes', 'frames', 'creativeDirection', 'imagePrompt'] as const;
@@ -120,7 +125,7 @@ export type ContentAssetKind = (typeof CONTENT_ASSET_KINDS)[number];
 export const CONTENT_ASSET_STATUSES = ['PROMPT_ONLY', 'PENDING', 'GENERATED', 'FAILED'] as const;
 export type ContentAssetStatus = (typeof CONTENT_ASSET_STATUSES)[number];
 
-export const CONTENT_LIMITS = { maxTags: 15, maxTitleChars: 200, maxBlogWords: 4000, minBlogWords: 300, maxReferenceChars: 8000, maxReferenceUrls: 5, maxVersions: 100 } as const;
+export const CONTENT_LIMITS = { maxTags: 15, maxTitleChars: 200, maxBlogWords: 4000, minBlogWords: 300, maxReferenceChars: 8000, maxReferenceUrls: 5, maxVersions: 100, maxKeyMessages: 8, maxCollections: 100, maxCollectionsPerItem: 10, maxBriefEvidence: 25, maxGenerationsPerMemberPerDay: 60, idempotencyWindowMinutes: 60 } as const;
 
 /** Allowed blog HTML (sanitized on the server and again before rendering). */
 export const CONTENT_HTML_TAGS = ['h2', 'h3', 'p', 'ul', 'ol', 'li', 'strong', 'em', 'a', 'br', 'blockquote'] as const;

@@ -1,6 +1,9 @@
 import type {
   ContentAssetKind,
   ContentAssetStatus,
+  ContentBriefStatus,
+  ContentTone,
+  SearchIntent,
   ContentFormat,
   ContentPlatform,
   ContentPurpose,
@@ -65,7 +68,17 @@ export interface ContentItemDto {
   archivedAt: IsoDate | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
-  allowed: { edit: boolean; generate: boolean; submit: boolean; review: boolean; schedule: boolean; archive: boolean; restore: boolean; reopen: boolean };
+  /** Lineage retained on every item: why it exists and who it is for. */
+  objective: string | null;
+  audience: string | null;
+  strategy: { id: string; title: string } | null;
+  audienceSegment: { id: string; name: string } | null;
+  brief: { id: string; title: string } | null;
+  collections: Array<{ id: string; name: string }>;
+  /** Provenance of the content: generation sources, or the brief's evidence snapshot for manual drafts. */
+  evidence: ContextSourceDto[];
+  publication: { publishedAt: string; url: string | null; recordedAt: IsoDate; recordedBy: { id: string; name: string } | null; method: 'MANUAL_RECORD' } | null;
+  allowed: { edit: boolean; generate: boolean; submit: boolean; review: boolean; schedule: boolean; archive: boolean; restore: boolean; reopen: boolean; recordPublication: boolean };
 }
 
 export interface ContentListItemDto {
@@ -80,6 +93,9 @@ export interface ContentListItemDto {
   campaign: { id: string; name: string } | null;
   generationStatus: 'PENDING' | 'SUCCEEDED' | 'FAILED' | null;
   scheduleDate: string | null;
+  objective: string | null;
+  briefId: string | null;
+  collectionIds: string[];
   archivedAt: IsoDate | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
@@ -162,6 +178,9 @@ export interface ContentOverviewDto {
   totals: { all: number; byStatus: Partial<Record<ContentStatus, number>>; byPlatform: Partial<Record<ContentPlatform, number>>; byFormat: Partial<Record<ContentFormat, number>> };
   upcoming: CalendarEntryDto[];
   recent: ContentListItemDto[];
+  /** Items waiting for review (newest first) and brief counts, for the production pipeline. */
+  pendingReview: ContentListItemDto[];
+  briefs: { draft: number; ready: number };
   activity: Array<{ day: string; generations: number; failed: number }>;
   intelligence: ContextAvailabilityDto[];
   opportunities: ContentSuggestionDto[];
@@ -189,4 +208,66 @@ export interface ContentSettingsDto {
   timezone: string;
   version: number;
   updatedAt: IsoDate | null;
+}
+
+export interface ContentBriefDto {
+  id: string;
+  title: string;
+  status: ContentBriefStatus;
+  objective: string;
+  purpose: ContentPurpose;
+  platform: ContentPlatform;
+  format: ContentFormat;
+  topic: string | null;
+  audience: string | null;
+  audienceSegment: { id: string; name: string } | null;
+  campaign: { id: string; name: string } | null;
+  strategy: { id: string; title: string } | null;
+  productItem: { id: string; title: string } | null;
+  researchIds: string[];
+  keyMessages: string[];
+  tone: ContentTone | null;
+  toneNotes: string | null;
+  cta: string | null;
+  language: string;
+  keywords: string[];
+  searchIntent: SearchIntent | null;
+  wordCount: number | null;
+  length: 'SHORT' | 'MEDIUM' | 'LONG' | null;
+  notes: string | null;
+  /** Evidence snapshot collected from the organization's intelligence (deterministic, no AI). */
+  evidence: ContextSourceDto[];
+  evidenceAvailability: ContextAvailabilityDto[];
+  evidenceCollectedAt: IsoDate | null;
+  contextVersion: string | null;
+  contentCount: number;
+  owner: { id: string; name: string } | null;
+  version: number;
+  archivedAt: IsoDate | null;
+  createdAt: IsoDate;
+  updatedAt: IsoDate;
+  allowed: { edit: boolean; generate: boolean; draft: boolean; archive: boolean };
+}
+
+export interface ContentBriefListItemDto {
+  id: string;
+  title: string;
+  status: ContentBriefStatus;
+  objective: string;
+  platform: ContentPlatform;
+  format: ContentFormat;
+  strategy: { id: string; title: string } | null;
+  evidenceCount: number;
+  contentCount: number;
+  owner: { id: string; name: string } | null;
+  updatedAt: IsoDate;
+}
+
+export interface ContentCollectionDto {
+  id: string;
+  name: string;
+  description: string | null;
+  itemCount: number;
+  version: number;
+  createdAt: IsoDate;
 }
