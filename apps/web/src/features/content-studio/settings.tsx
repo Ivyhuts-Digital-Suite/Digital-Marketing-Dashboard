@@ -46,6 +46,9 @@ function Form({ s }: { s: ContentSettingsDto }) {
     defaultCta: s.defaultCta ?? '',
     alwaysHashtags: s.alwaysHashtags.join(' '),
     timezone: s.timezone,
+    brandColors: s.brandColors.join(' '),
+    typography: s.typography ?? '',
+    imageStyle: s.imageStyle ?? '',
     cadence: Object.fromEntries(CONTENT_PLATFORMS.map((p) => [p, String(s.cadence[p] ?? '')])) as Record<ContentPlatform, string>,
   });
   const [errors, setErrors] = useState<{ fields: Record<string, string>; message: string } | null>(null);
@@ -71,6 +74,9 @@ function Form({ s }: { s: ContentSettingsDto }) {
               alwaysHashtags: f.alwaysHashtags.split(/[\s,]+/).map((h) => h.trim()).filter(Boolean),
               cadence: Object.fromEntries(Object.entries(f.cadence).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)])),
               timezone: f.timezone,
+              brandColors: f.brandColors.split(/[\s,]+/).map((c) => c.trim()).filter(Boolean),
+              typography: f.typography,
+              imageStyle: f.imageStyle,
               version: s.version,
             });
           } catch (err) {
@@ -93,6 +99,13 @@ function Form({ s }: { s: ContentSettingsDto }) {
               <Field label="Default language" error={errors?.fields.defaultLanguage}>{(p) => <Input {...p} maxLength={5} value={f.defaultLanguage} onChange={(e) => setF({ ...f, defaultLanguage: e.target.value })} />}</Field>
               <Field label="Always-include hashtags" hint="Space separated, up to 10" error={errors?.fields.alwaysHashtags}>{(p) => <Input {...p} value={f.alwaysHashtags} onChange={(e) => setF({ ...f, alwaysHashtags: e.target.value })} />}</Field>
               <Field label="Calendar time zone" error={errors?.fields.timezone}>{(p) => <Input {...p} maxLength={64} value={f.timezone} onChange={(e) => setF({ ...f, timezone: e.target.value })} />}</Field>
+            </div>
+          </Section>
+          <Section title="Visual identity" description="Used when generating images: brand colours, typography direction and image style. Logos are never generated.">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Brand colours" hint="Hex codes, e.g. #1A73E8 #F4B400" error={errors?.fields.brandColors}>{(p) => <Input {...p} value={f.brandColors} onChange={(e) => setF({ ...f, brandColors: e.target.value })} />}</Field>
+              <Field label="Typography" error={errors?.fields.typography}>{(p) => <Input {...p} maxLength={200} value={f.typography} onChange={(e) => setF({ ...f, typography: e.target.value })} placeholder="e.g. bold geometric sans-serif headlines" />}</Field>
+              <Field label="Image style" className="sm:col-span-2" error={errors?.fields.imageStyle}>{(p) => <textarea {...p} rows={2} maxLength={500} className={textarea} value={f.imageStyle} onChange={(e) => setF({ ...f, imageStyle: e.target.value })} placeholder="e.g. natural light photography of real people, warm tones" />}</Field>
             </div>
           </Section>
           <Section title="Posting cadence" description="Posts per week per platform, used by the calendar planner. Leave empty for platforms you do not use.">

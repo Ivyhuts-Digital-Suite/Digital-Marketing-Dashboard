@@ -15,7 +15,22 @@ import { useAi, useAiMutation } from '@/features/ai/api';
 import { AiNoAccess, GenerationMeta } from '@/features/ai/shared';
 
 const CLAIM_TONE: Record<ChatClaimKind, BadgeTone> = { FACT: 'success', CALCULATION: 'primary', RESEARCH: 'neutral', HYPOTHESIS: 'warning' };
-const STARTERS = ['How did spend and platform leads change in the last 30 days?', 'Which campaigns bring CRM leads that convert into won deals?', 'What are the current optimization opportunities?', 'Which lead sources qualify best?'];
+const STARTERS = ['Why did my campaigns perform the way they did last month?', 'What are my competitors advertising?', 'Which market trends are relevant to my business?', 'What content should I publish next?', 'Which lead sources qualify best?', 'How do I use the Command Center?'];
+
+/** Proposed workflows open the normal form pre-filled; the member reviews and confirms there. */
+function actionHref(a: ChatMessageDto['actions'][number]) {
+  const q = (o: Record<string, string>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString();
+  switch (a.type) {
+    case 'CREATE_STRATEGY':
+      return `/intelligence/strategy?${q({ new: '1', title: a.title, objective: a.objective })}`;
+    case 'CREATE_BRIEF':
+      return `/content-studio/briefs/new?${q({ topic: a.topic || a.title })}`;
+    case 'PLAN_VIDEO':
+      return `/content-studio/video?${q({ new: '1', title: a.title, topic: a.topic, objective: a.objective })}`;
+    case 'SCAN_TRENDS':
+      return `/intelligence/trends?${q({ topic: a.topic || a.title })}`;
+  }
+}
 
 function Answer({ m, onFollowUp }: { m: ChatMessageDto; onFollowUp: (q: string) => void }) {
   if (m.status === 'PENDING') return <p className="flex items-center gap-2 text-sm text-muted" role="status"><LoaderCircle className="size-4 animate-spin" aria-hidden /> Looking up your data and writing the answer…</p>;
@@ -40,6 +55,12 @@ function Answer({ m, onFollowUp }: { m: ChatMessageDto; onFollowUp: (q: string) 
         </details>
       )}
       {m.links.length > 0 && <div className="flex flex-wrap gap-2">{m.links.map((l) => <Link key={l.href} href={l.href} className="text-sm text-primary hover:underline">{l.label}</Link>)}</div>}
+      {m.actions.length > 0 && (
+        <div className="rounded-lg border border-primary/20 bg-primary-soft p-3">
+          <p className="mb-2 text-xs text-muted">Suggested next steps — nothing has been created. Review the details before confirming.</p>
+          <div className="flex flex-wrap gap-2">{m.actions.map((a, i) => <Link key={i} href={actionHref(a)} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover">{a.label}</Link>)}</div>
+        </div>
+      )}
       {m.followUps.length > 0 && <div className="flex flex-wrap gap-2">{m.followUps.map((f) => <button key={f} type="button" onClick={() => onFollowUp(f)} className="rounded-full border border-border px-3 py-1 text-xs hover:bg-surface-hover">{f}</button>)}</div>}
       {m.meta && <GenerationMeta meta={m.meta} />}
     </div>

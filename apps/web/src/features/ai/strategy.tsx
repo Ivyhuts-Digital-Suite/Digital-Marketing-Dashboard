@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Download, Plus, Target } from 'lucide-react';
 import { useState } from 'react';
 import type { AiPage, ResearchReportDto, StrategyDto } from '@mp/types';
@@ -15,14 +15,15 @@ import { Alert, Badge, Card, CardHeader } from '@/components/ui/primitives';
 import { EmptyState, ErrorState, LoadingState, TableSkeleton } from '@/components/ui/states';
 import { dateTimeShort, errorMessage } from '@/features/crm/presentation';
 import { downloadText, useAi, useAiMutation } from './api';
+import { useApiMutation } from '@/features/intelligence/api';
 import { AiNoAccess, AiTabs, GenerationMeta, ProviderNotice, SectionList, StatusBadge, TaskProgress, useAgentAvailable } from './shared';
 
 const textarea = 'block w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30';
 
-function StrategyForm({ open, onClose }: { open: boolean; onClose: () => void }) {
+function StrategyForm({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: { title: string; objective: string } }) {
   const router = useRouter();
   const research = useAi<AiPage<ResearchReportDto>>(open ? '/ai/research?limit=50' : null, 'ai:read');
-  const [form, setForm] = useState({ title: '', objective: '', audience: '', channels: '', horizonMonths: '3', budgetNote: '', researchIds: [] as string[] });
+  const [form, setForm] = useState({ title: initial?.title ?? '', objective: initial?.objective ?? '', audience: '', channels: '', horizonMonths: '3', budgetNote: '', researchIds: [] as string[] });
   const [taskId, setTaskId] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ fields: Record<string, string>; message: string } | null>(null);
   const create = useAiMutation((body: Record<string, unknown>) => ({ path: '/ai/strategies', method: 'POST', body }));
@@ -95,7 +96,8 @@ export function StrategyListPage() {
   const { can } = useWorkspace();
   const [status, setStatus] = useState('');
   const list = useAi<AiPage<StrategyDto>>(`/ai/strategies?limit=50${status ? `&status=${status}` : ''}`, 'ai:read', { keepPrevious: true });
-  const [creating, setCreating] = useState(false);
+  const params = useSearchParams();
+  const [creating, setCreating] = useState(params.get('new') === '1');
   const available = useAgentAvailable('strategy');
   if (!can('ai:read')) return <AiNoAccess title="Strategy" />;
   return (
@@ -146,7 +148,7 @@ export function StrategyListPage() {
           </ul>
         )}
       </Card>
-      <StrategyForm open={creating} onClose={() => setCreating(false)} />
+      <StrategyForm open={creating} onClose={() => setCreating(false)} initial={{ title: params.get('title') ?? '', objective: params.get('objective') ?? '' }} />
     </PageContainer>
   );
 }
@@ -169,6 +171,9 @@ export function StrategyDetailPage({ id }: { id: string }) {
   const [taskId, setTaskId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const decide = useAiMutation((b: { action: string; version: number; note?: string }) => ({ path: `/ai/strategies/${id}/decision`, method: 'POST', body: b }));
+  const reviewed = useApiMutation(() => ({ path: `/intelligence/outdated/strategy/${id}/clear`, method: 'POST', body: {} }));
+  const plan = useApiMutation(() => ({ path: '/content-studio/plans', method: 'POST', body: { strategyId: id } }));
+  const [planResult, setPlanResult] = useState<string | null>(null);
   const revise = useAiMutation((b: { instructions: string; version: number }) => ({ path: `/ai/strategies/${id}/revise`, method: 'POST', body: b }));
   if (!can('ai:read')) return <AiNoAccess title="Strategy" />;
   if (query.isPending) return <LoadingState />;
@@ -196,6 +201,30 @@ export function StrategyDetailPage({ id }: { id: string }) {
       />
       <AiTabs />
       <Alert tone="info" className="mb-4">Advisory document. Nothing in it has been executed. KPI targets and expected outcomes are estimates, not guarantees.</Alert>
+      {s.outdated && (
+        <Alert tone="warning" title="This strategy may be outdated" className="mb-4">
+          <span className="block">New information arrived after it was written: {s.outdated.reasons.slice(-4).map((r) => r.summary).join('; ')}. The strategy itself was not changed.</span>
+          {(can('ai:recommendations_review') || can('ai:strategy_manage')) && (
+            <span className="mt-2 flex flex-wrap gap-2">
+              {can('ai:strategy_manage') && <Button size="sm" variant="secondary" onClick={() => setRevising(true)}>Revise with the latest data</Button>}
+              <Button size="sm" variant="ghost" loading={reviewed.isPending} onClick={() => reviewed.mutate(undefined)}>Mark as reviewed</Button>
+            </span>
+          )}
+        </Alert>
+      )}
+      {s.status === 'ACCEPTED' && can('content:create') && (
+        <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <span className="text-sm">
+            <span className="block font-medium">Turn this strategy into content</span>
+            <span className="text-muted">Creates draft briefs from the content pillars, video, social and SEO recommendations — each linked to this strategy with its evidence. No AI is used.</span>
+          </span>
+          <span className="flex items-center gap-2">
+            {planResult && <Link href="/content-studio/briefs" className="text-sm text-primary hover:underline">{planResult}</Link>}
+            <Button size="sm" loading={plan.isPending} onClick={() => plan.mutate(undefined, { onSuccess: (r) => { const x = r as { created: unknown[]; skipped: unknown[] }; setPlanResult(`${x.created.length} brief(s) created${x.skipped.length ? `, ${x.skipped.length} already existed` : ''}`); } })}>Plan content</Button>
+          </span>
+        </Card>
+      )}
+      {plan.isError && <Alert tone="danger" className="mb-4">{errorMessage(plan.error)}</Alert>}
       {decide.isError && <Alert tone="danger" className="mb-4">{errorMessage(decide.error)}</Alert>}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Card className="space-y-5 px-5 py-5">
@@ -204,6 +233,15 @@ export function StrategyDetailPage({ id }: { id: string }) {
           <Section title="Current situation"><p className="whitespace-pre-wrap">{c.currentSituation}</p></Section>
           <Section title="Target audience"><p>{c.targetAudience}</p></Section>
           <Section title="Positioning"><p>{c.positioning}</p></Section>
+          {c.historicalPerformance && <Section title="Historical performance"><p className="whitespace-pre-wrap">{c.historicalPerformance}</p></Section>}
+          {c.competitorAnalysis && (c.competitorAnalysis.summary || c.competitorAnalysis.differentiation) && (
+            <Section title="Competitor analysis">
+              <p className="whitespace-pre-wrap">{c.competitorAnalysis.summary}</p>
+              {c.competitorAnalysis.differentiation && <p className="mt-1"><strong>Differentiation:</strong> {c.competitorAnalysis.differentiation}</p>}
+              {c.competitorAnalysis.evidenceIds.length > 0 && <span className="text-xs text-muted">(evidence {c.competitorAnalysis.evidenceIds.join(', ')})</span>}
+            </Section>
+          )}
+          {(c.industryOpportunities?.length ?? 0) > 0 && <Section title="Industry opportunities"><ul className="space-y-1">{c.industryOpportunities!.map((o, i) => <li key={i}><strong>{o.opportunity}</strong> — {o.whyItMatters} {o.evidenceIds.length > 0 && <span className="text-xs text-muted">(evidence {o.evidenceIds.join(', ')})</span>}</li>)}</ul></Section>}
           <Section title="Channel strategy">
             <ul className="space-y-2">
               {c.channelStrategy.map((ch, i) => (
@@ -213,6 +251,20 @@ export function StrategyDetailPage({ id }: { id: string }) {
           </Section>
           <SectionList title="Campaign objectives" items={c.campaignObjectives} />
           <Section title="Campaign themes"><ul className="space-y-1">{c.campaignThemes.map((t, i) => <li key={i}><strong>{t.theme}</strong> — {t.description}</li>)}</ul></Section>
+          {(c.paidCampaignPlans?.length ?? 0) > 0 && <Section title="Paid campaign plans"><ul className="space-y-2">{c.paidCampaignPlans!.map((pl, i) => <li key={i}><strong>{pl.name}</strong> ({pl.channel}, {pl.budgetShare}) — {pl.objective}. Audience: {pl.audience}. Message: {pl.message} {pl.evidenceIds.length > 0 && <span className="text-xs text-muted">(evidence {pl.evidenceIds.join(', ')})</span>}</li>)}</ul></Section>}
+          {(c.organicPlan?.length ?? 0) > 0 && <Section title="Organic plan"><ul className="space-y-1">{c.organicPlan!.map((o, i) => <li key={i}><strong>{o.channel}</strong> ({o.cadence}) — {o.approach}</li>)}</ul></Section>}
+          {(c.contentPillars?.length ?? 0) > 0 && <Section title="Content pillars"><ul className="space-y-2">{c.contentPillars!.map((pl, i) => <li key={i}><strong>{pl.pillar}</strong> — {pl.description} <span className="block text-xs text-muted">Audience: {pl.audience} · formats: {pl.formats.join(', ')} · topics: {pl.topics.join('; ')}{pl.evidenceIds.length ? ` · evidence ${pl.evidenceIds.join(', ')}` : ''}</span></li>)}</ul></Section>}
+          {(c.videoRecommendations?.length ?? 0) > 0 && <Section title="Video recommendations"><ul className="space-y-1">{c.videoRecommendations!.map((v, i) => <li key={i}><strong>{v.concept}</strong> ({v.format}) — {v.purpose}</li>)}</ul></Section>}
+          {(c.socialRecommendations?.length ?? 0) > 0 && <Section title="Image and social recommendations"><ul className="space-y-1">{c.socialRecommendations!.map((v, i) => <li key={i}>{v.idea} <span className="text-xs text-muted">({v.platform}, {v.format})</span></li>)}</ul></Section>}
+          {c.seoStrategy && (c.seoStrategy.focusTopics.length > 0 || c.seoStrategy.notes) && (
+            <Section title="SEO and blog strategy">
+              {c.seoStrategy.focusTopics.length > 0 && <p><strong>Focus topics:</strong> {c.seoStrategy.focusTopics.join(' · ')}</p>}
+              {c.seoStrategy.keywordThemes.length > 0 && <p><strong>Keyword themes:</strong> {c.seoStrategy.keywordThemes.join(' · ')}</p>}
+              {c.seoStrategy.contentGaps.length > 0 && <p><strong>Content gaps:</strong> {c.seoStrategy.contentGaps.join(' · ')}</p>}
+              {c.seoStrategy.notes && <p className="text-muted">{c.seoStrategy.notes}</p>}
+              <p className="text-xs text-muted">No search volumes or rankings are claimed; keyword data needs a search console or keyword tool integration.</p>
+            </Section>
+          )}
           <Section title="Budget allocation (suggestion)"><ul className="space-y-1">{c.budgetAllocation.map((b, i) => <li key={i}><strong>{b.channel}</strong>: {b.share} — {b.rationale}</li>)}</ul></Section>
           <Section title="KPI targets (estimates)">
             <ul className="space-y-1">{c.kpiTargets.map((k, i) => <li key={i}><Badge tone="warning" className="mr-1">Estimate</Badge><strong>{k.kpi}</strong>: {k.target} <span className="text-xs text-muted">— basis: {k.basis}</span></li>)}</ul>
@@ -221,6 +273,7 @@ export function StrategyDetailPage({ id }: { id: string }) {
           <SectionList title="Risks" items={c.risks} />
           <SectionList title="Assumptions" items={c.assumptions} />
           <Section title="Measurement plan"><p className="whitespace-pre-wrap">{c.measurementPlan}</p></Section>
+          {c.reasoning && <Section title="Why this strategy"><p className="whitespace-pre-wrap">{c.reasoning}</p></Section>}
           <Section title="Expected outcomes">
             <ul className="space-y-1">{c.expectedOutcomes.map((o, i) => <li key={i}><Badge tone="warning" className="mr-1">{o.label === 'ESTIMATE' ? 'Estimate' : 'Hypothesis'}</Badge>{o.outcome}</li>)}</ul>
           </Section>

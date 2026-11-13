@@ -17,6 +17,7 @@ import { Alert, Badge } from '@/components/ui/primitives';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { ConfirmDialog, dateTimeShort, errorMessage } from '@/features/crm/presentation';
 import { useCollections, useCs, useCsMutation, useItem, useOverview } from './api';
+import { ImageAssets } from './assets';
 import { countWords, HtmlPreview, RichText } from './rich-text';
 import { ContentNoAccess, ContentStatusBadge, dateShort, EvidenceList, GenerationStatus, GeneratorNotice, Section, textarea, Warning } from './shared';
 
@@ -202,6 +203,7 @@ function Workspace({ item }: { item: ContentItemDto }) {
           <aside className="space-y-4">
             <ReviewPanel item={item} version={version} dirty={dirty} act={act} busy={post.isPending} />
             <Lineage item={item} draft={draft} editable={editable} onCollections={(ids) => update({ collectionIds: ids })} />
+            <ImageAssets item={item} />
             <Section title="Actions">
               <div className="flex flex-wrap gap-2">
                 {item.allowed.generate && generatorOk && item.inputs && item.type === 'SOCIAL' && (

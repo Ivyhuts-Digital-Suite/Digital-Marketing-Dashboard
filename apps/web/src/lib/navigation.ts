@@ -1,5 +1,9 @@
 import {
   Activity,
+  Clapperboard,
+  Compass,
+  Radar,
+  TrendingUp,
   BellRing,
   Bot,
   Brain,
@@ -59,7 +63,8 @@ export interface NavSection {
   items: NavItem[];
 }
 
-export const NAVIGATION: NavSection[] = [
+/** Catalog of every module (grouped by original area); the sidebar is built from it by journey stage. */
+const MODULES: NavSection[] = [
   {
     title: 'Overview',
     items: [
@@ -370,6 +375,42 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
   {
+    title: 'New',
+    items: [
+      {
+        title: 'Command Center',
+        href: '/command-center',
+        icon: Compass,
+        status: 'available',
+        description: 'Marketing performance, competitors, trends, strategy, content and what needs attention — with evidence.',
+      },
+      {
+        title: 'Competitors',
+        href: '/intelligence/competitors',
+        icon: Radar,
+        status: 'available',
+        permission: PERMISSIONS.INTELLIGENCE_READ,
+        description: 'Competitor profiles, public-source scans and Ad Library history.',
+      },
+      {
+        title: 'Market Trends',
+        href: '/intelligence/trends',
+        icon: TrendingUp,
+        status: 'available',
+        permission: PERMISSIONS.INTELLIGENCE_READ,
+        description: 'Industry and customer trends with dated evidence, tracked over time.',
+      },
+      {
+        title: 'Video Production',
+        href: '/content-studio/video',
+        icon: Clapperboard,
+        status: 'available',
+        permission: PERMISSIONS.CONTENT_READ,
+        description: 'SOP-governed vertical videos: plan, QA, Remotion render and review.',
+      },
+    ],
+  },
+  {
     title: 'Workspace',
     items: [
       {
@@ -404,6 +445,25 @@ export const NAVIGATION: NavSection[] = [
       },
     ],
   },
+];
+
+const BY_HREF = new Map(MODULES.flatMap((s) => s.items).map((i) => [i.href, i]));
+const pick = (...hrefs: string[]) => hrefs.map((h) => BY_HREF.get(h)).filter((i): i is NavItem => Boolean(i));
+
+/**
+ * Sidebar organised around the marketing journey: Understand → Research → Analyse → Plan → Create
+ * → Measure → Ask. Every existing route keeps its URL.
+ */
+export const NAVIGATION: NavSection[] = [
+  { title: 'Home', items: pick('/command-center', '/dashboard') },
+  { title: 'Understand', items: pick('/intelligence/brain', '/intelligence/audience') },
+  { title: 'Research', items: pick('/intelligence/research', '/intelligence/competitors', '/intelligence/trends') },
+  { title: 'Analyse', items: pick('/marketing-analytics', '/marketing-analytics/alerts', '/campaigns', '/campaigns/google-ads', '/campaigns/meta-ads', '/campaigns/budget', '/intelligence/analytics', '/intelligence/advanced') },
+  { title: 'Plan', items: pick('/intelligence/strategy', '/intelligence/recommendations', '/intelligence/optimization') },
+  { title: 'Create', items: pick('/content-studio', '/content-studio/briefs', '/content-studio/library', '/content-studio/review', '/content-studio/calendar', '/content-studio/video', '/content-studio/settings') },
+  { title: 'Measure', items: pick('/reports', '/reports/scheduled', '/crm', '/crm/leads', '/crm/lead-sources', '/crm/contacts', '/crm/companies', '/crm/deals', '/crm/pipeline', '/crm/activities', '/crm/reports', '/crm/settings') },
+  { title: 'Ask', items: pick('/intelligence/chat', '/intelligence/activity') },
+  { title: 'Workspace', items: pick('/workspace/organizations', '/workspace/team', '/workspace/integrations', '/workspace/settings') },
 ];
 
 const ALL_ITEMS = NAVIGATION.flatMap((section) => section.items.map((item) => ({ section: section.title, item })));

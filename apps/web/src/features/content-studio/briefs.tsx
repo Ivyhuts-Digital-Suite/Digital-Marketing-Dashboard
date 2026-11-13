@@ -299,6 +299,11 @@ function BriefEditor({ brief }: { brief: ContentBriefDto | null }) {
       <div className="space-y-4">
         <GeneratorNotice compact />
         {brief?.archivedAt && <Alert tone="warning" title="This brief is archived">Restore it to edit or create content from it.</Alert>}
+        {brief?.outdated && (
+          <Alert tone="warning" title="This brief may be outdated">
+            {brief.outdated.reasons.slice(-3).map((r) => r.summary).join('; ')}. Refresh the evidence to update it; content already created is not changed.
+          </Alert>
+        )}
         {errors?.message && <Alert tone="danger">{errors.message}</Alert>}
         {notice && <Alert tone="success">{notice}</Alert>}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">

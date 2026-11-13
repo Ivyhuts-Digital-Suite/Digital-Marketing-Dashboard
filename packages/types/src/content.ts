@@ -259,6 +259,8 @@ export interface ContentBriefDto {
   archivedAt: IsoDate | null;
   createdAt: IsoDate;
   updatedAt: IsoDate;
+  /** Set when the strategy or intelligence it depends on changed (M13). */
+  outdated: { since: IsoDate; reasons: Array<{ type: string; summary: string; at: IsoDate }> } | null;
   allowed: { edit: boolean; generate: boolean; draft: boolean; archive: boolean };
 }
 

@@ -29,6 +29,8 @@ describe('navigation', () => {
     expect(matchNavItem('/crm')?.item.title).toBe('CRM Overview');
     expect(matchNavItem('/content-studio/briefs/0123456789abcdef01234567')?.item.title).toBe('Briefs');
     expect(matchNavItem('/content-studio/0123456789abcdef01234567')?.item.title).toBe('Content Studio');
+    expect(matchNavItem('/content-studio/video/0123456789abcdef01234567')?.item.title).toBe('Video Production');
+    expect(matchNavItem('/intelligence/competitors/0123456789abcdef01234567')?.item.title).toBe('Competitors');
     expect(matchNavItem('/nowhere')).toBeUndefined();
   });
 
@@ -37,13 +39,33 @@ describe('navigation', () => {
     expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
     const available = items.filter((i) => i.status === 'available').map((i) => i.href);
     expect(available).toEqual([
+      '/command-center',
       '/dashboard',
+      '/intelligence/brain',
+      '/intelligence/audience',
+      '/intelligence/research',
+      '/intelligence/competitors',
+      '/intelligence/trends',
       '/marketing-analytics',
       '/marketing-analytics/alerts',
       '/campaigns',
       '/campaigns/google-ads',
       '/campaigns/meta-ads',
       '/campaigns/budget',
+      '/intelligence/analytics',
+      '/intelligence/advanced',
+      '/intelligence/strategy',
+      '/intelligence/recommendations',
+      '/intelligence/optimization',
+      '/content-studio',
+      '/content-studio/briefs',
+      '/content-studio/library',
+      '/content-studio/review',
+      '/content-studio/calendar',
+      '/content-studio/video',
+      '/content-studio/settings',
+      '/reports',
+      '/reports/scheduled',
       '/crm',
       '/crm/leads',
       '/crm/lead-sources',
@@ -54,29 +76,15 @@ describe('navigation', () => {
       '/crm/activities',
       '/crm/reports',
       '/crm/settings',
-      '/intelligence/brain',
-      '/intelligence/research',
-      '/intelligence/strategy',
-      '/intelligence/analytics',
-      '/intelligence/recommendations',
-      '/intelligence/activity',
       '/intelligence/chat',
-      '/intelligence/optimization',
-      '/intelligence/audience',
-      '/intelligence/advanced',
-      '/content-studio',
-      '/content-studio/briefs',
-      '/content-studio/library',
-      '/content-studio/review',
-      '/content-studio/calendar',
-      '/content-studio/settings',
-      '/reports',
-      '/reports/scheduled',
+      '/intelligence/activity',
       '/workspace/organizations',
       '/workspace/team',
       '/workspace/integrations',
       '/workspace/settings',
     ]);
+    // The sidebar follows the marketing journey.
+    expect(NAVIGATION.map((s) => s.title)).toEqual(['Home', 'Understand', 'Research', 'Analyse', 'Plan', 'Create', 'Measure', 'Ask', 'Workspace']);
     // No placeholder modules remain in the navigation.
     expect(items.filter((i) => i.status === 'planned')).toEqual([]);
   });

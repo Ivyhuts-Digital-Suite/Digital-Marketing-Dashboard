@@ -34,6 +34,7 @@ export const CS_TABS: Array<{ href: string; label: string; permission: Permissio
   { href: '/content-studio/library', label: 'Library', permission: 'content:read' },
   { href: '/content-studio/review', label: 'Review', permission: 'content:read' },
   { href: '/content-studio/calendar', label: 'Calendar', permission: 'content:read' },
+  { href: '/content-studio/video', label: 'Video', permission: 'content:read' },
   { href: '/content-studio/settings', label: 'Brand guidelines', permission: 'content:read' },
 ];
 

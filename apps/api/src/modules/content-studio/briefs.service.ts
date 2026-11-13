@@ -121,6 +121,7 @@ export class ContentBriefService {
       evidenceCollectedAt: iso(b.evidenceCollectedAt),
       contextVersion: b.contextVersion,
       contentCount: r.count(b._id),
+      outdated: b.outdated ? { since: b.outdated.since.toISOString(), reasons: b.outdated.reasons.map((x) => ({ type: x.type, summary: x.summary, at: x.at.toISOString() })) } : null,
       owner: r.owner(b.ownerId),
       version: b.version,
       archivedAt: iso(b.archivedAt),
