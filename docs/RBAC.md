@@ -94,6 +94,8 @@ SR = Sales Representative, V = Viewer.
 
 Reports (M9): `reports:read` previews, exports, run history and downloads; `reports:manage` saved reports and schedules. Each report section additionally needs the permissions of its data (see [REPORTING.md](REPORTING.md)). Marketing Chat needs `ai:read` + `ai:use`.
 
+Content Studio (M11/M12): `content:read`, `content:create`, `content:update`, `content:delete`, `content:approve`, `content:schedule` (also recording publication), `content:manage`, `content:generate` (plus `ai:use`), `content:assets_manage`, `content:settings_manage`, `content:performance_read`. See the role matrix in [CONTENT_STUDIO.md](CONTENT_STUDIO.md).
+
 Approving an optimization action also requires the campaign permission for that action (`campaigns:budget_update` or `campaigns:pause_resume`); see [OPTIMIZATION_AND_EXECUTION.md](OPTIMIZATION_AND_EXECUTION.md).
 
 AI permissions (M6) and AI document visibility are described in [AI_SECURITY_AND_GOVERNANCE.md](AI_SECURITY_AND_GOVERNANCE.md).

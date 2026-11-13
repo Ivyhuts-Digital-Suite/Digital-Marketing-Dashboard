@@ -231,6 +231,7 @@ apps/web/src/features/reports · features/chat
 
 - Scheduled reports: `report-scheduler` (every 5 minutes) claims due occurrences; `report-runs` queue generates and delivers with leases, per-recipient idempotency and history. See [REPORTING.md](REPORTING.md).
 - Chat answers are AI tasks with read-only tools and cited sources. See [MARKETING_CHAT.md](MARKETING_CHAT.md).
+- Content Studio generation runs as AI tasks (`CONTENT_GENERATE` / `CONTENT_REGENERATE` / `CONTENT_VARIATIONS`) on the shared intelligence context (`ai/context/intelligence-context.service.ts`). See [CONTENT_STUDIO.md](CONTENT_STUDIO.md).
 - Operations, deployment and the security review: [OPERATIONS.md](OPERATIONS.md), [DEPLOYMENT.md](DEPLOYMENT.md), [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
 ## Out of scope (by design)
