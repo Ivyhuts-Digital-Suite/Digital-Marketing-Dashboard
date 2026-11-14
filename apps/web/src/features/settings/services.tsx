@@ -299,7 +299,7 @@ export function ServiceSettingsPage() {
                   {AI_PROVIDERS.map((p) => {
                     const def = SERVICE_DEFINITIONS[aiServiceKey(p)];
                     const dto = byKey.get(def.key);
-                    return dto ? <ServiceCard key={p} def={def} dto={dto} active={data.activeAiProvider === p && effective.provider === p} onActivate={() => actions.activate.mutate(p)} activating={actions.activate.isPending} /> : null;
+                    return dto ? <ServiceCard key={p} def={def} dto={dto} active={data.activeAiProvider === p} onActivate={() => actions.activate.mutate(p)} activating={actions.activate.isPending} /> : null;
                   })}
                 </div>
                 <h3 className="mb-2 mt-6 text-sm font-semibold text-foreground">Provider health</h3>

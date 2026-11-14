@@ -34,7 +34,12 @@ export function createSettingsRouter(ctx: AppContext) {
   const testLimiter: RequestHandler = createRateLimiter('service-test', { windowMs: 60_000, limit: 6, keyGenerator: memberKey }, ctx.redis);
   const services = ctx.services;
 
-  router.get('/', async (req, res) => sendSuccess(res, await services.list(org(req))));
+  router.get('/', async (req, res) => {
+    const data = await services.list(org(req));
+    // With the labeled test provider enabled (tests, isolated reviews) every agent uses it, whatever is saved.
+    if (ctx.ai.providers.test) data.effectiveAi = { provider: 'test', model: 'test-model', source: 'environment', reason: null };
+    sendSuccess(res, data);
+  });
 
   router.get('/ai/health', async (req, res) => {
     const orgId = org(req);

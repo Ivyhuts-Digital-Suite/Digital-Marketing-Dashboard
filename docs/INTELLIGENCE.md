@@ -13,6 +13,7 @@ missing provider is shown as unavailable instead of being filled with generated 
 | Audience intelligence | Lead segments (M8) | `analytics` (M8) |
 | Saved research | Research Agent outputs with sources (M6) | `ai/agents/research.agent.ts` |
 | Competitor intelligence | Public web sources (search provider) and the Meta Ad Library; stored as append-only snapshots | `intelligence/scans.ts`, `intelligence/ad-library.ts` |
+| Brands to Ads workbook | Uploaded, versioned workbook; dated observations by brand, never verified current facts ([MARKET_WORKBOOK.md](MARKET_WORKBOOK.md)) | `market-intelligence` |
 | Market trends | Web search; a trend needs **at least two dated sources** (`TREND_MIN_SOURCES`) and goes stale after 60 days | `intelligence/scans.ts` |
 
 All sources are assembled by the existing `ai/context/intelligence-context.service.ts` (extended,

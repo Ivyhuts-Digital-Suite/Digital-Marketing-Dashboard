@@ -45,6 +45,7 @@ describe('navigation', () => {
       '/intelligence/audience',
       '/intelligence/research',
       '/intelligence/competitors',
+      '/intelligence/market-workbook',
       '/intelligence/trends',
       '/marketing-analytics',
       '/marketing-analytics/alerts',
@@ -81,6 +82,7 @@ describe('navigation', () => {
       '/workspace/organizations',
       '/workspace/team',
       '/workspace/integrations',
+      '/workspace/service-settings',
       '/workspace/settings',
     ]);
     // The sidebar follows the marketing journey.

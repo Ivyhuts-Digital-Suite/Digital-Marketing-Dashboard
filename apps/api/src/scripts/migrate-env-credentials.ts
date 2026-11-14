@@ -31,8 +31,8 @@ async function main() {
   await connectDatabase({ uri: config.database.uri, dbName: config.database.dbName, autoIndex: false, logger });
   const service = new ServiceConfigService({ config, vault: config.tokenVault ? new TokenVault(config.tokenVault.keys) : null, audit: new AuditService(logger), logger });
   const result = await service.importFromEnvironment(new Types.ObjectId(orgArg), SERVICE_KEYS as readonly ServiceKey[], { apply });
-  console.log(JSON.stringify({ organizationId: orgArg, mode: apply ? 'applied' : 'dry-run', services: result }, null, 2));
-  if (!apply) console.log('Nothing was written. Re-run with --apply to copy.');
+  process.stdout.write(`${JSON.stringify({ organizationId: orgArg, mode: apply ? 'applied' : 'dry-run', services: result }, null, 2)}\n`);
+  if (!apply) process.stdout.write('Nothing was written. Re-run with --apply to copy.\n');
   await disconnectDatabase();
 }
 

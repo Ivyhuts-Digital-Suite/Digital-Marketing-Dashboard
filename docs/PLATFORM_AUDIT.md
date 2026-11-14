@@ -15,6 +15,9 @@
 | Command Center + "Why am I seeing this?" (M13) | New | [COMMAND_CENTER.md](COMMAND_CENTER.md) |
 | Video production (M13) | New | [VIDEO_PRODUCTION.md](VIDEO_PRODUCTION.md) |
 | Object storage (local / S3) (M13) | New | SigV4 without SDK |
+| Dashboard-managed credentials, one active AI provider, per-organization Google/Meta apps (M14) | New | [SERVICE_SETTINGS.md](SERVICE_SETTINGS.md) |
+| Brands to Ads workbook ingestion (M14) | New | [MARKET_WORKBOOK.md](MARKET_WORKBOOK.md) |
+| IVYHUTS SOP v2.0 enforcement + source document (M14) | Extended | [VIDEO_PRODUCTION.md](VIDEO_PRODUCTION.md) |
 | Organic content performance, publishing to social/blog | **Not implemented** | Publication is recorded manually |
 | Voice-over, stock footage | **Not implemented** | |
 
@@ -25,6 +28,7 @@
  Forms / lead ads ────► Leads + CRM (M4/5)┼─► Campaign intelligence ─┐
  Marketing Brain (M6) ────────────────────┤                          │
  Research agent ─► saved research ────────┤                          ├─► intelligence context ─► Strategy ─► Content plan ─► Briefs ─► Content / images / video
+ Brands to Ads workbook ─► records (W) ──┤
  Search + Ad Library ─► competitor snaps ─┤                          │                    │
  Search ─► trends (≥2 dated sources) ─────┘                          │                    └─► Marketing Chat (read-only tools, actions → forms)
                                                                      └─► Command Center
@@ -40,14 +44,16 @@ permissions, and the target endpoint checks them again.
 
 ## Credentials and approvals still needed
 
+Credentials are entered in **Workspace → Integration & AI settings** (no `.env` edit), except infrastructure secrets.
+
 | Feature | Needs |
 |---|---|
-| All AI features | One AI provider key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GOOGLE_GEMINI_API_KEY`) and `AI_PRICING` for cost tracking |
-| Competitor and trend scans, research | `RESEARCH_SEARCH_PROVIDER` + `TAVILY_API_KEY` or `BRAVE_SEARCH_API_KEY` |
-| Meta Ad Library | `META_AD_LIBRARY_ACCESS_TOKEN` from a Meta developer account with identity verification |
-| Image generation | `IMAGE_PROVIDER=openai` + `OPENAI_API_KEY` with image access (organization verification may be required for `gpt-image-1`) |
-| Production file storage | `STORAGE_PROVIDER=s3` + bucket and keys (or an S3-compatible endpoint) |
+| All AI features | One AI provider key and model, selected as the active provider; `AI_PRICING` (server) for cost tracking |
+| Competitor and trend scans, research | A Tavily or Brave key |
+| Meta Ad Library | An access token from a Meta developer account with identity verification |
+| Image generation | An OpenAI key with image access (organization verification may be required for `gpt-image-1`) |
+| Production file storage | S3-compatible bucket, region, keys (or the local directory on a single server) |
+| Google Ads / Meta | Your OAuth client + developer token / Meta app, with the redirect URIs and webhook URL shown on the page registered |
 | Video rendering | `VIDEO_RENDER_ENABLED=true`, Chrome Headless Shell on the render host, Remotion company license if applicable |
-| IVYHUTS SOP | The real `IVYHUTS_VIDEO_PRODUCTION_SOP_v2.0.pdf` to check the template against |
-
-All values go in the server `.env` only; none are exposed to the web bundle.
+| IVYHUTS SOP | Attach `IVYHUTS_VIDEO_PRODUCTION_SOP_v2.0.pdf` to the SOP; supply the approved logo, fonts, footage and voice-over |
+| Market workbook | Upload the real `Brands to Ads.xlsx` and review the per-sheet import report |

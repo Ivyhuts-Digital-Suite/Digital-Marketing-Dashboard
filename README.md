@@ -136,6 +136,7 @@ docs/         Architecture and convention documentation
 - [CRM architecture](docs/CRM_ARCHITECTURE.md) · [Contacts & companies](docs/CONTACTS_AND_COMPANIES.md) · [Deals & pipelines](docs/DEALS_AND_PIPELINES.md) · [Lead conversion](docs/LEAD_CONVERSION.md)
 - [Deployment](docs/DEPLOYMENT.md) · [Operations](docs/OPERATIONS.md) · [Security review](docs/SECURITY_REVIEW.md)
 - [Reporting](docs/REPORTING.md) · [Marketing Chat](docs/MARKETING_CHAT.md) · [Content Studio](docs/CONTENT_STUDIO.md)
+- [Credentials & active AI provider](docs/SERVICE_SETTINGS.md) · [Market workbook](docs/MARKET_WORKBOOK.md)
 - [Unified intelligence](docs/INTELLIGENCE.md) · [Command Center](docs/COMMAND_CENTER.md) · [Video production](docs/VIDEO_PRODUCTION.md) · [Feature inventory & data flow](docs/PLATFORM_AUDIT.md)
 - [Optimization & approved execution](docs/OPTIMIZATION_AND_EXECUTION.md) · [Advanced analytics](docs/ADVANCED_ANALYTICS.md) · [Audience intelligence](docs/AUDIENCE_INTELLIGENCE.md)
 - [AI architecture](docs/AI_ARCHITECTURE.md) · [AI providers](docs/AI_PROVIDER_CONFIGURATION.md) · [Orchestrator & tools](docs/AI_ORCHESTRATOR.md) · [Marketing Brain](docs/MARKETING_BRAIN.md) · [Research Agent](docs/RESEARCH_AGENT.md) · [Strategy Agent](docs/STRATEGY_AGENT.md) · [Analytics Intelligence](docs/ANALYTICS_INTELLIGENCE.md) · [AI security & governance](docs/AI_SECURITY_AND_GOVERNANCE.md) · [AI cost controls](docs/AI_COST_CONTROLS.md) · [AI API](docs/AI_API.md)

@@ -5,16 +5,45 @@
 
 ## SOPs
 
-An SOP defines structure (ordered sections), duration range, format, caption length, banned visual
-elements and rules. Each organization creates its own from a template:
+An SOP defines structure (ordered sections), duration range, format, caption length, banned visual elements
+and rules, plus an optional **enforceable policy**. Each organization creates its own from a template:
 
-- **Default** — generic structure, for any organization.
-- **IVYHUTS** — applies only to an organization that creates it for the IVYHUTS brand.
-  **Its content was not extracted from `IVYHUTS_VIDEO_PRODUCTION_SOP_v2.0.pdf`** (the file was not
-  available); it is a template of the stated v2.0 requirements and carries a source note saying
-  so. Review it against the PDF and edit it before production use.
+- **Standard vertical explainer** — generic structure, no policy.
+- **IVYHUTS video production SOP v2.0** — adopted only by an organization that chooses it. It is encoded from
+  *IVYHUTS Video Production SOP, Version 2.0* (supersedes v1.0).
 
-Projects keep a snapshot of the SOP at creation, so later SOP edits don't change existing plans.
+### IVYHUTS v2.0 policy (what is enforced)
+
+| SOP requirement | Enforcement |
+|---|---|
+| Official tagline exactly "Housing to Hiring, we've got you covered." on the closing end card | **Blocker** (curly/straight apostrophes equal; paraphrases fail) |
+| 9:16, 1080 × 1920, 30 FPS, MP4; usually 45–75 s; Instagram Reels default | Format enforced by the renderer; duration **blocker** |
+| Hook → Story → Facts → Practical Explanation → Conclusion → Advertisement | Structure **blocker**, other sections warned |
+| No mascot, pirate, cartoon guide, spokesperson, avatar, character substitute | Banned elements **blocker** across all scene text |
+| Never invent testimonials, partnerships, customer counts, guarantees, discounts | Claim rules, **blockers** |
+| Verification claims, "cheapest/safest/best area/close to campus", legal advice | Warnings (accepted when the scene cites a source) |
+| Hypothetical/illustrative figures labelled; never presented as market data | **Blocker** if unsourced figures lack an "illustrative" label or hypothetical examples are undisclosed |
+| Facts cite sources with dates; facts, estimates and hypotheticals separated | Claim records (status, publisher, URL, publication and access dates, qualification, planned use); verified status **cannot be upgraded** by the model |
+| Approved logo only; text-only end card if missing | **Blocker** for a generated logo; missing official logo flagged |
+| Hook within 5 s, no logo intro, one caption system, licences recorded | Warnings |
+| Colors: #17345B #102746 #FFF1D2 #D8AF56 #E9C66D #B64B45 #172C49 | Applied to the video theme |
+| Shot-by-shot storyboard (framing, camera, background, grade, graphic, sound, transition, claim, source) | Fields in every plan; no mascot-action field |
+| 10-phase Claude Code + Remotion workflow | Shown per project, state derived from the project; voice-over/music and the final human check are **manual** |
+| Final QA checklist (22 items) | **All items must be confirmed** before approval, and a rendered video must exist |
+| Deliverables: MP4, source project, script, storyboard, research log, asset inventory, render instructions, limitations | Production package (JSON) + MP4 download |
+
+### The source document
+
+Attach the SOP PDF to the SOP (`POST /video/sops/:id/document`, raw `application/pdf`, up to 15 MB; PDFs with
+scripts, launch actions or embedded files are refused). It is stored **unchanged** with its SHA-256 and can be
+downloaded. A best-effort text probe compares it with the SOP (title and exact tagline) and reports
+**Content matches** or **Content not confirmed** — a PDF with no extractable text is never reported as a match.
+The structured policy is the enforceable form; the PDF is the record of what it was written from.
+
+> `IVYHUTS_VIDEO_PRODUCTION_SOP_v2.0.pdf` was not on disk where the application runs (its text was provided in
+> conversation). It must be attached through the dashboard; until then the SOP shows "No source document attached".
+
+Projects keep a snapshot of the SOP at creation/planning, so later SOP edits do not change existing plans.
 
 ## Flow
 

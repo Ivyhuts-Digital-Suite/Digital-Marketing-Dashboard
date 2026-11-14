@@ -248,6 +248,20 @@ apps/web/src/features/intelligence · features/content-studio/video.tsx · lib/n
 - Source changes emit intelligence events that only flag dependent strategies/briefs as potentially outdated — never AI calls. See [PLATFORM_AUDIT.md](PLATFORM_AUDIT.md).
 - [COMMAND_CENTER.md](COMMAND_CENTER.md) · [VIDEO_PRODUCTION.md](VIDEO_PRODUCTION.md).
 
+## Credentials, single provider, workbook and SOP policy (M14)
+
+```
+modules/settings/            ServiceConfig (encrypted per organization) · resolve/test/migrate · runtime resolvers · routes
+modules/ai/providers/        registry: one active provider per organization, resolved at execution time, no fallback
+modules/integrations/providers/registry.ts   per-organization Google/Meta applications
+modules/market-intelligence/ xlsx reader · header mapping · versioned import · records · routes
+modules/video/               SOP policy checks · workflow · source document
+apps/web/src/features/settings · features/intelligence/workbook.tsx · features/content-studio/sop-panel.tsx
+```
+
+- See [SERVICE_SETTINGS.md](SERVICE_SETTINGS.md), [MARKET_WORKBOOK.md](MARKET_WORKBOOK.md) and [VIDEO_PRODUCTION.md](VIDEO_PRODUCTION.md).
+- Infrastructure secrets stay in the environment; external-service credentials live encrypted in MongoDB, scoped by organization.
+
 ## Out of scope (by design)
 
 Campaign, ad set and ad creation, campaign edits beyond approved pause/resume and daily budget changes, autonomous execution, creating audiences on ad platforms, email sending / inbox or calendar sync,

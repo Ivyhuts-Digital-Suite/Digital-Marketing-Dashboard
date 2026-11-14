@@ -10,7 +10,7 @@ contacts, deals or pipelines.
                               │  idempotent task ──► BullMQ `ai-tasks` (or in-process without Redis)
                               ▼
                          AgentRun ── provider registry ──► Anthropic / OpenAI / Gemini (official SDKs)
-                              │      (timeouts, retries, explicit-only fallback, token usage)
+                              │      (timeouts, retries, one active provider per organization — no fallback — token usage)
                               ├── tool registry (read-only, tenant-bound, allow-listed)
                               ├── context service (Marketing Brain + aggregates from M3/M4/M5)
                               ├── budget service (atomic reservation → settlement)
@@ -60,7 +60,7 @@ contacts, deals or pipelines.
 - **Long work is never inside a request.** Endpoints return `202` with a task; the UI polls.
 - **No execution.** Accepting a recommendation or strategy records approval of a proposal.
 - **Honesty about providers.** No provider → explicit empty state; the test provider is
-  labeled on every screen and document; fallbacks are recorded; live verification is separate.
+  labeled on every screen and document; there is no fallback between providers; live verification is separate.
 
 See also [AI_PROVIDER_CONFIGURATION.md](AI_PROVIDER_CONFIGURATION.md),
 [AI_ORCHESTRATOR.md](AI_ORCHESTRATOR.md), [MARKETING_BRAIN.md](MARKETING_BRAIN.md),

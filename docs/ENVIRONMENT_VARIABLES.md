@@ -60,6 +60,8 @@ API logs it at startup.
 
 ## Google Ads
 
+> M14: the Google Ads and Meta application credentials are deployment defaults too; each organization can register its own application in the dashboard. OAuth redirect URIs default to `<WEB_URL>/api/v1/integrations/{google,meta}/callback` when not set.
+
 All four or none. Setup: [GOOGLE_ADS_INTEGRATION.md](GOOGLE_ADS_INTEGRATION.md).
 
 | Variable | Default | Description |
@@ -107,7 +109,9 @@ See [LEAD_INGESTION_ARCHITECTURE.md](LEAD_INGESTION_ARCHITECTURE.md), [META_LEAD
 
 ## AI providers and intelligence (M6)
 
-All optional; one configured provider enables the AI agents. Keys are server-only.
+**Since M14 these are deployment defaults.** Organizations configure their own provider, keys and models in
+the dashboard ([SERVICE_SETTINGS.md](SERVICE_SETTINGS.md)); the variables below apply only to organizations that
+have saved nothing for that service. Keys are server-only.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -115,8 +119,8 @@ All optional; one configured provider enables the AI agents. Keys are server-onl
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | — / — | OpenAI (model required) |
 | `GOOGLE_GEMINI_API_KEY` / `GEMINI_MODEL` | — / — | Google Gemini (model required) |
 | `AI_DEFAULT_PROVIDER` | first configured | `anthropic` \| `openai` \| `gemini` |
-| `AI_AGENT_MODELS` | — | `agent=provider:model,…` per-agent overrides |
-| `AI_FALLBACK_PROVIDERS` | — | Explicit fallback order (off by default; recorded when used) |
+| `AI_AGENT_MODELS` | — | `agent=provider:model,…` per-agent **model** overrides; only entries for the organization's active provider apply |
+| `AI_FALLBACK_PROVIDERS` | — | **Ignored.** There is no cross-provider fallback (M14) |
 | `AI_REQUEST_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_MAX_OUTPUT_TOKENS`, `AI_TEMPERATURE` | 120000, 2, 8000, — | Request limits |
 | `AI_PRICING` | — | `provider:model=in/out@YYYY-MM-DD` (USD / 1M tokens); without it costs are unknown |
 | `AI_DEFAULT_MONTHLY_TOKEN_BUDGET`, `AI_DEFAULT_MONTHLY_COST_BUDGET_USD` | unlimited | Default organization budgets |
@@ -155,6 +159,9 @@ Generated images and rendered videos. Reports stay in MongoDB.
 | `S3_ENDPOINT` | – | Optional S3-compatible endpoint (Cloudflare R2, MinIO) |
 
 ## Intelligence, media and video (M13)
+
+The credentials in this table (`META_AD_LIBRARY_ACCESS_TOKEN`, the image key, S3 values) are also deployment defaults
+since M14; organizations can save their own in the dashboard. Limits and `VIDEO_*` switches stay here.
 
 | Variable | Default | Description |
 |---|---|---|
