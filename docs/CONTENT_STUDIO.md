@@ -125,6 +125,8 @@ The editor keeps local edits and autosaves 3 seconds after the last change. A ch
 
 - **No publishing integration.** Nothing is posted to Instagram, Facebook, LinkedIn, X or a blog. Publication is recorded manually.
 - **No content-level performance data.** Organic insights and web analytics are not integrated. `/performance` shows linked-campaign metrics only, labeled as campaign-level and not attributed to the content.
-- **No image or video generation.** Assets and image prompts are briefs for a designer or an external tool.
+- **Image generation (M13)** uses OpenAI (`IMAGE_PROVIDER=openai`) with brand colors, typography and image style from settings; each image needs a person's approval. Without a provider only the test provider's labeled SVG placeholder exists. Live image generation was **not verified** (no key configured). Files are served through authenticated, organization-scoped endpoints.
+- **Content plans from strategy (M13):** an accepted strategy creates briefs from its pillars, recommendations and themes (`POST /content-studio/plans`); existing briefs are not duplicated.
+- **Video:** see [VIDEO_PRODUCTION.md](VIDEO_PRODUCTION.md). No voice-over generation.
 - **Test provider only.** AI generation has been verified with the deterministic test provider only, not against a live provider. The current environment has no AI provider configured.
 - **Point-in-time evidence.** Brief evidence is a snapshot; refresh it after the underlying intelligence changes. Editing the brief's focus fields re-collects it automatically.

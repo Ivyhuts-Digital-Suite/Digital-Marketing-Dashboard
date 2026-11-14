@@ -45,3 +45,21 @@ advisory notice and generation metadata (audited).
 Visibility follows the CRM data it used: strategies built from organization-wide CRM data are
 visible only to members with org-wide CRM access; a Sales Representative's strategies only to
 them (see [AI_SECURITY_AND_GOVERNANCE.md](AI_SECURITY_AND_GOVERNANCE.md)).
+
+## Unified intelligence extensions (M13)
+
+The strategy is built on the shared evidence foundation ([INTELLIGENCE.md](INTELLIGENCE.md)) with
+evidence ids `F` (facts), `K` (knowledge), `T` (trends) and `A` (audiences); evidence is computed
+last, after the model output is validated. Optional sections were added (all default to empty, so
+older strategies stay valid): historical performance, competitor analysis, industry opportunities,
+paid campaign plans, organic plan, content pillars, video recommendations, social recommendations,
+SEO strategy and reasoning.
+
+- **Potentially outdated:** when performance, Brain, research, competitor or trend data changes after
+  a strategy was created, it is flagged with the reasons. The text is never rewritten; a person
+  regenerates or clears the flag.
+- **Plan content:** an accepted strategy creates content briefs from its pillars, recommendations and
+  themes (`POST /content-studio/plans`); duplicates are skipped, and a strategy without any of these
+  is refused with an explanation.
+
+Verified with the test provider only; no live model output was evaluated.

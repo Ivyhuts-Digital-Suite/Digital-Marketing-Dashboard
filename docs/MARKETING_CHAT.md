@@ -35,6 +35,16 @@ Claim types shown in the UI: **Verified data**, **Calculation**, **External rese
 - **Limits:** 15 messages per member per minute, one pending answer per conversation, 100 messages per
   conversation, 200 conversations per member, and all M6 token/cost budgets.
 
+## Unified tools and actions (M13)
+
+Additional read-only tools: `get_campaign_intelligence`, `get_competitor_intelligence`,
+`get_market_trends`, `get_content_status`, `explain_dashboard_feature`. Competitor and trend results
+count as external research for claim validation.
+
+Answers may suggest **actions** — `CREATE_STRATEGY`, `CREATE_BRIEF`, `PLAN_VIDEO`, `SCAN_TRENDS`.
+An action is a link to the prefilled form; nothing runs until the member confirms there. Actions
+are only kept for members holding the target permissions, and the target endpoint checks again.
+
 ## States
 
 No provider → explicit "No AI provider is configured" state and disabled input; test provider → banner

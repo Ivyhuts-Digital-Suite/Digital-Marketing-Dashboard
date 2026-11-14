@@ -143,12 +143,30 @@ See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 Execution itself is switched on per organization in Optimization settings (off by default).
 
-## Storage — planned
+## Storage (M13)
+
+Generated images and rendered videos. Reports stay in MongoDB.
 
 | Variable | Default | Description |
 |---|---|---|
 | `STORAGE_PROVIDER` | `local` | `local` \| `s3` |
+| `STORAGE_LOCAL_DIR` | `./storage` | Directory for `local` (development / single server; git-ignored) |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION` | – | All required when `STORAGE_PROVIDER=s3` |
+| `S3_ENDPOINT` | – | Optional S3-compatible endpoint (Cloudflare R2, MinIO) |
+
+## Intelligence, media and video (M13)
+
+| Variable | Default | Description |
+|---|---|---|
+| `META_AD_LIBRARY_ACCESS_TOKEN` | – | Meta Ad Library (Graph `ads_archive`) for competitor ads. Requires a Meta developer account with identity verification. Without it the feature shows as unavailable. |
+| `IMAGE_PROVIDER` | `none` | `openai` \| `none`. `openai` also needs `OPENAI_API_KEY`. With `none`, only the test provider produces labeled placeholder images. |
+| `IMAGE_MODEL` | `gpt-image-1` | OpenAI image model |
+| `MEDIA_MONTHLY_IMAGE_LIMIT` | `200` | Generated images per organization per month (0 disables) |
+| `VIDEO_RENDER_ENABLED` | `false` | Enables Remotion rendering on this server |
+| `VIDEO_MONTHLY_RENDER_LIMIT` | `20` | Renders per organization per month |
+| `VIDEO_RENDERER_DIR` | `apps/video` | Path to the renderer package |
+
+See [INTELLIGENCE.md](INTELLIGENCE.md) and [VIDEO_PRODUCTION.md](VIDEO_PRODUCTION.md).
 
 ## Email
 

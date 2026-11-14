@@ -234,6 +234,20 @@ apps/web/src/features/reports · features/chat
 - Content Studio generation runs as AI tasks (`CONTENT_GENERATE` / `CONTENT_REGENERATE` / `CONTENT_VARIATIONS`) on the shared intelligence context (`ai/context/intelligence-context.service.ts`). See [CONTENT_STUDIO.md](CONTENT_STUDIO.md).
 - Operations, deployment and the security review: [OPERATIONS.md](OPERATIONS.md), [DEPLOYMENT.md](DEPLOYMENT.md), [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
+## Unified intelligence, Command Center and video (M13)
+
+```
+modules/intelligence/  events (change flags) · campaign intelligence · competitors + Ad Library · trends · strategy evidence · command center · routes
+modules/video/         SOPs · plan (content agent VIDEO_PLAN) · deterministic SOP QA · process renderer · routes
+modules/content-studio/image-providers.ts · lib/storage.ts (local / S3 SigV4)
+apps/video/            Remotion compositions (SopVideo) and render entry (separate process)
+apps/web/src/features/intelligence · features/content-studio/video.tsx · lib/navigation.ts (journey)
+```
+
+- One evidence foundation (`ai/context/intelligence-context.service.ts`) feeds strategy, content, video and chat; no new agents. See [INTELLIGENCE.md](INTELLIGENCE.md).
+- Source changes emit intelligence events that only flag dependent strategies/briefs as potentially outdated — never AI calls. See [PLATFORM_AUDIT.md](PLATFORM_AUDIT.md).
+- [COMMAND_CENTER.md](COMMAND_CENTER.md) · [VIDEO_PRODUCTION.md](VIDEO_PRODUCTION.md).
+
 ## Out of scope (by design)
 
 Campaign, ad set and ad creation, campaign edits beyond approved pause/resume and daily budget changes, autonomous execution, creating audiences on ad platforms, email sending / inbox or calendar sync,
