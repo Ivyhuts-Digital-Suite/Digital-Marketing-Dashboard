@@ -34,3 +34,4 @@ export { ContentAssetModel, ContentBriefModel, ContentCollectionModel, ContentCa
 export { CompetitorModel, CompetitorSnapshotModel, IntelligenceEventModel, MarketTrendModel, TrendScanModel } from './modules/intelligence/models';
 export { VideoProjectModel, VideoSopModel } from './modules/video/models';
 export { ServiceConfigModel } from './modules/settings/models';
+export { MarketRecordModel, MarketWorkbookModel } from './modules/market-intelligence/models';

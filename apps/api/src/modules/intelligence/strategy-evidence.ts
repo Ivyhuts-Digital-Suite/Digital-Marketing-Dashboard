@@ -9,7 +9,8 @@ import { CompetitorModel, CompetitorSnapshotModel, MarketTrendModel, type Compet
 /**
  * Unified intelligence as citable strategy evidence. Prefixes: F = campaign intelligence finding
  * (deterministic, from your data), K = competitor observation (public sources), T = market trend
- * (dated sources), A = audience insight. Values come from stored data, never from the model.
+ * (dated sources), A = audience insight, W = Brands to Ads workbook observation (dated, unverified as
+ * current market truth). Values come from stored data, never from the model.
  */
 export async function intelligenceEvidence(ctx: AppContext, actor: AiActor): Promise<{ evidence: EvidenceItem[]; notes: string[] }> {
   const org = actor.tenant.organizationId;
@@ -35,5 +36,10 @@ export async function intelligenceEvidence(ctx: AppContext, actor: AiActor): Pro
 
   const audience = await new IntelligenceContextService(ctx).collect(actor, { topic: '', sources: ['AUDIENCE'] }).catch(() => null);
   for (const i of audience?.items.slice(0, 5) ?? []) push('A', `Audience: ${i.label}`, i.text, 'CRM and ad platform aggregates');
+  if (has(actor.tenant, PERMISSIONS.INTELLIGENCE_READ)) {
+    const workbook = await new IntelligenceContextService(ctx).collect(actor, { topic: '', sources: ['WORKBOOK'] }).catch(() => null);
+    for (const i of workbook?.items.slice(0, 8) ?? []) push('W', `Workbook: ${i.label}`, i.text, i.asOf ? `Brands to Ads workbook, imported ${i.asOf.toISOString().slice(0, 10)} — dated observations, not verified as current` : 'Brands to Ads workbook — dated observations');
+    if (!workbook?.items.length) notes.push('No Brands to Ads workbook has been imported; market and competitor patterns from the workbook are not available.');
+  }
   return { evidence, notes };
 }

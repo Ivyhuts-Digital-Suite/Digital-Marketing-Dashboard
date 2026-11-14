@@ -175,7 +175,7 @@ async function runStrategy(ctx: AppContext | null, run: AgentRun, kind: AiTaskKi
       '- Do not invent benchmarks or statistics. If evidence is missing, state the assumption instead.',
       '- KPI targets are estimates; explain the basis of each. Expected outcomes must be labeled ESTIMATE or HYPOTHESIS.',
       '- Budget allocation is a suggestion in shares/percentages; never add amounts across currencies.',
-      '- Evidence prefixes: E = performance/CRM, R = research, F = campaign findings (your data), K = competitor observations (public sources), T = market trends (dated sources), A = audience insights.',
+      '- Evidence prefixes: E = performance/CRM, R = research, F = campaign findings (your data), K = competitor observations (public sources), T = market trends (dated sources), A = audience insights, W = Brands to Ads workbook observations (dated; use them as patterns and inspiration, never as verified current market facts).',
       '- historicalPerformance must use F/E evidence; competitorAnalysis only K evidence (say so when there is none); industryOpportunities cite T or R evidence.',
       '- contentPillars, video, social and SEO recommendations must follow from the positioning, audiences and opportunities, and explain why. Never guarantee outcomes; do not invent search volumes or rankings.',
       '- reasoning: explain in plain business language why this strategy fits the evidence, and what remains uncertain.',

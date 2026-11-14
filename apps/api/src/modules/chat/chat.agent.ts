@@ -44,6 +44,7 @@ const CHAT_TOOLS: readonly ToolName[] = [
   'get_campaign_intelligence',
   'get_competitor_intelligence',
   'get_market_trends',
+  'get_market_workbook',
   'get_content_status',
   'explain_dashboard_feature',
 ];
@@ -63,6 +64,7 @@ const TOOL_LABELS: Partial<Record<ToolName, string>> = {
   get_campaign_intelligence: 'Campaign intelligence (ad platform + CRM)',
   get_competitor_intelligence: 'Competitor intelligence (public sources)',
   get_market_trends: 'Market trends (dated sources)',
+  get_market_workbook: 'Brands to Ads workbook (dated, unverified)',
   get_content_status: 'Content Studio status',
   explain_dashboard_feature: 'Dashboard help',
 };
@@ -135,7 +137,7 @@ export const chatAgent: AgentDefinition = {
       [
         'Write a concise answer in plain language. Then list the key claims, each typed:',
         'FACT = a value stated in a source; CALCULATION = derived arithmetic from cited source values (same currency only); RESEARCH = from saved external research (search_research); HYPOTHESIS = a possible explanation or anything not directly supported.',
-        'Every FACT, CALCULATION and RESEARCH claim must cite the source ids it relies on. Suggest up to 3 follow-up questions and up to 3 relevant links from the allowed list. If the member asks to create something (a strategy, a content brief, a video, a trend scan), propose it in actions with a title, objective and topic — it is only a proposal the member will confirm; never say it was done.',
+        'Claims based on the Brands to Ads workbook use the kind WORKBOOK (dated observations, not verified current facts); never call workbook data verified or research. Every FACT, CALCULATION, RESEARCH and WORKBOOK claim must cite the source ids it relies on. Suggest up to 3 follow-up questions and up to 3 relevant links from the allowed list. If the member asks to create something (a strategy, a content brief, a video, a trend scan), propose it in actions with a title, objective and topic — it is only a proposal the member will confirm; never say it was done.',
       ].join(' '),
     ].join('\n\n');
     const out = await run.structured(system, answerPrompt, chatOutputSchema, 'chat_answer');
@@ -143,11 +145,16 @@ export const chatAgent: AgentDefinition = {
     // Claims that cite nothing real are not presented as facts.
     const known = new Set(sources.map((s) => s.id));
     const researchIds = new Set(sources.filter((s) => ['search_research', 'get_competitor_intelligence', 'get_market_trends'].includes(s.tool)).map((s) => s.id));
+    const workbookIds = new Set(sources.filter((s) => s.tool === 'get_market_workbook').map((s) => s.id));
     const claims = out.claims.map((c) => {
       const sourceIds = c.sourceIds.filter((id) => known.has(id));
       let kind = c.kind;
       if (kind !== 'HYPOTHESIS' && !sourceIds.length) kind = 'HYPOTHESIS';
       if (kind === 'RESEARCH' && !sourceIds.some((id) => researchIds.has(id))) kind = 'HYPOTHESIS';
+      // Workbook observations are dated and unverified: never shown as verified data or external research.
+      const workbookOnly = sourceIds.length > 0 && sourceIds.every((id) => workbookIds.has(id));
+      if (workbookOnly && kind !== 'HYPOTHESIS') kind = 'WORKBOOK';
+      if (kind === 'WORKBOOK' && !workbookOnly) kind = sourceIds.some((id) => workbookIds.has(id)) ? 'HYPOTHESIS' : kind;
       return { text: c.text, kind, sourceIds };
     });
     const links = new Set<string>(out.links);

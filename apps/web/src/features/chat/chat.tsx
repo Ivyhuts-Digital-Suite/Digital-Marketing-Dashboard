@@ -14,7 +14,7 @@ import { dateTimeShort, errorMessage } from '@/features/crm/presentation';
 import { useAi, useAiMutation } from '@/features/ai/api';
 import { AiNoAccess, GenerationMeta } from '@/features/ai/shared';
 
-const CLAIM_TONE: Record<ChatClaimKind, BadgeTone> = { FACT: 'success', CALCULATION: 'primary', RESEARCH: 'neutral', HYPOTHESIS: 'warning' };
+const CLAIM_TONE: Record<ChatClaimKind, BadgeTone> = { FACT: 'success', CALCULATION: 'primary', RESEARCH: 'neutral', WORKBOOK: 'neutral', HYPOTHESIS: 'warning' };
 const STARTERS = ['Why did my campaigns perform the way they did last month?', 'What are my competitors advertising?', 'Which market trends are relevant to my business?', 'What content should I publish next?', 'Which lead sources qualify best?', 'How do I use the Command Center?'];
 
 /** Proposed workflows open the normal form pre-filled; the member reviews and confirms there. */

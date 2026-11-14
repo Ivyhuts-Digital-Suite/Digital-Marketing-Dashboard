@@ -5,9 +5,9 @@ import { ContentBriefModel } from '../content-studio/models';
 import { IntelligenceEventModel } from './models';
 
 /** Events whose data feeds strategies (strategies built before the change may be outdated). */
-const STRATEGY_INPUTS: readonly IntelligenceEventType[] = ['performance.synced', 'brain.updated', 'research.updated', 'competitor.updated', 'trend.updated'];
+const STRATEGY_INPUTS: readonly IntelligenceEventType[] = ['performance.synced', 'brain.updated', 'research.updated', 'competitor.updated', 'trend.updated', 'workbook.updated'];
 /** Events whose data feeds brief evidence snapshots. */
-const BRIEF_INPUTS: readonly IntelligenceEventType[] = ['brain.updated', 'research.updated', 'competitor.updated', 'trend.updated'];
+const BRIEF_INPUTS: readonly IntelligenceEventType[] = ['brain.updated', 'research.updated', 'competitor.updated', 'trend.updated', 'workbook.updated'];
 
 async function flag(model: typeof StrategyModel | typeof ContentBriefModel, filter: Record<string, unknown>, reason: { type: IntelligenceEventType; summary: string; at: Date }) {
   const m = model as unknown as typeof StrategyModel;

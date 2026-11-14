@@ -12,6 +12,7 @@ import { CampaignIntelligenceService } from '../../intelligence/campaign-intelli
 import { CompetitorModel, CompetitorSnapshotModel, MarketTrendModel } from '../../intelligence/models';
 import { ContentBriefModel, ContentItemModel } from '../../content-studio/models';
 import { VideoProjectModel } from '../../video/models';
+import { MarketWorkbookService, MARKET_CAVEAT } from '../../market-intelligence/workbook.service';
 import { OptimizationActionModel, OptimizationRunModel } from '../../optimization/models';
 import { BrainItemModel, BrainProfileModel, type BrainItem, type BrainProfile } from '../models/brain.models';
 import { ResearchReportModel, StrategyModel } from '../models/documents.models';
@@ -47,6 +48,7 @@ interface ToolDeps {
   insights: InsightsService;
   audiences: AudiencesService;
   campaigns: CampaignIntelligenceService;
+  market: MarketWorkbookService;
 }
 
 const define = <S extends z.ZodType>(t: ToolDefinition<S>) => t as unknown as ToolDefinition<z.ZodType>;
@@ -224,6 +226,30 @@ export const TOOLS = {
       return { range: r.range, previous: r.previous, crmScope: r.crmScope, available: r.available, reason: r.reason, summary: r.summary, findings: r.findings.slice(0, 12).map((f) => ({ kind: f.kind, severity: f.severity, title: f.title, campaign: f.campaign?.name ?? null, what: f.explanation.what, possibleCauses: f.explanation.why, whyItMatters: f.explanation.whyItMatters, evidence: f.explanation.evidence.map((e) => `${e.label}: ${e.value} (${e.sourceKind === 'CRM' ? 'CRM' : 'ad platform'})`), nextSteps: f.explanation.nextSteps })), limitations: r.limitations };
     },
   }),
+  get_market_workbook: define({
+    name: 'get_market_workbook',
+    description: 'The organization’s Brands to Ads workbook: dated advertising observations by brand (platform, format, theme, CTA, positioning) with their workbook sheet and row. Use for competitor messaging patterns, creative approaches and content ideas. These are dated observations from an uploaded file — NOT verified current facts and NOT external research.',
+    permissions: [PERMISSIONS.INTELLIGENCE_READ],
+    schema: z.object({ brand: z.string().trim().max(120).optional(), query: z.string().trim().max(120).optional() }).strict(),
+    async run(actor, input, deps) {
+      const service = deps.market;
+      const org = actor.tenant.organizationId;
+      const summary = await service.summary(org);
+      if (!summary.available) return { available: false, note: 'No Brands to Ads workbook has been imported yet (Intelligence → Market workbook).' };
+      const examples = input.brand || input.query ? await service.records(org, { brand: input.brand, q: input.query, page: 1, pageSize: 8 }) : null;
+      return {
+        available: true,
+        workbook: { version: summary.workbook!.version, fileName: summary.workbook!.fileName, importedAt: summary.workbook!.processedAt, records: summary.totals.records, brands: summary.totals.brands },
+        dateSpan: summary.dateSpan,
+        topBrands: summary.brands.slice(0, 15).map((b) => ({ brand: b.brand, observations: b.records, platforms: b.platforms, formats: b.formats, themes: b.themes })),
+        platforms: summary.platforms,
+        formats: summary.formats,
+        themes: summary.themes,
+        examples: examples?.items.map((r) => ({ brand: r.brand, platform: r.platform, headline: r.headline, text: r.adText?.slice(0, 300) ?? null, theme: r.theme, cta: r.cta, startDate: r.startDate, where: `${r.provenance.sheet} row ${r.provenance.row}` })) ?? undefined,
+        note: MARKET_CAVEAT,
+      };
+    },
+  }),
   get_competitor_intelligence: define({
     name: 'get_competitor_intelligence',
     description: 'Tracked competitors with their latest public-source observations (positioning, offers, messaging, content themes, channels, CTAs, strengths, weaknesses) each with its source URL and date, observed Meta Ad Library ads, and what changed since the previous snapshot. No competitor spend or performance data exists.',
@@ -297,7 +323,7 @@ export class AiToolRegistry {
   private readonly deps: ToolDeps;
 
   constructor(ctx: AppContext) {
-    this.deps = { analytics: new AnalyticsService(ctx), reports: new CrmReportService(), context: new AiContextService(ctx), insights: new InsightsService(ctx), audiences: new AudiencesService(ctx), campaigns: new CampaignIntelligenceService(ctx) };
+    this.deps = { analytics: new AnalyticsService(ctx), reports: new CrmReportService(), context: new AiContextService(ctx), insights: new InsightsService(ctx), audiences: new AudiencesService(ctx), campaigns: new CampaignIntelligenceService(ctx), market: new MarketWorkbookService(ctx) };
   }
 
   /** Tool specs for a model: only allow-listed tools the actor is permitted to use. */

@@ -12,6 +12,7 @@ import {
 } from '@mp/shared';
 import { campaignsQuerySchema } from '@mp/validators';
 import type { AppContext } from '../../../app-context';
+import { MarketWorkbookService } from '../../market-intelligence/workbook.service';
 import { AudiencesService } from '../../insights/audiences.service';
 import { OptimizationRunModel } from '../../optimization/models';
 import { AnalyticsService } from '../../performance/analytics/analytics.service';
@@ -93,11 +94,13 @@ export class IntelligenceContextService {
   private readonly analytics: AnalyticsService;
   private readonly audiences: AudiencesService;
   private readonly crm: AiContextService;
+  private readonly market: MarketWorkbookService;
 
   constructor(ctx: AppContext) {
     this.analytics = new AnalyticsService(ctx);
     this.audiences = new AudiencesService(ctx);
     this.crm = new AiContextService(ctx);
+    this.market = new MarketWorkbookService(ctx);
   }
 
   async collect(actor: AiActor, req: IntelligenceRequest): Promise<CollectedIntelligence> {
@@ -265,6 +268,17 @@ export class IntelligenceContextService {
         for (const o of (run?.opportunities ?? []).filter((x) => ['BUDGET_LIMITED_PERFORMER', 'PAUSED_PERFORMER', 'LOW_LEAD_QUALITY'].includes(x.kind)).slice(0, 2)) add('OPTIMIZATION', 'VERIFIED_FACT', `Optimization finding: ${o.title}`, o.observation, { ref: `/intelligence/optimization/runs/${run!._id}`, asOf: run!.createdAt });
         mark('OPTIMIZATION', true, run ? null : 'No optimization analysis yet.', run?.createdAt ?? null);
       } else mark('OPTIMIZATION', false, 'Requires optimization access.');
+    }
+
+    // ── Brands to Ads workbook ──
+    if (want('WORKBOOK')) {
+      if (has(actor.tenant, P.INTELLIGENCE_READ)) {
+        const w = await this.market.contextItems(org, terms);
+        // Workbook observations are dated and unverified as current; they are never presented as verified facts or as research.
+        for (const i of w.items) add('WORKBOOK', 'UNVERIFIED_FACT', i.label, i.text, { detail: i.detail, ref: i.ref, asOf: i.asOf });
+        if (w.workbook) versionParts.push(`workbook:${w.workbook.version}`);
+        mark('WORKBOOK', true, w.workbook ? null : 'No Brands to Ads workbook has been imported yet.', w.workbook?.processedAt ?? w.workbook?.createdAt ?? null);
+      } else mark('WORKBOOK', false, 'Requires access to marketing intelligence.');
     }
 
     return { items, availability: INTELLIGENCE_SOURCE_KINDS.map((k) => availability.get(k)).filter((a): a is SourceAvailability => Boolean(a)), versionParts, notes, crmScope };
