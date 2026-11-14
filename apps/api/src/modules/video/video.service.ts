@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto';
 import type { Request } from 'express';
 import { Types } from 'mongoose';
 import { AUDIT_ACTIONS, DEFAULT_VIDEO_SOP, IVYHUTS_VIDEO_SOP_TEMPLATE, PERMISSIONS } from '@mp/shared';
 import type { VideoProjectDto, VideoProjectListItemDto, VideoSopDto } from '@mp/types';
 import type { VideoPlanUpdateInput, VideoProjectCreateInput, VideoReviewInput, VideoSopUpdateInput } from '@mp/validators';
 import type { AppContext } from '../../app-context';
+import { storageFor } from '../settings/runtime';
 import { AppError, Errors } from '../../lib/errors';
+import { safeFileName } from '../../lib/file-name';
 import type { AiModule } from '../ai/ai.routes';
 import { StrategyModel } from '../ai/models/documents.models';
 import { documentAccess, has, type AiActor } from '../ai/runtime/tenant';
@@ -12,7 +15,8 @@ import { ContentBriefModel } from '../content-studio/models';
 import { UserModel } from '../users/user.model';
 import { VideoProjectModel, VideoSopModel, type VideoProject, type VideoRender, type VideoSop } from './models';
 import { createProcessRenderer, rendererDir, type VideoRenderer } from './renderer';
-import { blockers, toRenderProps, validatePlan } from './sop';
+import { blockers, toRenderProps, validatePlan, workflowStatus } from './sop';
+import { checkSopDocument, probePdfText, SopDocumentError, validatePdf } from './sop-document';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -52,7 +56,7 @@ export class VideoService {
   // ── SOPs ───────────────────────────────────────────────────────────────
 
   private sopDto(s: VideoSop): VideoSopDto {
-    return { id: String(s._id), name: s.name, isDefault: s.isDefault, format: s.format, durationRange: s.durationRange, structure: s.structure, rules: s.rules, bannedElements: s.bannedElements, captionMaxCharsPerLine: s.captionMaxCharsPerLine, safeArea: s.safeArea, brand: s.brand, sourceNote: s.sourceNote, version: s.version };
+    return { id: String(s._id), name: s.name, isDefault: s.isDefault, format: s.format, durationRange: s.durationRange, structure: s.structure, rules: s.rules, bannedElements: s.bannedElements, captionMaxCharsPerLine: s.captionMaxCharsPerLine, safeArea: s.safeArea, brand: s.brand, sourceNote: s.sourceNote, policy: s.policy ?? null, document: s.document ? { fileName: s.document.fileName, sha256: s.document.sha256, sizeBytes: s.document.sizeBytes, uploadedAt: new Date(s.document.uploadedAt).toISOString(), contentCheck: s.document.contentCheck, contentCheckNote: s.document.contentCheckNote } : null, version: s.version };
   }
 
   async sops(actor: AiActor) {
@@ -64,10 +68,10 @@ export class VideoService {
   async createSop(req: Request, actor: AiActor, template: 'DEFAULT' | 'IVYHUTS', brandName: string) {
     if (!has(actor.tenant, P.CONTENT_SETTINGS_MANAGE)) throw Errors.forbidden('You cannot manage video SOPs');
     const org = actor.tenant.organizationId;
-    const t = template === 'IVYHUTS' ? IVYHUTS_VIDEO_SOP_TEMPLATE : { ...DEFAULT_VIDEO_SOP, sourceNote: null };
+    const t = template === 'IVYHUTS' ? IVYHUTS_VIDEO_SOP_TEMPLATE : { ...DEFAULT_VIDEO_SOP, sourceNote: null, policy: null };
     const isDefault = !(await VideoSopModel.exists({ organizationId: org }));
     try {
-      const [s] = await VideoSopModel.create([{ organizationId: org, ...t, isDefault, brand: { name: brandName, primary: '#1f6feb', secondary: '#93c5fd', text: '#0f172a', background: '#f8fafc', fontFamily: 'Arial, Helvetica, sans-serif' }, createdBy: actor.userId! }]);
+      const [s] = await VideoSopModel.create([{ organizationId: org, ...t, isDefault, brand: template === 'IVYHUTS' ? { name: brandName, primary: '#17345B', secondary: '#D8AF56', text: '#172C49', background: '#FFF1D2', fontFamily: 'Arial, Helvetica, sans-serif' } : { name: brandName, primary: '#1f6feb', secondary: '#93c5fd', text: '#0f172a', background: '#f8fafc', fontFamily: 'Arial, Helvetica, sans-serif' }, createdBy: actor.userId! }]);
       await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.VIDEO_PROJECT, resourceType: 'VideoSop', resourceId: s!._id, metadata: { template } });
       return this.sopDto(s!.toObject());
     } catch (error) {
@@ -85,6 +89,44 @@ export class VideoService {
     if (!s) throw Errors.conflict('The SOP changed or does not exist. Reload and try again.');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.VIDEO_PROJECT, resourceType: 'VideoSop', resourceId: s._id, metadata: { fields: Object.keys(fields) } });
     return this.sopDto(s);
+  }
+
+  /**
+   * Stores the SOP's source document (for example the PDF) unchanged, with its checksum, and checks
+   * whether its text matches the SOP. The structured rules remain the enforceable form; the file is
+   * the record of what they were written from.
+   */
+  async attachSopDocument(req: Request, actor: AiActor, id: string, fileName: string, data: Buffer) {
+    if (!has(actor.tenant, P.CONTENT_SETTINGS_MANAGE)) throw Errors.forbidden('You cannot manage video SOPs');
+    const org = actor.tenant.organizationId;
+    const sop = await VideoSopModel.findOne({ _id: new Types.ObjectId(id), organizationId: org }).lean<VideoSop>();
+    if (!sop) throw Errors.notFound('SOP');
+    try {
+      validatePdf(data);
+    } catch (e) {
+      if (e instanceof SopDocumentError) throw new AppError(422, 'VALIDATION_ERROR', e.message);
+      throw e;
+    }
+    const sha256 = createHash('sha256').update(data).digest('hex');
+    const check = checkSopDocument(probePdfText(data), { tagline: sop.policy?.tagline ?? null, marker: sop.policy ? 'video production sop' : sop.name });
+    const safeName = safeFileName(fileName, 'sop.pdf');
+    const storageKey = `${String(org)}/sop-documents/${String(sop._id)}-${sha256.slice(0, 12)}.pdf`;
+    const storage = await storageFor(this.ctx, org);
+    await storage.put(storageKey, data, 'application/pdf');
+    const document = { fileName: safeName, sha256, sizeBytes: data.length, storageKey, uploadedAt: new Date(), uploadedBy: actor.userId, contentCheck: check.status, contentCheckNote: check.note };
+    const updated = await VideoSopModel.findOneAndUpdate({ _id: sop._id, organizationId: org }, { $set: { document }, $inc: { version: 1 } }, { returnDocument: 'after' }).lean<VideoSop>();
+    if (sop.document?.storageKey && sop.document.storageKey !== storageKey) await storage.delete(sop.document.storageKey).catch(() => undefined);
+    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.SOP_DOCUMENT_UPLOAD, resourceType: 'VideoSop', resourceId: sop._id, metadata: { fileName: safeName, sizeBytes: data.length, sha256, contentCheck: check.status } });
+    return this.sopDto(updated!);
+  }
+
+  async sopDocument(actor: AiActor, id: string) {
+    if (!Types.ObjectId.isValid(id)) throw Errors.notFound('SOP');
+    const sop = await VideoSopModel.findOne({ _id: new Types.ObjectId(id), organizationId: actor.tenant.organizationId }).lean<VideoSop>();
+    if (!sop?.document) throw Errors.notFound('SOP document');
+    const file = await (await storageFor(this.ctx, actor.tenant.organizationId)).get(sop.document.storageKey);
+    if (!file) throw Errors.notFound('SOP document');
+    return { file, name: sop.document.fileName };
   }
 
   // ── Projects ───────────────────────────────────────────────────────────
@@ -130,6 +172,8 @@ export class VideoService {
       plan: p.plan ? { ...p.plan, totalSeconds: p.plan.scenes.reduce((n, s) => n + s.durationSec, 0) } : null,
       evidence: p.evidence.map((e) => ({ ...e, asOf: iso(e.asOf) })),
       qa: p.qa,
+      workflow: p.sopSnapshot?.policy && p.plan ? workflowStatus(p, p.sopSnapshot.policy) : p.sopSnapshot?.policy ? workflowStatus(p, p.sopSnapshot.policy) : null,
+      qaChecklist: p.sopSnapshot?.policy?.qaChecklist ?? null,
       generation: p.generation ? { taskId: p.generation.taskId ? String(p.generation.taskId) : null, provider: p.generation.provider, model: p.generation.model, generatedAt: iso(p.generation.generatedAt), error: p.generation.error } : null,
       renders: p.renders.map((r: VideoRender, index) => ({ index, status: r.status, startedAt: new Date(r.startedAt).toISOString(), finishedAt: iso(r.finishedAt), fileUrl: r.storageKey ? `/video/projects/${p._id}/renders/${index}/file` : null, meta: r.meta, problems: r.problems, error: r.error })),
       review: p.review.map((r) => ({ action: r.action, note: r.note, by: user(r.by), at: new Date(r.at).toISOString(), checklist: r.checklist })),
@@ -201,7 +245,11 @@ export class VideoService {
       const e = input.scenes.find((x) => x.id === s.id);
       return e ? { ...s, ...Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== 'id' && v !== undefined)) } : s;
     });
-    const plan = { ...p.plan, scenes, narrationScript: scenes.map((s) => `[${s.section}] ${s.narration}`).join('\n') };
+    const assetInventory = p.plan.assetInventory.map((a, i) => {
+      const e = input.assets?.find((x) => x.index === i);
+      return e ? { ...a, ...(e.status && { status: e.status }), ...(e.license !== undefined && { license: e.license }) } : a;
+    });
+    const plan = { ...p.plan, assetInventory, scenes, narrationScript: scenes.map((s) => `[${s.section}] ${s.narration}`).join('\n') };
     const qa = validatePlan(plan, p.sopSnapshot!);
     const r = await VideoProjectModel.findOneAndUpdate({ _id: p._id, organizationId: p.organizationId, version: input.version }, { $set: { plan, qa, status: 'PLANNED' }, $inc: { version: 1 } }, { returnDocument: 'after' }).lean<VideoProject>();
     if (!r) throw Errors.conflict('The project changed. Reload and try again.');
@@ -233,7 +281,7 @@ export class VideoService {
       let storageKey: string | null = null;
       if (result.ok && result.file) {
         storageKey = `${String(org)}/videos/${String(p._id)}-${index}-${Date.now()}.mp4`;
-        await this.ctx.media.storage.put(storageKey, result.file, 'video/mp4');
+        await (await storageFor(this.ctx, org)).put(storageKey, result.file, 'video/mp4');
       }
       const ok = Boolean(storageKey);
       await VideoProjectModel.updateOne(
@@ -252,7 +300,7 @@ export class VideoService {
     const p = await this.find(actor, id);
     const r = p.renders[index];
     if (!r?.storageKey) throw Errors.notFound('Rendered video');
-    const file = await this.ctx.media.storage.get(r.storageKey);
+    const file = await (await storageFor(this.ctx, actor.tenant.organizationId)).get(r.storageKey);
     if (!file) throw Errors.notFound('Rendered video');
     return file;
   }
@@ -266,6 +314,12 @@ export class VideoService {
     if (input.action !== 'submit' && !has(actor.tenant, P.CONTENT_APPROVE)) throw Errors.forbidden('You cannot review videos');
     if (!(t.from as readonly string[]).includes(p.status)) throw Errors.conflict(`This video is ${p.status.toLowerCase().replace('_', ' ')}.`);
     if (input.action === 'request_changes' && !input.note) throw Errors.badRequest('Explain what should change.');
+    const required = p.sopSnapshot?.policy?.qaChecklist.flatMap((g) => g.items) ?? null;
+    if (input.action === 'approve' && required) {
+      const missing = required.filter((i) => !input.checklist.includes(i));
+      if (missing.length) throw Errors.badRequest(`Confirm every item of the SOP's QA checklist (${missing.length} not confirmed).`);
+      if (!p.renders.some((r) => r.status === 'SUCCEEDED')) throw Errors.badRequest('There is no rendered video to approve.');
+    }
     if (input.action === 'approve' && input.checklist.length < 3) throw Errors.badRequest('Confirm the QA checklist (watched in full, facts and sources checked, brand and captions checked).');
     const entry = { action: input.action, note: input.note ?? null, by: actor.userId, at: new Date(), checklist: input.checklist };
     const r = await VideoProjectModel.findOneAndUpdate({ _id: p._id, organizationId: p.organizationId, version: input.version, status: p.status }, { $set: { status: t.to }, $push: { review: entry }, $inc: { version: 1 } }, { returnDocument: 'after' }).lean<VideoProject>();
@@ -278,6 +332,6 @@ export class VideoService {
   async productionPackage(actor: AiActor, id: string) {
     const p = await this.find(actor, id);
     if (!p.plan) throw Errors.conflict('There is no plan yet.');
-    return { title: p.title, objective: p.objective, audience: p.audience, sop: p.sopSnapshot?.name ?? null, concept: p.plan.concept, productConnection: p.plan.productConnection, researchLog: p.plan.researchLog, storyboard: p.plan.scenes, narrationScript: p.plan.narrationScript, assetInventory: p.plan.assetInventory, renderInstructions: p.plan.renderInstructions, qa: p.qa, renders: p.renders.map((r) => ({ status: r.status, meta: r.meta, problems: r.problems })), review: p.review, sources: p.evidence.map((e) => ({ id: e.id, label: e.label, url: e.url })) };
+    return { title: p.title, objective: p.objective, audience: p.audience, sop: p.sopSnapshot?.name ?? null, concept: p.plan.concept, productConnection: p.plan.productConnection, researchLog: p.plan.researchLog, storyboard: p.plan.scenes, narrationScript: p.plan.narrationScript, assetInventory: p.plan.assetInventory, renderInstructions: p.plan.renderInstructions, qa: p.qa, renders: p.renders.map((r) => ({ status: r.status, meta: r.meta, problems: r.problems })), review: p.review, sources: p.evidence.map((e) => ({ id: e.id, label: e.label, url: e.url })) , policy: p.sopSnapshot?.policy ? { basedOn: p.sopSnapshot.policy.basedOn, platform: p.sopSnapshot.policy.platform, tagline: p.sopSnapshot.policy.tagline, palette: p.sopSnapshot.policy.palette, deliverables: p.sopSnapshot.policy.deliverables } : null, workflow: p.sopSnapshot?.policy ? workflowStatus(p, p.sopSnapshot.policy) : null, renderProps: toRenderProps(p.plan, p.sopSnapshot!), limitations: ['Voice-over, music and final audio synchronization are done by your team; the platform does not generate audio.', 'Footage, maps and interface captures must be supplied and licensed by you; scenes describe what to show.', 'Automated SOP checks cover structure, wording, claims, labels and metadata. A person must watch the final video and confirm the SOP checklist.'] };
   }
 }

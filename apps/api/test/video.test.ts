@@ -34,12 +34,12 @@ const reply = (text: string): AiGenerateResult => ({ text, toolCalls: [], usage:
 let renderCalls: Array<Record<string, unknown>> = [];
 let renderOutcome: 'ok' | 'mismatch' = 'ok';
 
-const scene = (section: string, kind: string, durationSec: number, extra: Record<string, unknown> = {}) => ({ section, kind, durationSec, heading: section, body: '', items: [], data: [], caption: `${section} caption`, visual: 'Real student in a shared kitchen', narration: `${section} narration`, sourceIds: [], ...extra });
+const scene = (section: string, kind: string, durationSec: number, extra: Record<string, unknown> = {}) => ({ section, kind, durationSec, heading: section, body: '', items: [], data: [], caption: `${section} caption`, visual: 'Real student in a shared kitchen', narration: `${section} narration`, sourceIds: [], framing: 'MEDIUM', camera: 'STATIC', background: 'Flat', grade: 'Natural', graphic: 'None', sound: 'Room tone', transition: 'Cut', claim: '', ...extra });
 function plan(brainId: string, opts: { mascot?: boolean } = {}) {
   return {
     concept: 'A first week in shared housing',
     productConnection: 'IVYHUTS verified listings show bills included.',
-    researchLog: [{ fact: 'Students compare total monthly cost.', sourceIds: [brainId] }, { fact: 'Invented: 80% overpay.', sourceIds: ['C99'] }],
+    researchLog: [{ fact: 'Students compare total monthly cost.', sourceIds: [brainId], status: 'VERIFIED', qualification: '', plannedUse: 'Facts' }, { fact: 'Invented: 80% overpay.', sourceIds: ['C99'], status: 'VERIFIED', qualification: '', plannedUse: 'Facts' }],
     scenes: [
       scene('HOOK', 'HOOK', 3),
       scene('STORY', 'NARRATIVE', 12, opts.mascot ? { visual: 'Our mascot waves' } : {}),
@@ -49,7 +49,7 @@ function plan(brainId: string, opts: { mascot?: boolean } = {}) {
       scene('CONCLUSION', 'NARRATIVE', 6),
       scene('ADVERTISEMENT', 'END_CARD', 6),
     ],
-    assetInventory: [{ need: 'Kitchen footage', type: 'FOOTAGE', source: 'FILM' }],
+    assetInventory: [{ need: 'Kitchen footage', type: 'FOOTAGE', source: 'FILM', license: 'Filmed in-house' }],
     renderInstructions: [],
   };
 }
@@ -93,7 +93,8 @@ describe('video production', () => {
     const sop = await as(manager).post('/sops', { template: 'IVYHUTS', brandName: 'IVYHUTS' });
     expect(sop.status).toBe(201);
     expect(sop.body.data.sop).toMatchObject({ isDefault: true, format: { width: 1080, height: 1920, fps: 30 }, durationRange: { min: 45, max: 75 }, structure: ['HOOK', 'STORY', 'FACTS', 'PRACTICAL EXPLANATION', 'CONCLUSION', 'ADVERTISEMENT'] });
-    expect(sop.body.data.sop.sourceNote).toMatch(/not extracted from IVYHUTS_VIDEO_PRODUCTION_SOP_v2.0.pdf/);
+    expect(sop.body.data.sop.sourceNote).toMatch(/Encoded from IVYHUTS_VIDEO_PRODUCTION_SOP_v2.0/);
+    expect(sop.body.data.sop.policy.tagline).toBe("Housing to Hiring, we've got you covered.");
     expect((await as(outsider, otherOrg).get('/sops')).body.data.items).toEqual([]);
   });
 
@@ -120,11 +121,14 @@ describe('video production', () => {
     expect(project.plan.scenes.find((s: { id: string }) => s.id === 's3').data).toEqual([{ label: 'Rent', value: 500 }]);
     expect(project.plan.totalSeconds).toBe(60);
     const failing = project.qa.filter((c: { passed: boolean; severity: string }) => !c.passed && c.severity === 'BLOCKER').map((c: { rule: string }) => c.rule);
-    expect(failing).toEqual(['No banned visual elements']);
+    // The IVYHUTS policy also requires the exact tagline on the closing end card, which this scripted plan lacks.
+    expect(failing).toEqual(['No banned visual elements', 'Exact tagline on the closing end card']);
     expect(project.allowed.render).toBe(false);
     expect((await as(manager).post(`/projects/${p.id}/render`)).status).toBe(409);
     // A human edit fixes the blocker; QA is recomputed.
-    project = (await as(manager).patch(`/projects/${p.id}/plan`, { scenes: [{ id: 's2', visual: 'A student unpacking in a real flat' }], version: project.version })).body.data.project;
+    const editRes = await as(manager).patch(`/projects/${p.id}/plan`, { scenes: [{ id: 's2', visual: 'A student unpacking in a real flat' }, { id: project.plan.scenes.at(-1).id, body: "Housing to Hiring, we've got you covered." }], version: project.version });
+    expect(editRes.status, JSON.stringify(editRes.body)).toBe(200);
+    project = editRes.body.data.project;
     expect(project.qa.every((c: { passed: boolean; severity: string }) => c.passed || c.severity !== 'BLOCKER')).toBe(true);
     // Rendering uses the SOP format and stores the inspected MP4.
     const rendering = await as(manager).post(`/projects/${p.id}/render`);
@@ -142,10 +146,10 @@ describe('video production', () => {
     expect(project.status).toBe('IN_REVIEW');
     expect((await as(analyst).post(`/projects/${p.id}/review`, { action: 'approve', checklist: ['a', 'b', 'c'], version: project.version })).status).toBe(403);
     expect((await as(owner).post(`/projects/${p.id}/review`, { action: 'approve', checklist: ['watched'], version: project.version })).status).toBe(400);
-    const approved = await as(owner).post(`/projects/${p.id}/review`, { action: 'approve', checklist: ['Watched in full', 'Facts and sources checked', 'Brand and captions checked'], version: project.version });
+    const approved = await as(owner).post(`/projects/${p.id}/review`, { action: 'approve', checklist: project.qaChecklist.flatMap((g: { items: string[] }) => g.items), version: project.version });
     expect(approved.body.data.project.status).toBe('APPROVED');
     const pkg = (await as(analyst).get(`/projects/${p.id}/package`)).body.data;
-    expect(pkg).toMatchObject({ sop: 'IVYHUTS video production SOP (v2.0 requirements)', productConnection: 'IVYHUTS verified listings show bills included.' });
+    expect(pkg).toMatchObject({ sop: 'IVYHUTS video production SOP v2.0', productConnection: 'IVYHUTS verified listings show bills included.' });
     expect(pkg.renderInstructions.join(' ')).toMatch(/Voice-over is not generated/);
   });
 
@@ -155,6 +159,9 @@ describe('video production', () => {
     provider.handler = (req) => reply(JSON.stringify(plan(/(C\d+) \[BRAIN/.exec(JSON.stringify(req.messages))?.[1] ?? 'C1')));
     await as(manager).post(`/projects/${p.id}/plan`);
     let project = await settle(manager, p.id, (s) => s !== 'PLANNING');
+    // A person fixes the SOP blockers (banned element, exact tagline) so the render can start.
+    const fix = await as(manager).patch(`/projects/${p.id}/plan`, { scenes: [{ id: 's2', visual: 'A student unpacking in a real flat' }, { id: project.plan.scenes.at(-1).id, body: "Housing to Hiring, we've got you covered." }], version: project.version });
+    project = fix.body.data.project;
     renderOutcome = 'mismatch';
     await as(manager).post(`/projects/${p.id}/render`);
     project = await settle(manager, p.id, (s) => s !== 'RENDERING');

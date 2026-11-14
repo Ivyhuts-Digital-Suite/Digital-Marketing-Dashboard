@@ -1,5 +1,5 @@
 import { model, Schema, type Types } from 'mongoose';
-import { VIDEO_PROJECT_STATUSES, type VideoAssetSource, type VideoProjectStatus, type VideoSceneKind } from '@mp/shared';
+import { VIDEO_PROJECT_STATUSES, type VideoAssetSource, type VideoCameraMove, type VideoClaimStatus, type VideoProjectStatus, type VideoSceneKind, type VideoShotType, type VideoSopPolicy } from '@mp/shared';
 import { createSchema } from '../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../lib/mongoose/tenant-guard.plugin';
 import { sourceSchema, type StoredSource } from '../content-studio/models';
@@ -19,6 +19,10 @@ export interface VideoSop {
   safeArea: { top: number; bottom: number; sides: number };
   brand: { name: string; primary: string; secondary: string; text: string; background: string; fontFamily: string };
   sourceNote: string | null;
+  /** Enforceable policy (tagline, palette, claim rules, workflow, QA checklist). Null = the basic SOP fields only. */
+  policy: VideoSopPolicy | null;
+  /** The SOP's source document (for example the PDF), stored unchanged with its checksum. */
+  document: { fileName: string; sha256: string; sizeBytes: number; storageKey: string; uploadedAt: Date; uploadedBy: Types.ObjectId | null; contentCheck: 'MATCHED' | 'NOT_CONFIRMED'; contentCheckNote: string } | null;
   createdBy: Types.ObjectId;
   version: number;
   createdAt: Date;
@@ -38,6 +42,8 @@ const sopSchema = createSchema<VideoSop>(
     safeArea: { type: new Schema({ top: Number, bottom: Number, sides: Number }, { _id: false }), required: true },
     brand: { type: new Schema({ name: String, primary: String, secondary: String, text: String, background: String, fontFamily: String }, { _id: false }), required: true },
     sourceNote: { type: String, default: null },
+    policy: { type: Schema.Types.Mixed, default: null },
+    document: { type: Schema.Types.Mixed, default: null },
     createdBy: { type: Schema.Types.ObjectId, required: true },
     version: { type: Number, default: 0 },
   },
@@ -62,14 +68,35 @@ export interface PlanScene {
   /** Context ids (C1…) supporting facts or figures in this scene. */
   sourceIds: string[];
   source: string | null;
+  /** Shot planning fields (SOP storyboard phase). */
+  framing: VideoShotType;
+  camera: VideoCameraMove;
+  background: string;
+  grade: string;
+  graphic: string;
+  sound: string;
+  transition: string;
+  /** The claim this shot makes, if any (kept next to its source for review). */
+  claim: string;
 }
 
 export interface VideoPlan {
   concept: string;
   productConnection: string;
-  researchLog: Array<{ fact: string; sourceIds: string[]; source: string | null }>;
+  researchLog: Array<{
+    fact: string;
+    sourceIds: string[];
+    source: string | null;
+    url: string | null;
+    publisher: string | null;
+    publishedAt: string | null;
+    accessedAt: string;
+    status: VideoClaimStatus;
+    qualification: string;
+    plannedUse: string;
+  }>;
   scenes: PlanScene[];
-  assetInventory: Array<{ need: string; type: string; source: VideoAssetSource; status: 'NEEDED' | 'AVAILABLE' }>;
+  assetInventory: Array<{ need: string; type: string; source: VideoAssetSource; status: 'NEEDED' | 'AVAILABLE'; license: string }>;
   narrationScript: string;
   renderInstructions: string[];
 }

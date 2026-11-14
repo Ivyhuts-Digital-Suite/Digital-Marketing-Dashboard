@@ -1,9 +1,10 @@
-import { Router, type Request, type RequestHandler } from 'express';
+import express, { Router, type Request, type RequestHandler } from 'express';
 import { Types } from 'mongoose';
 import { z } from 'zod';
 import { PERMISSIONS } from '@mp/shared';
 import { videoPlanUpdateSchema, videoProjectCreateSchema, videoReviewSchema, videoSopCreateSchema, videoSopUpdateSchema } from '@mp/validators';
 import type { AppContext } from '../../app-context';
+import { Errors } from '../../lib/errors';
 import { input, sendSuccess } from '../../lib/http';
 import { authenticate, requireAuth } from '../../middleware/authenticate';
 import { requireOrganization, requireTenant } from '../../middleware/organization-context';
@@ -12,6 +13,7 @@ import { requirePermission } from '../../middleware/require-permission';
 import type { AiModule } from '../ai/ai.routes';
 import type { AiActor } from '../ai/runtime/tenant';
 import { crmViewer } from '../crm/access';
+import { SOP_DOCUMENT_MAX_BYTES } from './sop-document';
 import { VideoService } from './video.service';
 
 const P = PERMISSIONS;
@@ -39,6 +41,25 @@ export function createVideoRouter(ctx: AppContext, ai: AiModule) {
     sendSuccess(res, { sop: await service.createSop(req, actorOf(req), b.template, b.brandName) }, { status: 201 });
   });
   router.patch('/sops/:id', can(P.CONTENT_SETTINGS_MANAGE), async (req, res) => sendSuccess(res, { sop: await service.updateSop(req, actorOf(req), id(req), input.body(req, videoSopUpdateSchema)) }));
+
+  router.post('/sops/:id/document', can(P.CONTENT_SETTINGS_MANAGE), express.raw({ type: () => true, limit: SOP_DOCUMENT_MAX_BYTES }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw Errors.badRequest('Send the PDF as the request body.');
+    let name = 'sop.pdf';
+    try {
+      name = req.get('x-file-name') ? decodeURIComponent(req.get('x-file-name')!) : name;
+    } catch {
+      throw Errors.badRequest('Invalid file name');
+    }
+    sendSuccess(res, { sop: await service.attachSopDocument(req, actorOf(req), id(req), name, req.body) }, { status: 201 });
+  });
+  router.get('/sops/:id/document', async (req, res) => {
+    const { file, name } = await service.sopDocument(actorOf(req), id(req));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${name.replace(/[^\w. -]/g, '_')}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(file.data);
+  });
 
   router.get('/projects', async (req, res) => sendSuccess(res, { items: await service.list(actorOf(req)) }));
   router.post('/projects', can(P.CONTENT_CREATE), async (req, res) => sendSuccess(res, { project: await service.create(req, actorOf(req), input.body(req, videoProjectCreateSchema)) }, { status: 201 }));
