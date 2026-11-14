@@ -53,11 +53,11 @@ export class OptimizationSettingsService {
       version: s.version,
       updatedAt: s.updatedAt ? new Date(s.updatedAt).toISOString() : null,
       actionsToday: s.counter?.day === utcDay() ? s.counter.count : 0,
-      providers: INTEGRATION_PROVIDERS.map((provider) => {
-        const reason = this.ctx.integrations.providers.unavailableReason(provider);
-        const p = this.ctx.integrations.providers.get(provider);
+      providers: await Promise.all(INTEGRATION_PROVIDERS.map(async (provider) => {
+        const reason = await this.ctx.integrations.providers.unavailableReasonFor(provider, organizationId);
+        const p = await this.ctx.integrations.providers.forOrg(provider, organizationId);
         return { provider, available: Boolean(p?.writer) && !reason, reason: reason ?? (p?.writer ? null : 'This provider does not support campaign changes.'), writeScopes: writeScopes[provider] };
-      }),
+      })),
     };
   }
 

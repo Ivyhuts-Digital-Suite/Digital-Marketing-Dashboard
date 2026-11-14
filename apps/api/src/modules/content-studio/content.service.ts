@@ -21,6 +21,7 @@ import {
 import type { CalendarEntryDto, CalendarPlanDto, ContentAssetDto, ContentItemDto, ContentListItemDto, ContentOverviewDto, ContentPerformanceDto, ContentReviewEventDto, ContentSettingsDto, ContentSuggestionDto, ContentSuggestionsDto, ContentVersionDto } from '@mp/types';
 import { blogBodySchema, campaignsQuerySchema, socialBodySchema, type BlogGenerateInput, type ContentCreateInput, type ContentLibraryQuery, type ContentSettingsInput, type ContentUpdateInput, type SocialGenerateInput } from '@mp/validators';
 import type { AppContext } from '../../app-context';
+import { imageFor, storageFor } from '../settings/runtime';
 import { AppError, Errors } from '../../lib/errors';
 import type { AiModule } from '../ai/ai.routes';
 import { BrainItemModel, BrainProfileModel } from '../ai/models/brain.models';
@@ -758,13 +759,13 @@ export class ContentStudioService {
     await ContentAssetModel.updateMany({ organizationId: org, status: 'PENDING', generationStartedAt: { $lt: new Date(Date.now() - 10 * 60_000) } }, { $set: { status: 'FAILED', error: 'The generation was interrupted. Try again.' } });
   }
 
-  mediaStatus(actor: AiActor) {
-    const image = this.ctx.media.image;
+  async mediaStatus(actor: AiActor) {
+    const image = await imageFor(this.ctx, actor.tenant.organizationId);
     const allowed = has(actor.tenant, P.MEDIA_GENERATE);
     return {
       image: image
         ? { available: allowed, provider: image.id, model: image.model, placeholder: image.placeholder, reason: allowed ? null : 'Your role cannot generate media.' }
-        : { available: false, provider: null, model: null, placeholder: false, reason: 'No image generation provider is configured (IMAGE_PROVIDER=openai with OPENAI_API_KEY). Prompts are saved for a designer or an external tool.' },
+        : { available: false, provider: null, model: null, placeholder: false, reason: 'No image generation provider is configured (Settings → Integrations → Image generation). Prompts are saved for a designer or an external tool.' },
       monthlyImageLimit: this.ctx.config.media.monthlyImageLimit,
     };
   }
@@ -774,7 +775,7 @@ export class ContentStudioService {
     await this.settleAssets(item.organizationId);
     const rows = await ContentAssetModel.find({ organizationId: item.organizationId, contentId: item._id, archivedAt: null }).sort({ createdAt: -1 }).limit(50).lean<ContentAsset[]>();
     const user = await this.users(rows.flatMap((r) => [r.createdBy, r.approvedBy]));
-    const status = this.mediaStatus(actor);
+    const status = await this.mediaStatus(actor);
     return { items: rows.map((a) => this.assetDto(a, user)), media: status, note: status.image.reason };
   }
 
@@ -819,8 +820,9 @@ export class ContentStudioService {
     const source = await ContentAssetModel.findOne({ _id: new Types.ObjectId(assetId), organizationId: org, archivedAt: null }).lean<ContentAsset>();
     if (!source) throw Errors.notFound('Asset');
     if (source.kind !== 'IMAGE') throw new AppError(409, 'CONFLICT', 'Videos are produced in Video Production, not generated as single assets.');
-    const provider = this.ctx.media.image;
-    if (!provider) throw new AppError(409, 'CONFLICT', this.mediaStatus(actor).image.reason ?? 'Image generation is unavailable.');
+    const provider = await imageFor(this.ctx, org);
+    if (!provider) throw new AppError(409, 'CONFLICT', (await this.mediaStatus(actor)).image.reason ?? 'Image generation is unavailable.');
+    const storage = await storageFor(this.ctx, org);
     const now = new Date();
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const used = await ContentAssetModel.countDocuments({ organizationId: org, kind: 'IMAGE', generationStartedAt: { $gte: monthStart }, status: { $in: ['PENDING', 'GENERATED'] } });
@@ -842,10 +844,10 @@ export class ContentStudioService {
         const out = await provider.generate({ prompt: fullPrompt, size: (target.size || '1024x1024') as '1024x1024' });
         const ext = out.mimeType === 'image/png' ? 'png' : out.mimeType === 'image/svg+xml' ? 'svg' : 'bin';
         const key = `${String(org)}/images/${String(target._id)}-${Date.now()}.${ext}`;
-        await this.ctx.media.storage.put(key, out.data, out.mimeType);
+        await storage.put(key, out.data, out.mimeType);
         const previous = target.storageKey;
         await ContentAssetModel.updateOne({ _id: target._id, organizationId: org }, { $set: { status: 'GENERATED', storageKey: key, mimeType: out.mimeType, bytes: out.data.length, provider: provider.id, model: provider.model, placeholder: provider.placeholder, generatedAt: new Date(), error: null } });
-        if (previous && previous !== key) await this.ctx.media.storage.delete(previous).catch(() => undefined);
+        if (previous && previous !== key) await storage.delete(previous).catch(() => undefined);
       } catch (error) {
         await ContentAssetModel.updateOne({ _id: target._id, organizationId: org }, { $set: { status: 'FAILED', error: error instanceof AppError ? error.message : 'Image generation failed.' } }).catch(() => undefined);
         this.ctx.logger.warn({ assetId: String(target._id), reason: error instanceof AppError ? error.message : 'unexpected' }, 'Image generation failed');
@@ -870,7 +872,7 @@ export class ContentStudioService {
     if (!Types.ObjectId.isValid(assetId)) throw Errors.notFound('Asset');
     const a = await ContentAssetModel.findOne({ _id: new Types.ObjectId(assetId), organizationId: actor.tenant.organizationId }, { storageKey: 1 }).lean();
     if (!a?.storageKey) throw Errors.notFound('Asset file');
-    const file = await this.ctx.media.storage.get(a.storageKey);
+    const file = await (await storageFor(this.ctx, actor.tenant.organizationId)).get(a.storageKey);
     if (!file) throw Errors.notFound('Asset file');
     return file;
   }
@@ -964,7 +966,7 @@ export class ContentStudioService {
       ContentItemModel.find({ organizationId: org, archivedAt: null, status: 'PENDING_REVIEW' }, { body: 0, inputs: 0 }).sort({ updatedAt: -1 }).limit(8).lean<ContentItem[]>(),
       ContentBriefModel.aggregate<{ _id: string; n: number }>([{ $match: { organizationId: org, archivedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
     ]);
-    const testMode = this.ctx.ai.providers.status().some((p) => p.provider === 'test');
+    const testMode = Boolean(this.ctx.ai.providers.test);
     const all = byStatus.filter((s) => s._id !== 'ARCHIVED').reduce((n, s) => n + s.n, 0);
     return {
       totals: { all, byStatus: Object.fromEntries(CONTENT_STATUSES.map((s) => [s, byStatus.find((x) => x._id === s)?.n ?? 0])), byPlatform: Object.fromEntries(byPlatform.map((x) => [x._id, x.n])), byFormat: Object.fromEntries(byFormat.map((x) => [x._id, x.n])) },

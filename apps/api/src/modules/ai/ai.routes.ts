@@ -177,7 +177,7 @@ export function createAiRouter(ctx: AppContext, module: AiModule) {
   router.put('/settings', can(P.AI_SETTINGS_MANAGE), async (req, res) => sendSuccess(res, { settings: await admin.updateSettings(req, actorOf(req), input.body(req, aiSettingsSchema)) }));
   router.post('/providers/:provider/check', can(P.AI_SETTINGS_MANAGE), async (req, res) => {
     const { provider } = input.params(req, z.object({ provider: z.enum(AI_PROVIDERS) }).strict());
-    sendSuccess(res, { check: await admin.checkProvider(req, provider) });
+    sendSuccess(res, { check: await admin.checkProvider(req, actorOf(req), provider) });
   });
 
   return router;

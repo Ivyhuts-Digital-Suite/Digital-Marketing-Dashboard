@@ -97,8 +97,8 @@ export class IntegrationService {
       .lean<Integration[]>();
     const dtos = await this.toDtos(tenant, integrations);
 
-    return INTEGRATION_PROVIDERS.map((provider) => {
-      const reason = this.ctx.integrations.providers.unavailableReason(provider);
+    return Promise.all(INTEGRATION_PROVIDERS.map(async (provider) => {
+      const reason = await this.ctx.integrations.providers.unavailableReasonFor(provider, tenant.organizationId);
       const info = INTEGRATION_PROVIDER_INFO[provider];
       return {
         provider,
@@ -111,7 +111,7 @@ export class IntegrationService {
         backgroundSyncAvailable: this.backgroundSyncAvailable,
         connections: dtos.filter((d) => d.provider === provider),
       };
-    });
+    }));
   }
 
   async get(tenant: TenantContext, integrationId: string): Promise<IntegrationDto> {
@@ -270,7 +270,7 @@ export class IntegrationService {
     if (existing.status === 'DISCONNECTED') return this.get(tenant, integrationId);
 
     let revoked: 'revoked' | 'failed' | 'skipped' = 'skipped';
-    const provider = this.ctx.integrations.providers.get(existing.provider);
+    const provider = await this.ctx.integrations.providers.forOrg(existing.provider, tenant.organizationId);
     try {
       const tokens = await this.ctx.integrations.credentials.read(tenant, existing._id);
       if (tokens && provider) {

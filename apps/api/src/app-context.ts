@@ -11,7 +11,8 @@ import { IntegrationCredentialService } from './modules/integrations/credentials
 import { createProviderRegistry, type ProviderRegistry } from './modules/integrations/providers/registry';
 import { createMailer } from './lib/mailer';
 import { AnalyticsCache } from './lib/cache/analytics-cache';
-import { AiProviderRegistry } from './modules/ai/providers/registry';
+import { AiProviderRegistry, type ProviderFactory } from './modules/ai/providers/registry';
+import { ServiceConfigService } from './modules/settings/service-config.service';
 import { createSearchProvider, type SearchProvider } from './modules/ai/search/search';
 import { createImageProvider, type ImageProvider } from './modules/content-studio/image-providers';
 import { createStorage, type ObjectStorage } from './lib/storage';
@@ -40,6 +41,8 @@ export interface AppContext {
   integrations: IntegrationsRuntime;
   /** Organization-scoped Redis cache for analytics responses (no-op without Redis). */
   analyticsCache: AnalyticsCache;
+  /** Dashboard-managed credentials and per-organization configuration of external services (M14). */
+  services: ServiceConfigService;
   /** AI providers and external research search (M6). */
   ai: { providers: AiProviderRegistry; search: SearchProvider | null };
   /** Generated media: image provider (null when none is configured) and object storage (M13). */
@@ -59,12 +62,19 @@ export function createAppContext(options: {
   search?: SearchProvider | null;
   imageProvider?: ImageProvider | null;
   storage?: ObjectStorage;
+  /** Fetch used by connection tests of dashboard-configured services (tests inject a fake). */
+  serviceFetch?: typeof fetch;
+  /** Builds AI provider adapters (tests inject fakes; defaults to the real adapters). */
+  aiFactory?: ProviderFactory;
 }): AppContext {
   const { config, logger, redis, queues } = options;
   const audit = new AuditService(logger);
   const vault = config.tokenVault ? new TokenVault(config.tokenVault.keys) : null;
   const credentials = new IntegrationCredentialService(vault);
-  const providers = options.providers ?? createProviderRegistry(config);
+  const services = new ServiceConfigService({ config, vault, audit, logger, fetchImpl: options.serviceFetch, aiFactory: options.aiFactory });
+  const providers = options.providers ?? createProviderRegistry(config, undefined, services);
+  const aiProviders = options.aiProviders ?? new AiProviderRegistry(config.ai, {}, logger, options.aiFactory);
+  aiProviders.attach({ aiFor: (org) => services.aiFor(org) });
   return {
     config,
     logger,
@@ -79,9 +89,10 @@ export function createAppContext(options: {
       providers,
       tokens: new AccessTokenManager(credentials, providers, audit, logger),
     },
+    services,
     analyticsCache: new AnalyticsCache(redis, config.performance.cacheTtlSeconds, logger),
     ai: {
-      providers: options.aiProviders ?? new AiProviderRegistry(config.ai, {}, logger),
+      providers: aiProviders,
       search: options.search !== undefined ? options.search : createSearchProvider(config.ai.search),
     },
     media: {

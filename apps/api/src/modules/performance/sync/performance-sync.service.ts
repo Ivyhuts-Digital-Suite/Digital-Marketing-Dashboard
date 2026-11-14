@@ -93,7 +93,7 @@ export class PerformanceSyncService {
     };
     if (!['ACTIVE', 'ERROR'].includes(integration.status)) return skip('integration_inactive');
     if (!account.selected || account.archivedAt) return skip('not_selected');
-    const provider = this.deps.providers.get(integration.provider);
+    const provider = await this.deps.providers.forOrg(integration.provider, integration.organizationId);
     if (!provider) return skip('provider_unavailable');
 
     const state = account.performanceSync ?? ({} as PerformanceSyncState);

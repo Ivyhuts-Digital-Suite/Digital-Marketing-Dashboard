@@ -46,7 +46,7 @@ export class AccessTokenManager {
     if (pending) return pending;
 
     const refresh = (async () => {
-      const provider = this.providers.get(integration.provider);
+      const provider = await this.providers.forOrg(integration.provider, scope.organizationId);
       if (!provider) throw new ProviderError({ provider: integration.provider, kind: 'PERMISSION', message: 'Provider is not configured on this server' });
       try {
         const refreshed = await provider.refreshAccessToken(tokens);

@@ -779,6 +779,8 @@ describe('tenant isolation, monitoring and reconciliation', () => {
     expect(await events.recover()).toBeGreaterThanOrEqual(2);
     await waitFor(() => LeadModel.findOne({ organizationId: orgOid(), 'contact.emailNormalized': email }).lean());
     await waitFor(() => LeadModel.findOne({ organizationId: orgOid(), 'contact.emailNormalized': email2 }).lean());
+    // The lead is written before the event is marked done; wait for the final state instead of racing it.
+    await waitFor(async () => (await LeadIngestionEventModel.findOne({ _id: event._id, organizationId: orgOid(), status: 'SUCCEEDED' }).lean()) ?? undefined);
     expect((await LeadIngestionEventModel.findOne({ _id: event._id, organizationId: orgOid() }).lean())!.status).toBe('SUCCEEDED');
   });
 

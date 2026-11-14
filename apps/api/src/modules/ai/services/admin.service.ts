@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import { Types } from 'mongoose';
-import { AI_AGENT_IDS, AI_LIMITS, AUDIT_ACTIONS, PERMISSIONS, type AiAgentId, type AiProviderId, type AiTaskKind, type AiTaskStatus } from '@mp/shared';
+import { searchFor } from '../../settings/runtime';
+import { AI_AGENT_IDS, AI_LIMITS, AUDIT_ACTIONS, PERMISSIONS, aiServiceKey, type AiAgentId, type AiProviderId, type AiTaskKind, type AiTaskStatus } from '@mp/shared';
 import type { AiExecutionDto, AiExecutionTraceDto, AiSettingsDto, AiStatusDto, AiTaskDto, AiUsageDto } from '@mp/types';
 import type { AiExecutionsQuery, AiSettingsInput } from '@mp/validators';
 import type { AppContext } from '../../../app-context';
@@ -23,6 +24,9 @@ export class AiAdminService {
 
   async status(actor: AiActor): Promise<AiStatusDto> {
     const registry = this.ctx.ai.providers;
+    const orgId = String(actor.tenant.organizationId);
+    const st = await registry.state(orgId);
+    const search = await searchFor(this.ctx, actor.tenant.organizationId);
     const agents = await Promise.all(
       AI_AGENT_IDS.map(async (id) => {
         const def = this.orchestrator.agents[id];
@@ -32,11 +36,15 @@ export class AiAdminService {
       }),
     );
     return {
-      providers: registry.status(),
-      available: registry.available,
+      providers: await registry.status(orgId),
+      available: await registry.available(orgId),
       testMode: Boolean(registry.test),
-      search: { configured: Boolean(this.ctx.ai.search), provider: this.ctx.ai.search?.id ?? null },
-      fallbackProviders: this.ctx.config.ai.fallbackProviders,
+      search: { configured: Boolean(search), provider: search?.id ?? null },
+      // There is no cross-provider fallback; the field is kept for older clients.
+      fallbackProviders: [],
+      activeProvider: st.provider,
+      activeSource: st.source,
+      unavailableReason: st.reason,
       agents,
     };
   }
@@ -152,8 +160,10 @@ export class AiAdminService {
 
   async updateSettings(req: Request, actor: AiActor, body: AiSettingsInput) {
     const before = await this.orchestrator.budget.settings(actor.tenant.organizationId);
+    // Every agent uses the organization's single active provider; only a model of that provider can differ.
+    const active = await this.ctx.ai.providers.state(String(actor.tenant.organizationId));
     for (const [id, a] of Object.entries(body.agents) as Array<[AiAgentId, AiSettingsInput['agents'][AiAgentId] | undefined]>) {
-      if (a?.provider && !this.ctx.ai.providers.isConfigured(a.provider as AiProviderId)) throw new AppError(409, 'CONFLICT', `${a.provider} is not configured on this server; it cannot be selected for the ${id} agent.`);
+      if (a?.provider && a.provider !== active.selected) throw new AppError(409, 'CONFLICT', `Agents always use the organization's active provider (${active.selected ?? 'none selected'}); ${a.provider} cannot be chosen for the ${id} agent.`);
     }
     const r = await AiSettingsModel.updateOne(
       { organizationId: actor.tenant.organizationId, version: body.version },
@@ -179,11 +189,9 @@ export class AiAdminService {
     return this.settings(actor);
   }
 
-  /** Minimal live connectivity check for one configured provider (administrators only; audited). */
-  async checkProvider(req: Request, provider: AiProviderId) {
-    if (!this.ctx.ai.providers.isConfigured(provider)) throw new AppError(409, 'CONFLICT', `${provider} is not configured`);
-    const result = await this.ctx.ai.providers.healthCheck(provider);
-    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_SETTINGS_UPDATE, resourceType: 'AiSettings', metadata: { providerCheck: provider, ok: result.ok, category: result.category } });
-    return result;
+  /** Live connectivity check of one provider's saved credentials (one small real request; audited). */
+  async checkProvider(req: Request, actor: AiActor, provider: AiProviderId) {
+    const r = await this.ctx.services.test(req, actor.tenant.organizationId, aiServiceKey(provider));
+    return { ok: r.ok, latencyMs: r.latencyMs, category: r.category, message: r.message, usage: null };
   }
 }

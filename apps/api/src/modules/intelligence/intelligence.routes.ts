@@ -43,7 +43,7 @@ export function createIntelligenceRouter(ctx: AppContext, ai: AiModule, fetchImp
 
   // Command Center: each section checks its own permissions (no blanket requirement).
   router.get('/command-center', async (req, res) => sendSuccess(res, await commandCenter.build(actorOf(req))));
-  router.get('/status', read, (req, res) => sendSuccess(res, service.status(actorOf(req))));
+  router.get('/status', read, async (req, res) => sendSuccess(res, await service.status(actorOf(req))));
   router.get('/events', read, async (req, res) => sendSuccess(res, { items: await service.events(actorOf(req)) }));
   router.get('/campaigns', read, async (req, res) => sendSuccess(res, await campaigns.analyze(actorOf(req), input.query(req, campaignIntelligenceQuerySchema).days)));
 

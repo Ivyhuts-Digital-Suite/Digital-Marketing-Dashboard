@@ -10,6 +10,8 @@ const HIDDEN_FIELDS = [
   'accessToken',
   'refreshToken',
   'codeVerifier',
+  // Dashboard-managed service credentials (encrypted).
+  'secrets',
 ];
 
 export interface BaseSchemaOptions {

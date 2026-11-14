@@ -337,10 +337,23 @@ export function createLeadWebhookRouter(ctx: AppContext, module: LeadModule) {
 
   router.post('/meta/leadgen', captureRawBody, async (req: RawBodyRequest, res) => {
     const meta = ctx.config.integrations.meta;
-    if (!meta.configured) throw Errors.serviceUnavailable('Meta is not configured on this server');
-    if (!verifyMetaSignature(req.rawBody, req.get('x-hub-signature-256'), meta.appSecret)) throw Errors.unauthenticated('Invalid signature');
     const parsed = metaWebhookSchema.safeParse(req.body);
     if (!parsed.success) throw Errors.badRequest('Malformed webhook payload');
+    const header = req.get('x-hub-signature-256');
+    // The Meta app that signs a webhook belongs to the organization that owns the Page: each change
+    // is verified with that organization's app secret (dashboard-configured, else the server default).
+    // Nothing is recorded for a change whose signature does not verify.
+    const verdicts = new Map<string, boolean>();
+    const verifiedFor = async (org: string) => {
+      if (!verdicts.has(org)) {
+        const cfg = await ctx.services.resolve(org, 'meta');
+        const secret = cfg?.source === 'organization' ? (cfg.missing.length ? null : (cfg.secrets.appSecret ?? null)) : meta.configured ? meta.appSecret : null;
+        verdicts.set(org, Boolean(secret) && verifyMetaSignature(req.rawBody, header, secret!));
+      }
+      return verdicts.get(org)!;
+    };
+    const envVerified = meta.configured && verifyMetaSignature(req.rawBody, header, meta.appSecret);
+    let rejected = 0;
 
     let recorded = 0;
     let ignored = 0;
@@ -350,6 +363,10 @@ export function createLeadWebhookRouter(ctx: AppContext, module: LeadModule) {
         .lean<LeadSource>();
       if (!source) {
         ignored += 1;
+        continue;
+      }
+      if (!(await verifiedFor(String(source.organizationId)))) {
+        rejected += 1;
         continue;
       }
       const { event, isNew } = await module.events.record(
@@ -367,6 +384,8 @@ export function createLeadWebhookRouter(ctx: AppContext, module: LeadModule) {
       if (isNew) await module.events.dispatch(event);
       recorded += 1;
     }
+    // Unsigned or wrongly signed payloads are refused outright (also when no Page matched).
+    if (!recorded && (rejected || !envVerified)) throw Errors.unauthenticated('Invalid signature');
     if (ignored) ctx.logger.info({ ignored }, 'Meta leadgen changes for Pages without an active lead source were ignored');
     sendSuccess(res, { received: recorded });
   });

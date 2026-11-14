@@ -650,7 +650,7 @@ describe('Content Studio — assets, settings, overview, performance', () => {
     expect(refused.status).toBe(409);
     expect(refused.body.error.message).toMatch(/No image generation provider is configured/);
     const note = (await paused.agent.get(`/api/v1/content-studio/items/${item.id}/assets`).set(ORGANIZATION_HEADER, orgId)).body.data.note;
-    expect(note).toMatch(/IMAGE_PROVIDER=openai/);
+    expect(note).toMatch(/Image generation|image generation provider/i);
     // A limited app (same database): the organization already used its quota above.
     const limitedConfig = testConfig({ AI_TEST_PROVIDER_ENABLED: 'true', MEDIA_MONTHLY_IMAGE_LIMIT: '1' });
     const limitedApp = buildApp(buildContext(limitedConfig));

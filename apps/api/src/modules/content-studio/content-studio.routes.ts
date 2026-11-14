@@ -164,7 +164,7 @@ export function createContentStudioRouter(ctx: AppContext, ai: AiModule) {
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.end(file.data);
   });
-  router.get('/media/status', (req, res) => sendSuccess(res, service.mediaStatus(actorOf(req))));
+  router.get('/media/status', async (req, res) => sendSuccess(res, await service.mediaStatus(actorOf(req))));
   router.delete('/assets/:id', can(P.CONTENT_ASSETS_MANAGE), writeLimiter, async (req, res) => {
     await service.archiveAsset(req, actorOf(req), id(req));
     sendSuccess(res, { ok: true });

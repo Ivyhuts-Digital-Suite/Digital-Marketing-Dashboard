@@ -239,8 +239,8 @@ export class LeadEventService {
 
   private async retrieveMetaLead(scope: TenantScope, source: LeadSource | null, change: MetaLeadgenChange): Promise<MetaLead> {
     if (!source?.meta || source.status !== 'ACTIVE') throw new LeadInputError('The Meta lead source is missing or disabled');
-    const provider = this.ctx.integrations.providers.get('META_ADS');
-    if (!(provider instanceof MetaAdsProvider)) throw new SyncPermanentError('Meta is not configured on this server');
+    const provider = await this.ctx.integrations.providers.forOrg('META_ADS', scope.organizationId);
+    if (!(provider instanceof MetaAdsProvider)) throw new SyncPermanentError('Meta is not configured for this organization');
     const integration = await IntegrationModel.findOne({ _id: source.meta.integrationId, organizationId: scope.organizationId }).lean();
     if (!integration || integration.status !== 'ACTIVE') throw new SyncPermanentError('The Meta connection for this lead source is not active');
     const userToken = await this.ctx.integrations.tokens.getAccessToken(scope, integration);

@@ -128,8 +128,8 @@ export class OptimizationActionService {
     if (!account || !account.selected) throw new PrecheckFailure('CONNECTION', 'The campaign’s ad account is no longer selected for this organization.');
     const integration = await IntegrationModel.findOne({ _id: account.integrationId, organizationId }).lean<Integration>();
     if (!integration || integration.status !== 'ACTIVE') throw new PrecheckFailure('CONNECTION', `The ${PROVIDER_LABEL[campaign.provider]} connection is not active (${integration?.status.toLowerCase().replace('_', ' ') ?? 'missing'}). Reconnect it first.`);
-    const provider = this.ctx.integrations.providers.get(campaign.provider);
-    if (!provider?.writer) throw new PrecheckFailure('NOT_SUPPORTED', this.ctx.integrations.providers.unavailableReason(campaign.provider) ?? `${PROVIDER_LABEL[campaign.provider]} does not support campaign changes.`);
+    const provider = await this.ctx.integrations.providers.forOrg(campaign.provider, organizationId);
+    if (!provider?.writer) throw new PrecheckFailure('NOT_SUPPORTED', (await this.ctx.integrations.providers.unavailableReasonFor(campaign.provider, organizationId)) ?? `${PROVIDER_LABEL[campaign.provider]} does not support campaign changes.`);
     return { campaign, account, integration, writer: provider.writer };
   }
 

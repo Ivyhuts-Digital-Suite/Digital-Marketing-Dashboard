@@ -1,4 +1,5 @@
-import { AI_PROVIDER_LABELS, AI_PROVIDERS, type AiAgentId, type AiProviderId, type AiProviderKey } from '@mp/shared';
+import { createHash } from 'node:crypto';
+import { AI_PROVIDER_LABELS, AI_PROVIDERS, type AiAgentId, type AiProviderId, type AiProviderKey, type ServiceSource } from '@mp/shared';
 import type { AiConfig } from '@mp/config/server-env';
 import type { Logger } from '../../../lib/logger';
 import { AnthropicProvider } from './anthropic.provider';
@@ -10,6 +11,8 @@ import { AiProviderError, normalizeProviderError, type AiGenerateRequest, type A
 export interface ProviderTarget {
   provider: AiProviderKey;
   model: string;
+  /** Organization whose active provider produced this target (null for the test provider / scripts). */
+  organizationId?: string | null;
 }
 
 export interface GenerateOutcome {
@@ -17,11 +20,29 @@ export interface GenerateOutcome {
   provider: AiProviderKey;
   model: string;
   attempts: number;
-  /** Set when a configured fallback produced the result instead of the selected provider. */
-  fallbackFrom: string | null;
+  /** Always null: there is no cross-provider fallback. Kept so stored execution records stay readable. */
+  fallbackFrom: null;
   /** Tokens consumed by failed attempts (still counted against budgets). */
   failedUsage: { inputTokens: number; outputTokens: number };
 }
+
+/** An organization's single active AI provider (resolved from dashboard settings at execution time). */
+export interface OrgAiState {
+  selected: AiProviderId | null;
+  provider: AiProviderId | null;
+  model: string | null;
+  apiKey: string | null;
+  source: ServiceSource;
+  reason: string | null;
+}
+
+export interface OrgAiSource {
+  aiFor(organizationId: string): Promise<OrgAiState>;
+}
+
+export type ProviderFactory = (provider: AiProviderId, apiKey: string) => AiProvider;
+
+export const defaultProviderFactory: ProviderFactory = (provider, apiKey) => (provider === 'anthropic' ? new AnthropicProvider(apiKey) : provider === 'openai' ? new OpenAiProvider(apiKey) : new GeminiProvider(apiKey));
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -32,77 +53,115 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     });
   });
 
+const keyHash = (key: string) => createHash('sha256').update(key).digest('hex').slice(0, 16);
+
 /**
- * Selects providers/models and calls them with timeouts, bounded retries for transient errors
- * (rate limit, timeout, unavailable) and — only when explicitly configured — fallback to other
- * providers. The provider that actually produced a result is always reported.
+ * Calls the organization's ONE active provider with timeouts and bounded retries for transient
+ * errors (rate limit, timeout, unavailable). The provider is chosen centrally per organization (from
+ * dashboard settings, falling back to the server default only for organizations with no stored AI
+ * configuration) — never per agent, and never rerouted to another provider on failure: a provider
+ * error is reported as it is.
  */
 export class AiProviderRegistry {
-  private readonly providers = new Map<AiProviderKey, AiProvider>();
+  private readonly cache = new Map<string, AiProvider>();
+  private orgSource: OrgAiSource | null = null;
   readonly test: TestAiProvider | null;
 
   constructor(
     readonly config: AiConfig,
-    overrides: Partial<Record<AiProviderKey, AiProvider>> = {},
+    private readonly overrides: Partial<Record<AiProviderKey, AiProvider>> = {},
     private readonly logger?: Logger,
+    private readonly factory: ProviderFactory = defaultProviderFactory,
   ) {
-    for (const id of AI_PROVIDERS) {
-      const c = config.providers[id];
-      if (overrides[id]) this.providers.set(id, overrides[id]!);
-      else if (c) this.providers.set(id, id === 'anthropic' ? new AnthropicProvider(c.apiKey) : id === 'openai' ? new OpenAiProvider(c.apiKey) : new GeminiProvider(c.apiKey));
-    }
     this.test = config.testProvider ? ((overrides.test as TestAiProvider | undefined) ?? new TestAiProvider(config.testProviderDelayMs)) : null;
-    if (this.test) this.providers.set('test', this.test);
   }
 
-  isConfigured(provider: AiProviderKey) {
-    return this.providers.has(provider);
+  /** Attaches the per-organization configuration source (dashboard settings). Idempotent. */
+  attach(source: OrgAiSource) {
+    this.orgSource ??= source;
   }
 
-  get available() {
-    return this.providers.size > 0;
+  /** Replaces the per-organization source (tests). */
+  setSource(source: OrgAiSource | null) {
+    this.orgSource = source;
   }
 
-  modelFor(provider: AiProviderId): string | null {
-    return this.config.providers[provider]?.model ?? null;
+  /** The organization's active provider state. Without a source, the server environment decides. */
+  async state(organizationId: string): Promise<OrgAiState> {
+    if (this.orgSource) return this.orgSource.aiFor(organizationId);
+    const selected = this.config.defaultProvider;
+    const c = selected ? this.config.providers[selected] : null;
+    if (!selected || !c) return { selected, provider: null, model: null, apiKey: null, source: 'none', reason: selected ? this.config.incomplete[selected] ?? `${selected} is not configured` : 'No AI provider is configured' };
+    return { selected, provider: selected, model: c.model, apiKey: c.apiKey, source: 'environment', reason: null };
   }
 
-  status() {
+  private instance(provider: AiProviderId, apiKey: string | null): AiProvider {
+    const override = this.overrides[provider];
+    if (override) return override;
+    if (!apiKey) throw new AiProviderError('NOT_CONFIGURED', `${AI_PROVIDER_LABELS[provider]} has no API key`, provider);
+    const id = `${provider}:${keyHash(apiKey)}`;
+    let p = this.cache.get(id);
+    if (!p) {
+      p = this.factory(provider, apiKey);
+      this.cache.set(id, p);
+    }
+    return p;
+  }
+
+  /** Builds a throw-away adapter for a connection test with explicit credentials (not cached). */
+  adapterFor(provider: AiProviderId, apiKey: string): AiProvider {
+    return this.overrides[provider] ?? this.factory(provider, apiKey);
+  }
+
+  /** Whether the organization can run model-backed AI work right now. */
+  async available(organizationId: string): Promise<boolean> {
+    if (this.test) return true;
+    return Boolean((await this.state(organizationId)).provider);
+  }
+
+  /** Per-provider status for the organization (which is active, which are usable). */
+  async status(organizationId: string) {
+    const st = await this.state(organizationId);
     const rows = AI_PROVIDERS.map((p) => ({
       provider: p as AiProviderKey,
       label: AI_PROVIDER_LABELS[p],
-      configured: this.providers.has(p),
-      model: this.modelFor(p) ?? null,
-      reason: this.providers.has(p) ? null : (this.config.incomplete[p] ?? 'No API key configured'),
-      isDefault: !this.test && this.config.defaultProvider === p,
+      configured: st.provider === p,
+      model: st.provider === p ? st.model : null,
+      reason: st.provider === p ? null : st.selected === p ? st.reason : st.selected ? 'Not the active provider' : 'No active provider selected',
+      isDefault: st.selected === p,
     }));
     if (this.test) rows.push({ provider: 'test', label: AI_PROVIDER_LABELS.test, configured: true, model: 'test-model', reason: null, isDefault: true });
     return rows;
   }
 
   /**
-   * Provider/model for an agent: organization override → AI_AGENT_MODELS → default provider.
-   * When the test provider is enabled every agent uses it (tests / isolated review only).
+   * Target for an agent: always the organization's active provider. An agent may select a different
+   * MODEL of that same provider; a different provider is never used.
    */
-  resolve(agentId: AiAgentId, orgOverride?: { provider: AiProviderId | null; model: string | null }): ProviderTarget | null {
-    if (this.test) return { provider: 'test', model: 'test-model' };
-    const fromOrg = orgOverride?.provider && this.providers.has(orgOverride.provider) ? { provider: orgOverride.provider, model: orgOverride.model || this.modelFor(orgOverride.provider) } : null;
-    if (fromOrg?.model) return { provider: fromOrg.provider, model: fromOrg.model };
-    const fromEnv = this.config.agentModels[agentId];
-    if (fromEnv && this.providers.has(fromEnv.provider)) return fromEnv;
-    const p = this.config.defaultProvider;
-    if (p && this.providers.has(p)) return { provider: p, model: this.modelFor(p)! };
-    return null;
+  async target(organizationId: string, agentId: AiAgentId, agentOverride?: { provider: AiProviderId | null; model: string | null }): Promise<ProviderTarget | null> {
+    if (this.test) return { provider: 'test', model: 'test-model', organizationId };
+    const st = await this.state(organizationId);
+    if (!st.provider || !st.model) return null;
+    const envModel = this.config.agentModels[agentId];
+    const sameProvider = (p: AiProviderId | null | undefined) => !p || p === st.provider;
+    const model = (agentOverride?.model && sameProvider(agentOverride.provider) ? agentOverride.model : null) ?? (envModel && envModel.provider === st.provider ? envModel.model : null) ?? st.model;
+    return { provider: st.provider, model, organizationId };
   }
 
-  provider(key: AiProviderKey) {
-    const p = this.providers.get(key);
-    if (!p) throw new AiProviderError('NOT_CONFIGURED', `${AI_PROVIDER_LABELS[key]} is not configured`, key);
-    return p;
+  private async providerFor(target: ProviderTarget): Promise<AiProvider> {
+    if (target.provider === 'test') {
+      if (!this.test) throw new AiProviderError('NOT_CONFIGURED', 'The test provider is not enabled', 'test');
+      return this.test;
+    }
+    if (this.overrides[target.provider] && !this.orgSource) return this.overrides[target.provider]!;
+    const st = await this.state(target.organizationId ?? '');
+    // The active provider is decided centrally; a run never continues on a different provider.
+    if (st.provider !== target.provider) throw new AiProviderError('NOT_CONFIGURED', `The active AI provider is no longer ${AI_PROVIDER_LABELS[target.provider]}. Run the task again.`, target.provider);
+    return this.instance(target.provider, st.apiKey);
   }
 
   private async attempt(target: ProviderTarget, req: Omit<AiGenerateRequest, 'model'>, failedUsage: { inputTokens: number; outputTokens: number }) {
-    const provider = this.provider(target.provider);
+    const provider = await this.providerFor(target);
     let attempts = 0;
     for (;;) {
       attempts += 1;
@@ -123,41 +182,9 @@ export class AiProviderRegistry {
     }
   }
 
-  async generate(target: ProviderTarget, req: Omit<AiGenerateRequest, 'model'>, options: { allowFallback?: boolean } = {}): Promise<GenerateOutcome> {
+  async generate(target: ProviderTarget, req: Omit<AiGenerateRequest, 'model'>): Promise<GenerateOutcome> {
     const failedUsage = { inputTokens: 0, outputTokens: 0 };
-    try {
-      const { result, attempts } = await this.attempt(target, req, failedUsage);
-      return { result, provider: target.provider, model: target.model, attempts, fallbackFrom: null, failedUsage };
-    } catch (error) {
-      const e = error as AiProviderError & { attempts?: number };
-      const canFallback = options.allowFallback !== false && ['RATE_LIMIT', 'UNAVAILABLE', 'TIMEOUT'].includes(e.category) && !req.signal?.aborted;
-      if (!canFallback) throw e;
-      let attempts = e.attempts ?? 1;
-      for (const fallback of this.config.fallbackProviders) {
-        if (fallback === target.provider || !this.providers.has(fallback)) continue;
-        const model = this.modelFor(fallback)!;
-        this.logger?.warn({ from: target.provider, to: fallback }, 'AI provider fallback (explicitly configured)');
-        try {
-          const { result, attempts: more } = await this.attempt({ provider: fallback, model }, req, failedUsage);
-          return { result, provider: fallback, model, attempts: attempts + more, fallbackFrom: `${target.provider}:${target.model}`, failedUsage };
-        } catch (next) {
-          attempts += (next as { attempts?: number }).attempts ?? 1;
-        }
-      }
-      throw e;
-    }
-  }
-
-  /** Minimal live check: one tiny request. Never logs or returns provider messages. */
-  async healthCheck(provider: AiProviderId): Promise<{ ok: boolean; latencyMs: number; category: string | null; usage: { inputTokens: number; outputTokens: number } | null }> {
-    const model = this.modelFor(provider);
-    if (!model || !this.providers.has(provider)) return { ok: false, latencyMs: 0, category: 'NOT_CONFIGURED', usage: null };
-    const started = Date.now();
-    try {
-      const { result } = await this.attempt({ provider, model }, { system: 'You are a connectivity check.', messages: [{ role: 'user', content: 'Reply with the single word OK.' }], maxOutputTokens: 64, timeoutMs: Math.min(this.config.timeoutMs, 30_000) }, { inputTokens: 0, outputTokens: 0 });
-      return { ok: true, latencyMs: Date.now() - started, category: null, usage: result.usage };
-    } catch (error) {
-      return { ok: false, latencyMs: Date.now() - started, category: (error as AiProviderError).category ?? 'UNKNOWN', usage: null };
-    }
+    const { result, attempts } = await this.attempt(target, req, failedUsage);
+    return { result, provider: target.provider, model: target.model, attempts, fallbackFrom: null, failedUsage };
   }
 }

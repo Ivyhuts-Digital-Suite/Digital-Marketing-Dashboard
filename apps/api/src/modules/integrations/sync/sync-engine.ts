@@ -133,7 +133,7 @@ export class SyncEngine {
     const integration = await this.loadIntegration(scope, data.integrationId);
     if (!integration) return { status: 'skipped', reason: 'not_found' };
     if (!['PENDING', 'ACTIVE', 'ERROR'].includes(integration.status)) return { status: 'skipped', reason: 'integration_inactive' };
-    const provider = this.deps.providers.get(integration.provider);
+    const provider = await this.deps.providers.forOrg(integration.provider, scope.organizationId);
     if (!provider) return { status: 'skipped', reason: 'provider_unavailable' };
 
     const filter = { _id: integration._id, organizationId: scope.organizationId };
@@ -188,7 +188,7 @@ export class SyncEngine {
     };
     if (!['ACTIVE', 'ERROR'].includes(integration.status)) return skip('integration_inactive');
     if (!account.selected || account.archivedAt) return skip('not_selected');
-    const provider = this.deps.providers.get(integration.provider);
+    const provider = await this.deps.providers.forOrg(integration.provider, scope.organizationId);
     if (!provider) return skip('provider_unavailable');
 
     const previous = readState(account, resource);

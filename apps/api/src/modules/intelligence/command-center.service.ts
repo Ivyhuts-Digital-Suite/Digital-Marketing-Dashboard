@@ -67,7 +67,7 @@ export class CommandCenterService {
         CompetitorSnapshotModel.find({ organizationId: org }).sort({ capturedAt: -1 }).limit(6).lean(),
         MarketTrendModel.find({ organizationId: org, status: { $in: ['ACTIVE', 'WATCH'] } }).sort({ lastSeenAt: -1 }).limit(5).lean(),
       ]);
-      const status = this.intel.status(actor);
+      const status = await this.intel.status(actor);
       competitors = { available: true, reason: null, tracked: tracked.length, recent: snaps.map((s) => ({ id: String(s.competitorId), name: tracked.find((t) => t._id.equals(s.competitorId))?.name ?? 'Competitor', capturedAt: s.capturedAt.toISOString(), kind: s.kind, summary: s.summary, changes: s.changes })), scansAvailable: status.scans.available, scanReason: status.scans.reason };
       trends = { available: true, reason: null, items: trendRows.map((t) => this.intel.trendDto(t)) };
     }

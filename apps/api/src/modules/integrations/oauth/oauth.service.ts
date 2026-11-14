@@ -74,9 +74,9 @@ export class OAuthService {
     providerId: IntegrationProvider,
     reauthorizeIntegrationId?: string,
   ): Promise<ConnectStartDto & { bindingToken: string }> {
-    const provider = this.ctx.integrations.providers.get(providerId);
+    const provider = await this.ctx.integrations.providers.forOrg(providerId, tenant.organizationId);
     if (!provider) {
-      throw Errors.serviceUnavailable(this.ctx.integrations.providers.unavailableReason(providerId) ?? 'Provider unavailable');
+      throw Errors.serviceUnavailable((await this.ctx.integrations.providers.unavailableReasonFor(providerId, tenant.organizationId)) ?? 'Provider unavailable');
     }
 
     let integrationId: Types.ObjectId | null = null;
@@ -167,7 +167,7 @@ export class OAuthService {
       return fail('access_denied');
     }
 
-    const provider = this.ctx.integrations.providers.get(providerId);
+    const provider = await this.ctx.integrations.providers.forOrg(providerId, state.organizationId);
     if (!provider) return fail('provider_unavailable');
 
     let result;

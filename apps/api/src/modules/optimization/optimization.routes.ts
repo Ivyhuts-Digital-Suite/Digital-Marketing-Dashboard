@@ -1,6 +1,6 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import { Types } from 'mongoose';
-import { PERMISSIONS, stateMatches, type OpportunityKind, type Permission } from '@mp/shared';
+import { INTEGRATION_PROVIDERS, PERMISSIONS, stateMatches, type OpportunityKind, type Permission } from '@mp/shared';
 import type { OptimizationRunDto } from '@mp/types';
 import {
   optimizationActionCreateSchema,
@@ -45,6 +45,8 @@ async function runDto(ctx: AppContext, actor: AiActor, run: OptimizationRun): Pr
     run.createdBy ? UserModel.findById(run.createdBy, { name: 1 }).lean() : null,
   ]);
   const integrations = await IntegrationModel.find({ organizationId: actor.tenant.organizationId, _id: { $in: [...new Set(campaigns.map((c) => String(c.integrationId)))] } }, { scopes: 1, status: 1 }).lean();
+  const writers = new Map(await Promise.all(INTEGRATION_PROVIDERS.map(async (p) => [p, await ctx.integrations.providers.forOrg(p, actor.tenant.organizationId)] as const)));
+  const reasons = new Map(await Promise.all(INTEGRATION_PROVIDERS.map(async (p) => [p, await ctx.integrations.providers.unavailableReasonFor(p, actor.tenant.organizationId)] as const)));
   const byKind: Partial<Record<OpportunityKind, number>> = {};
   for (const o of run.opportunities) byKind[o.kind] = (byKind[o.kind] ?? 0) + 1;
   return {
@@ -65,9 +67,9 @@ async function runDto(ctx: AppContext, actor: AiActor, run: OptimizationRun): Pr
       let reason: string | null = null;
       if (o.proposedChange) {
         const integration = campaign ? integrations.find((i) => i._id.equals(campaign.integrationId)) : undefined;
-        const writer = campaign ? ctx.integrations.providers.get(campaign.provider)?.writer : undefined;
+        const writer = campaign ? writers.get(campaign.provider)?.writer : undefined;
         if (!campaign) reason = 'The campaign no longer exists.';
-        else if (!writer) reason = ctx.integrations.providers.unavailableReason(campaign.provider) ?? 'This provider does not support campaign changes.';
+        else if (!writer) reason = reasons.get(campaign.provider) ?? 'This provider does not support campaign changes.';
         else if (!integration || integration.status !== 'ACTIVE') reason = 'The ad platform connection is not active.';
         else {
           const support = writer.support(o.proposedChange.type, { scopes: integration.scopes ?? [], campaign });

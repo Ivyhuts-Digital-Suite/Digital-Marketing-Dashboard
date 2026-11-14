@@ -27,6 +27,7 @@ import { createReportsModule, createReportsRouter } from './modules/reports/repo
 import { createContentStudioRouter } from './modules/content-studio/content-studio.routes';
 import { createIntelligenceRouter } from './modules/intelligence/intelligence.routes';
 import { createVideoRouter } from './modules/video/video.routes';
+import { createSettingsRouter } from './modules/settings/settings.routes';
 import { createLeadModule, createLeadRouters, createLeadWebhookRouter, createPublicFormRouter } from './modules/leads/lead.routes';
 
 export interface AppOptions {
@@ -99,6 +100,7 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   api.use('/content-studio', createContentStudioRouter(ctx, aiModule));
   api.use('/intelligence', createIntelligenceRouter(ctx, aiModule));
   api.use('/video', createVideoRouter(ctx, aiModule).router);
+  api.use('/settings/services', createSettingsRouter(ctx));
   api.use('/audiences', createAudiencesRouter(ctx));
   api.use('/lead-sources', sourcesRouter);
   api.use('/lead-ingestion', ingestionRouter);

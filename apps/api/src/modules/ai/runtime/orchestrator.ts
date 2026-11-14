@@ -17,6 +17,7 @@ import { BrainProfileModel } from '../models/brain.models';
 import { AiExecutionModel, AiTaskModel, type AiTask } from '../models/runtime.models';
 import { AiProviderError, safeErrorMessage } from '../providers/types';
 import { AiToolRegistry } from '../tools/registry';
+import { searchFor } from '../../settings/runtime';
 import { AgentRun } from './agent-run';
 import { AiBudgetService, type Reservation } from './budget.service';
 import { actorForUser, has, systemActor, type AiActor } from './tenant';
@@ -46,10 +47,12 @@ export class AiOrchestrator {
     this.budget = new AiBudgetService(ctx.config.ai);
     this.context = new AiContextService(ctx);
     this.tools = new AiToolRegistry(ctx);
+    // Registries replaced after context creation (tests, scripts) still resolve per-organization settings.
+    ctx.ai.providers.attach({ aiFor: (org) => ctx.services.aiFor(org) });
   }
 
-  private services(): AgentServices {
-    return { context: this.context, search: this.ctx.ai.search, config: this.ctx.config.ai };
+  private async services(organizationId: Types.ObjectId): Promise<AgentServices> {
+    return { context: this.context, search: await searchFor(this.ctx, organizationId), config: this.ctx.config.ai };
   }
 
   agentFor(kind: AiTaskKind) {
@@ -63,8 +66,12 @@ export class AiOrchestrator {
     if (agentSettings && agentSettings.enabled === false) return { ok: false as const, reason: 'This agent is disabled in AI settings.', target: null };
     // A deterministic operation (e.g. Marketing Brain refresh) needs no provider.
     const usesModel = kind ? Boolean(this.agents[agentId].operations[kind]?.usesModel) : Object.values(this.agents[agentId].operations).some((o) => o?.usesModel);
-    const target = this.ctx.ai.providers.resolve(agentId, agentSettings ? { provider: agentSettings.provider, model: agentSettings.model } : undefined);
-    if (usesModel && !target) return { ok: false as const, reason: 'No AI provider is configured. Add an API key and model to the server configuration.', target: null };
+    // One active provider per organization, chosen in AI settings; agents never pick their own.
+    const target = await this.ctx.ai.providers.target(String(organizationId), agentId, agentSettings ? { provider: agentSettings.provider, model: agentSettings.model } : undefined);
+    if (usesModel && !target) {
+      const st = await this.ctx.ai.providers.state(String(organizationId));
+      return { ok: false as const, reason: st.reason ?? 'No AI provider is configured. Add an API key and model in AI settings.', target: null };
+    }
     return { ok: true as const, reason: null, target };
   }
 
@@ -155,7 +162,7 @@ export class AiOrchestrator {
         await AiExecutionModel.updateOne({ _id: executionId, organizationId: orgId }, { $set: { reservation: { tokens: reservation.tokens, costMicros: reservation.costMicros, settled: false } } });
       }
       run = new AgentRun(actor, orgId, claimed._id, executionId, target, { maxOutputTokens: agent.limits.maxOutputTokens, maxToolRounds: agent.limits.maxToolRounds }, { registry: this.ctx.ai.providers, tools: this.tools, config: this.ctx.config.ai, logger: this.ctx.logger }, controller.signal);
-      const output = await agent.run(run, claimed.kind, claimed.input, this.services(), { taskId: claimed._id, requestedBy: claimed.requestedBy });
+      const output = await agent.run(run, claimed.kind, claimed.input, await this.services(orgId), { taskId: claimed._id, requestedBy: claimed.requestedBy });
       await run.saveTrace();
       const settled = target ? await this.budget.settle(executionId, orgId, { usage: run.usage, provider: run.provider, model: run.model, agentId: agent.id, failed: false }) : { costMicros: null, priceAsOf: null };
       const finished = new Date();

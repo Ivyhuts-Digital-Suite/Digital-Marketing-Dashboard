@@ -4,6 +4,7 @@ import { AUDIT_ACTIONS, INTELLIGENCE_LIMITS, PERMISSIONS, TREND_STALE_DAYS } fro
 import type { CompetitorDetailDto, CompetitorDto, CompetitorSnapshotDto, FindingProvenanceDto, IntelligenceEventDto, IntelligenceStatusDto, MarketTrendDto, TrendScanDto } from '@mp/types';
 import type { CompetitorCreateInput, CompetitorUpdateInput, TrendScanCreateInput } from '@mp/validators';
 import type { AppContext } from '../../app-context';
+import { adLibraryFor, searchFor } from '../settings/runtime';
 import { AppError, Errors } from '../../lib/errors';
 import type { AiModule } from '../ai/ai.routes';
 import { BrainItemModel } from '../ai/models/brain.models';
@@ -40,9 +41,10 @@ export class IntelligenceService {
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
   ) {}
 
-  status(actor: AiActor): IntelligenceStatusDto {
-    const search = this.ctx.ai.search ? { available: true, reason: null } : { available: false, reason: 'No web search provider is configured (RESEARCH_SEARCH_PROVIDER with TAVILY_API_KEY or BRAVE_SEARCH_API_KEY). Competitor and trend scans need live, citable sources.' };
-    const adLibrary = this.ctx.config.intelligence.adLibrary ? { available: true, reason: null } : { available: false, reason: 'META_AD_LIBRARY_ACCESS_TOKEN is not configured. It requires an identity-verified Meta developer account.' };
+  async status(actor: AiActor): Promise<IntelligenceStatusDto> {
+    const org = actor.tenant.organizationId;
+    const search = (await searchFor(this.ctx, org)) ? { available: true, reason: null } : { available: false, reason: 'No web search provider is configured (Settings → Integrations → Web search). Competitor and trend scans need live, citable sources.' };
+    const adLibrary = (await adLibraryFor(this.ctx, org)) ? { available: true, reason: null } : { available: false, reason: 'No Meta Ad Library token is configured (Settings → Integrations). It requires an identity-verified Meta developer account.' };
     const scans = !has(actor.tenant, P.AI_USE) || !has(actor.tenant, P.INTELLIGENCE_MANAGE) ? { available: false, reason: 'Your role cannot run intelligence scans.' } : search;
     return { search, adLibrary, scans };
   }
@@ -99,7 +101,7 @@ export class IntelligenceService {
   async competitor(actor: AiActor, id: string): Promise<CompetitorDetailDto> {
     const c = await this.find(actor, id);
     const snaps = await CompetitorSnapshotModel.find({ organizationId: c.organizationId, competitorId: c._id }).sort({ capturedAt: -1 }).limit(20).lean<CompetitorSnapshot[]>();
-    const status = this.status(actor);
+    const status = await this.status(actor);
     return {
       competitor: this.dto(c, snaps[0]),
       snapshots: snaps.map((s) => this.snapshotDto(s)),
@@ -166,7 +168,7 @@ export class IntelligenceService {
   async scanCompetitor(req: Request, actor: AiActor, id: string) {
     const c = await this.find(actor, id);
     if (c.status !== 'TRACKED') throw Errors.conflict('Track the competitor again before scanning it.');
-    const status = this.status(actor);
+    const status = await this.status(actor);
     if (!status.scans.available) throw new AppError(409, 'CONFLICT', status.scans.reason ?? 'Scans are unavailable.');
     const recent = await CompetitorSnapshotModel.findOne({ organizationId: c.organizationId, competitorId: c._id, kind: 'WEB_SCAN', capturedAt: { $gte: new Date(Date.now() - INTELLIGENCE_LIMITS.scanCacheHours * 3_600_000) } }, { _id: 1 }).lean();
     if (recent) throw Errors.conflict(`This competitor was scanned in the last ${INTELLIGENCE_LIMITS.scanCacheHours} hours; the latest snapshot is still current.`);
@@ -182,8 +184,8 @@ export class IntelligenceService {
   async syncAds(req: Request, actor: AiActor, id: string) {
     if (!has(actor.tenant, P.INTELLIGENCE_MANAGE)) throw Errors.forbidden('You cannot sync competitor ads');
     const c = await this.find(actor, id);
-    const cfg = this.ctx.config.intelligence.adLibrary;
-    if (!cfg) throw new AppError(409, 'CONFLICT', 'The Meta Ad Library is not configured (META_AD_LIBRARY_ACCESS_TOKEN).');
+    const cfg = await adLibraryFor(this.ctx, actor.tenant.organizationId);
+    if (!cfg) throw new AppError(409, 'CONFLICT', 'The Meta Ad Library is not configured (Settings → Integrations → Meta Ad Library).');
     if (!c.adLibraryPageIds.length) throw Errors.badRequest('Add the competitor’s Facebook page id first.');
     await this.assertScanQuota(actor, c._id, 'AD_LIBRARY');
     const ads = await new MetaAdLibraryClient(cfg, this.fetchImpl).ads({ pageIds: c.adLibraryPageIds, countries: c.adCountries });
@@ -266,7 +268,7 @@ export class IntelligenceService {
   }
 
   async scanTrends(req: Request, actor: AiActor, input: TrendScanCreateInput) {
-    const status = this.status(actor);
+    const status = await this.status(actor);
     if (!status.scans.available) throw new AppError(409, 'CONFLICT', status.scans.reason ?? 'Scans are unavailable.');
     const org = actor.tenant.organizationId;
     if ((await TrendScanModel.countDocuments({ organizationId: org, createdAt: { $gte: new Date(Date.now() - 86_400_000) } })) >= INTELLIGENCE_LIMITS.trendScansPerDay) throw new AppError(429, 'RATE_LIMITED', `At most ${INTELLIGENCE_LIMITS.trendScansPerDay} trend scans per day.`);

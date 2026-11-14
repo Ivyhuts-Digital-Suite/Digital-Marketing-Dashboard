@@ -94,23 +94,24 @@ class FakeProvider implements AiProvider {
 const ok = { text: 'ok', toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 }, stopReason: 'end', raw: null, model: 'm' };
 
 describe('provider registry', () => {
-  it('selects org override, then per-agent env, then default provider', () => {
-    const config = aiConfig({ providers: { anthropic: { apiKey: 'k', model: 'claude-opus-5-5' }, openai: { apiKey: 'k', model: 'gpt-test' } }, defaultProvider: 'anthropic', agentModels: { research: { provider: 'openai', model: 'gpt-research' } }, testProvider: false });
+  it('uses only the active provider; an agent may change the model but never the provider', async () => {
+    const config = aiConfig({ providers: { anthropic: { apiKey: 'k', model: 'claude-opus-5-5' }, openai: { apiKey: 'k', model: 'gpt-test' } }, defaultProvider: 'anthropic', agentModels: { research: { provider: 'openai', model: 'gpt-research' }, strategy: { provider: 'anthropic', model: 'claude-sonnet-5-5' } }, testProvider: false });
     const r = new AiProviderRegistry(config, { anthropic: new FakeProvider('anthropic', async () => ok), openai: new FakeProvider('openai', async () => ok) });
-    expect(r.resolve('strategy')).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5' });
-    expect(r.resolve('research')).toEqual({ provider: 'openai', model: 'gpt-research' });
-    expect(r.resolve('strategy', { provider: 'openai', model: null })).toEqual({ provider: 'openai', model: 'gpt-test' });
-    // An override naming an unconfigured provider is ignored, not silently swapped.
-    expect(r.resolve('analytics', { provider: 'gemini', model: 'x' })).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5' });
-    expect(new AiProviderRegistry({ ...config, providers: {}, defaultProvider: null }).resolve('strategy')).toBeNull();
+    expect(await r.target('o1', 'analytics')).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5', organizationId: 'o1' });
+    // A per-agent model of another provider is ignored (no hidden routing); same-provider models apply.
+    expect((await r.target('o1', 'research'))?.provider).toBe('anthropic');
+    expect(await r.target('o1', 'strategy')).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5-5' });
+    expect(await r.target('o1', 'analytics', { provider: 'openai', model: 'gpt-x' })).toMatchObject({ provider: 'anthropic', model: 'claude-opus-5-5' });
+    expect(await r.target('o1', 'analytics', { provider: null, model: 'claude-haiku-5-5' })).toMatchObject({ provider: 'anthropic', model: 'claude-haiku-5-5' });
+    expect(await new AiProviderRegistry({ ...config, providers: {}, defaultProvider: null }).target('o1', 'strategy')).toBeNull();
   });
 
-  it('retries transient errors, never retries auth errors, and falls back only when configured', async () => {
+  it('retries transient errors, never retries auth errors and never falls back to another provider', async () => {
     const flaky = new FakeProvider('anthropic', async (n) => {
       if (n < 3) throw new AiProviderError('RATE_LIMIT', 'rl', 'anthropic', 429, 1);
       return ok;
     });
-    const r = new AiProviderRegistry(aiConfig({ providers: { anthropic: { apiKey: 'k', model: 'a' } }, maxRetries: 2, fallbackProviders: [], testProvider: false }), { anthropic: flaky });
+    const r = new AiProviderRegistry(aiConfig({ providers: { anthropic: { apiKey: 'k', model: 'a' } }, maxRetries: 2, testProvider: false }), { anthropic: flaky });
     const out = await r.generate({ provider: 'anthropic', model: 'a' }, baseReq);
     expect(out).toMatchObject({ attempts: 3, fallbackFrom: null, provider: 'anthropic' });
 
@@ -121,22 +122,22 @@ describe('provider registry', () => {
     await expect(r2.generate({ provider: 'anthropic', model: 'a' }, baseReq)).rejects.toMatchObject({ category: 'AUTH' });
     expect(auth.calls).toBe(1);
 
-    const down = () => new FakeProvider('anthropic', async () => {
+    // Even with a second provider configured and the legacy fallback setting present, a failure is reported, not rerouted.
+    const down = new FakeProvider('anthropic', async () => {
       throw new AiProviderError('UNAVAILABLE', 'down', 'anthropic', 503, 1);
     });
     const backup = new FakeProvider('openai', async () => ok);
-    const noFallback = new AiProviderRegistry(aiConfig({ providers: { anthropic: { apiKey: 'k', model: 'a' }, openai: { apiKey: 'k', model: 'o' } }, maxRetries: 0, fallbackProviders: [], testProvider: false }), { anthropic: down(), openai: backup });
-    await expect(noFallback.generate({ provider: 'anthropic', model: 'a' }, baseReq)).rejects.toMatchObject({ category: 'UNAVAILABLE' });
+    const r3 = new AiProviderRegistry(aiConfig({ providers: { anthropic: { apiKey: 'k', model: 'a' }, openai: { apiKey: 'k', model: 'o' } }, maxRetries: 0, fallbackProviders: ['openai'], testProvider: false }), { anthropic: down, openai: backup });
+    await expect(r3.generate({ provider: 'anthropic', model: 'a' }, baseReq)).rejects.toMatchObject({ category: 'UNAVAILABLE' });
     expect(backup.calls).toBe(0);
-    const withFallback = new AiProviderRegistry(aiConfig({ providers: { anthropic: { apiKey: 'k', model: 'a' }, openai: { apiKey: 'k', model: 'o' } }, maxRetries: 0, fallbackProviders: ['openai'], testProvider: false }), { anthropic: down(), openai: backup });
-    expect(await withFallback.generate({ provider: 'anthropic', model: 'a' }, baseReq)).toMatchObject({ provider: 'openai', model: 'o', fallbackFrom: 'anthropic:a' });
   });
 
-  it('reports provider status without secrets', () => {
+  it('reports provider status without secrets', async () => {
     const r = new AiProviderRegistry(aiConfig({ providers: { anthropic: { apiKey: 'sk-ant-supersecret-value', model: 'claude-opus-5-5' } }, incomplete: { openai: 'OPENAI_MODEL is not set' }, defaultProvider: 'anthropic', testProvider: false }));
-    const status = r.status();
+    const status = await r.status('o1');
     expect(JSON.stringify(status)).not.toContain('supersecret');
-    expect(status.find((s) => s.provider === 'openai')).toMatchObject({ configured: false, reason: 'OPENAI_MODEL is not set' });
+    expect(status.find((s) => s.provider === 'anthropic')).toMatchObject({ configured: true, isDefault: true });
+    expect(status.find((s) => s.provider === 'openai')).toMatchObject({ configured: false, reason: 'Not the active provider' });
   });
 
   it('test provider answers schema-valid, labeled placeholders deterministically', async () => {

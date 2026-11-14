@@ -106,8 +106,8 @@ export class LeadSourceService {
       LeadIngestionEventModel.aggregate<{ _id: IngestionEventStatus; count: number }>([{ $match: { organizationId: org } }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
       LeadIngestionEventModel.findOne({ organizationId: org, status: 'SUCCEEDED' }, { processedAt: 1 }).sort({ processedAt: -1 }).lean(),
     ]);
-    const meta = this.ctx.config.integrations.meta;
-    const metaReason = !meta.configured ? 'META_APP_ID / META_APP_SECRET are not configured.' : !this.ctx.config.leads.metaWebhookVerifyToken ? 'META_WEBHOOK_VERIFY_TOKEN is not configured.' : null;
+    const metaApp = await this.ctx.services.resolve(org, 'meta');
+    const metaReason = !metaApp || metaApp.missing.length ? 'No Meta application is configured (Settings → Integrations → Meta application).' : !this.ctx.config.leads.metaWebhookVerifyToken ? 'META_WEBHOOK_VERIFY_TOKEN is not configured.' : null;
     const api = this.ctx.config.api.url.replace(/\/$/, '');
     return {
       sources: await this.toDtos(tenant, sources),
@@ -134,9 +134,9 @@ export class LeadSourceService {
     if (count !== new Set(ids).size) throw Errors.validation([{ path: 'body.adAccountIds', message: 'Select connected Google Ads accounts of this organization' }]);
   }
 
-  private metaProvider(): MetaAdsProvider {
-    const provider = this.ctx.integrations.providers.get('META_ADS');
-    if (!(provider instanceof MetaAdsProvider)) throw Errors.serviceUnavailable('Meta is not configured on this server');
+  private async metaProvider(organizationId: Types.ObjectId): Promise<MetaAdsProvider> {
+    const provider = await this.ctx.integrations.providers.forOrg('META_ADS', organizationId);
+    if (!(provider instanceof MetaAdsProvider)) throw Errors.serviceUnavailable('Meta is not configured for this organization');
     return provider;
   }
 
@@ -149,7 +149,7 @@ export class LeadSourceService {
 
   /** Pages the connected Meta user manages (for selecting lead sources). */
   async metaPages(tenant: TenantContext, integrationId: string): Promise<MetaPageOptionDto[]> {
-    const provider = this.metaProvider();
+    const provider = await this.metaProvider(tenant.organizationId);
     const integration = await this.metaIntegration(tenant, integrationId);
     const token = await this.ctx.integrations.tokens.getAccessToken(tenant, integration);
     let pages;
@@ -168,7 +168,7 @@ export class LeadSourceService {
 
   /** Subscribes the app to each Page's leadgen webhook; failures are recorded per Page. */
   private async subscribePages(tenant: TenantContext, integrationId: Types.ObjectId, pageIds: string[]): Promise<MetaPageLink[]> {
-    const provider = this.metaProvider();
+    const provider = await this.metaProvider(tenant.organizationId);
     const integration = await this.metaIntegration(tenant, String(integrationId));
     const token = await this.ctx.integrations.tokens.getAccessToken(tenant, integration);
     const available = await listMetaPages(provider.graph, token).catch(() => []);

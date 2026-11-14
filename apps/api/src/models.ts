@@ -33,3 +33,4 @@ export { ReportDefinitionModel, ReportRunModel, ReportScheduleModel } from './mo
 export { ContentAssetModel, ContentBriefModel, ContentCollectionModel, ContentCalendarEntryModel, ContentGenerationRunModel, ContentItemModel, ContentReviewModel, ContentSettingsModel, ContentVersionModel } from './modules/content-studio/models';
 export { CompetitorModel, CompetitorSnapshotModel, IntelligenceEventModel, MarketTrendModel, TrendScanModel } from './modules/intelligence/models';
 export { VideoProjectModel, VideoSopModel } from './modules/video/models';
+export { ServiceConfigModel } from './modules/settings/models';

@@ -50,7 +50,7 @@ export class LeadPollingService {
   }
 
   private async pollGoogle(scope: TenantScope, source: LeadSource, now: Date, summary: PollSummary) {
-    const provider = this.ctx.integrations.providers.get('GOOGLE_ADS');
+    const provider = await this.ctx.integrations.providers.forOrg('GOOGLE_ADS', scope.organizationId);
     if (!(provider instanceof GoogleAdsProvider) || !source.google?.adAccountIds.length) return;
     const since = new Date((source.google.lastPolledAt?.getTime() ?? now.getTime() - INITIAL_LOOKBACK_MS) - OVERLAP_MS);
     const accounts = await AdAccountModel.find({ _id: { $in: source.google.adAccountIds }, organizationId: scope.organizationId, provider: 'GOOGLE_ADS', archivedAt: null }).lean<AdAccount[]>();
@@ -89,7 +89,7 @@ export class LeadPollingService {
   }
 
   private async pollMeta(scope: TenantScope, source: LeadSource, now: Date, summary: PollSummary) {
-    const provider = this.ctx.integrations.providers.get('META_ADS');
+    const provider = await this.ctx.integrations.providers.forOrg('META_ADS', scope.organizationId);
     if (!(provider instanceof MetaAdsProvider) || !source.meta?.pages.length) return;
     const integration = await IntegrationModel.findOne({ _id: source.meta.integrationId, organizationId: scope.organizationId, status: 'ACTIVE' }).lean();
     if (!integration) {
