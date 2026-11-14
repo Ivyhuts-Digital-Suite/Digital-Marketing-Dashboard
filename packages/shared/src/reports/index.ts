@@ -127,9 +127,9 @@ export function nextReportRun(schedule: { frequency: ReportFrequency; hour: numb
 // ── Marketing chat ───────────────────────────────────────────────────────────
 
 /** How a statement in a chat answer is supported. */
-export const CHAT_CLAIM_KINDS = ['FACT', 'CALCULATION', 'RESEARCH', 'HYPOTHESIS'] as const;
+export const CHAT_CLAIM_KINDS = ['FACT', 'CALCULATION', 'RESEARCH', 'WORKBOOK', 'HYPOTHESIS'] as const;
 export type ChatClaimKind = (typeof CHAT_CLAIM_KINDS)[number];
-export const CHAT_CLAIM_LABELS: Record<ChatClaimKind, string> = { FACT: 'Verified data', CALCULATION: 'Calculation', RESEARCH: 'External research', HYPOTHESIS: 'Hypothesis' };
+export const CHAT_CLAIM_LABELS: Record<ChatClaimKind, string> = { FACT: 'Verified data', CALCULATION: 'Calculation', RESEARCH: 'External research', WORKBOOK: 'Workbook data (dated, unverified)', HYPOTHESIS: 'Hypothesis' };
 
 /** Places the assistant may point to (fixed list — the model cannot produce arbitrary links). */
 export const CHAT_LINKS = {

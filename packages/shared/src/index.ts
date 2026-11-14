@@ -13,3 +13,5 @@ export * from './optimization';
 export * from './insights';
 export * from './reports';
 export * from './content';
+export * from './settings/services';
+export * from './market/workbook';

@@ -147,11 +147,21 @@ export const AUDIT_ACTIONS = {
   VIDEO_PROJECT: 'video.project',
   VIDEO_RENDER: 'video.render',
   CONTENT_PLAN: 'content.plan',
+  MARKET_WORKBOOK_UPLOAD: 'market.workbook_upload',
+  MARKET_WORKBOOK_REPROCESS: 'market.workbook_reprocess',
+  MARKET_WORKBOOK_DOWNLOAD: 'market.workbook_download',
+  SOP_DOCUMENT_UPLOAD: 'video.sop_document_upload',
+  SERVICE_CONFIG_UPDATE: 'settings.service_update',
+  SERVICE_CONFIG_DISCONNECT: 'settings.service_disconnect',
+  SERVICE_CONFIG_TEST: 'settings.service_test',
+  AI_ACTIVE_PROVIDER_SET: 'settings.ai_provider_set',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
 
 export const AUDIT_RESOURCE_TYPES = [
+  'ServiceConfig',
+  'MarketWorkbook',
   'User',
   'Session',
   'Organization',

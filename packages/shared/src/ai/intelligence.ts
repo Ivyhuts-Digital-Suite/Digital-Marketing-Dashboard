@@ -4,7 +4,7 @@
  */
 
 /** Intelligence sources the shared context service can collect, in prompt order. */
-export const INTELLIGENCE_SOURCE_KINDS = ['BRAIN', 'RESEARCH', 'STRATEGY', 'ANALYTICS', 'RECOMMENDATIONS', 'CAMPAIGNS', 'AUDIENCE', 'CRM', 'OPTIMIZATION'] as const;
+export const INTELLIGENCE_SOURCE_KINDS = ['BRAIN', 'RESEARCH', 'STRATEGY', 'ANALYTICS', 'RECOMMENDATIONS', 'CAMPAIGNS', 'AUDIENCE', 'CRM', 'OPTIMIZATION', 'WORKBOOK'] as const;
 export type IntelligenceSourceKind = (typeof INTELLIGENCE_SOURCE_KINDS)[number];
 export const INTELLIGENCE_SOURCE_LABELS: Record<IntelligenceSourceKind, string> = {
   BRAIN: 'Marketing Brain',
@@ -16,6 +16,7 @@ export const INTELLIGENCE_SOURCE_LABELS: Record<IntelligenceSourceKind, string> 
   AUDIENCE: 'Audience Intelligence',
   CRM: 'CRM outcomes',
   OPTIMIZATION: 'Optimization',
+  WORKBOOK: 'Brands to Ads workbook',
 };
 
 /**
@@ -61,7 +62,7 @@ export interface ProvenanceShape {
 }
 
 /** Change events: written when underlying data changes; consumers flag (never rewrite) dependents. */
-export const INTELLIGENCE_EVENT_TYPES = ['performance.synced', 'brain.updated', 'research.updated', 'competitor.updated', 'trend.updated', 'strategy.accepted', 'content.published'] as const;
+export const INTELLIGENCE_EVENT_TYPES = ['performance.synced', 'brain.updated', 'research.updated', 'competitor.updated', 'trend.updated', 'workbook.updated', 'strategy.accepted', 'content.published'] as const;
 export type IntelligenceEventType = (typeof INTELLIGENCE_EVENT_TYPES)[number];
 export const INTELLIGENCE_EVENT_LABELS: Record<IntelligenceEventType, string> = {
   'performance.synced': 'New campaign performance data was synced',
@@ -69,6 +70,7 @@ export const INTELLIGENCE_EVENT_LABELS: Record<IntelligenceEventType, string> = 
   'research.updated': 'New research was saved',
   'competitor.updated': 'New competitor intelligence was collected',
   'trend.updated': 'Market trends changed',
+  'workbook.updated': 'The market intelligence workbook was updated',
   'strategy.accepted': 'A newer strategy was accepted',
   'content.published': 'Content was published',
 };

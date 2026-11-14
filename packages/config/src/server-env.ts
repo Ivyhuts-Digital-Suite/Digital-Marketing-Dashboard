@@ -291,6 +291,8 @@ export interface ServerConfig {
     secureCookies: boolean;
   };
   integrations: {
+    /** OAuth redirect URIs (deployment URLs, not secrets). Used by dashboard-configured applications too. */
+    redirectUris: { google: string; meta: string };
     googleAds:
       | {
           configured: true;
@@ -398,6 +400,10 @@ function toConfig(env: RawServerEnv): ServerConfig {
       secureCookies: isProduction,
     },
     integrations: {
+      redirectUris: {
+        google: env.GOOGLE_REDIRECT_URI ?? `${env.WEB_URL.replace(/\/$/, '')}/api/v1/integrations/google/callback`,
+        meta: env.META_REDIRECT_URI ?? `${env.WEB_URL.replace(/\/$/, '')}/api/v1/integrations/meta/callback`,
+      },
       googleAds:
         env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_DEVELOPER_TOKEN && env.GOOGLE_REDIRECT_URI
           ? {

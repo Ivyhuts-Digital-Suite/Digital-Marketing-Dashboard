@@ -141,6 +141,9 @@ export const PERMISSIONS = {
   /** Generate images and render videos (media cost limits apply). */
   MEDIA_GENERATE: 'media:generate',
 
+  /** Manage dashboard-stored credentials and the active AI provider (administrators). */
+  SETTINGS_SERVICES_MANAGE: 'settings:services_manage',
+
   // Analytics configuration: conversion definitions, alert thresholds, alert acknowledgement
   ANALYTICS_MANAGE: 'analytics:manage',
 

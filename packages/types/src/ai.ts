@@ -1,6 +1,7 @@
 import type {
   AiAgentId,
   AiErrorCategory,
+  AiProviderId,
   AiExecutionStatus,
   AiProviderKey,
   AiTaskKind,
@@ -134,6 +135,10 @@ export interface AiStatusDto {
   testMode: boolean;
   search: { configured: boolean; provider: string | null };
   fallbackProviders: string[];
+  /** The organization's single active provider and where its configuration comes from. */
+  activeProvider: AiProviderId | null;
+  activeSource: 'organization' | 'environment' | 'none';
+  unavailableReason: string | null;
   agents: Array<{ id: AiAgentId; name: string; description: string; version: string; enabled: boolean; provider: string | null; model: string | null; available: boolean; reason: string | null }>;
 }
 

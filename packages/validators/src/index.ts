@@ -12,3 +12,5 @@ export * from './reports';
 export * from './content';
 export * from './intelligence';
 export * from './video';
+export * from './settings';
+export * from './market';

@@ -1,4 +1,4 @@
-import type { VideoAssetSource, VideoProjectStatus, VideoSceneKind } from '@mp/shared';
+import type { VideoAssetSource, VideoCameraMove, VideoClaimStatus, VideoProjectStatus, VideoSceneKind, VideoShotType, VideoSopPolicy } from '@mp/shared';
 import type { ContextSourceDto } from './content';
 import type { IsoDate } from './domain';
 
@@ -15,6 +15,8 @@ export interface VideoSopDto {
   safeArea: { top: number; bottom: number; sides: number };
   brand: { name: string; primary: string; secondary: string; text: string; background: string; fontFamily: string };
   sourceNote: string | null;
+  policy: VideoSopPolicy | null;
+  document: { fileName: string; sha256: string; sizeBytes: number; uploadedAt: IsoDate; contentCheck: 'MATCHED' | 'NOT_CONFIRMED'; contentCheckNote: string } | null;
   version: number;
 }
 
@@ -32,6 +34,14 @@ export interface VideoSceneDto {
   narration: string;
   sourceIds: string[];
   source: string | null;
+  framing: VideoShotType;
+  camera: VideoCameraMove;
+  background: string;
+  grade: string;
+  graphic: string;
+  sound: string;
+  transition: string;
+  claim: string;
 }
 
 export interface VideoQaCheckDto {
@@ -65,15 +75,19 @@ export interface VideoProjectDto {
   plan: {
     concept: string;
     productConnection: string;
-    researchLog: Array<{ fact: string; sourceIds: string[]; source: string | null }>;
+    researchLog: Array<{ fact: string; sourceIds: string[]; source: string | null; url: string | null; publisher: string | null; publishedAt: string | null; accessedAt: string; status: VideoClaimStatus; qualification: string; plannedUse: string }>;
     scenes: VideoSceneDto[];
-    assetInventory: Array<{ need: string; type: string; source: VideoAssetSource; status: 'NEEDED' | 'AVAILABLE' }>;
+    assetInventory: Array<{ need: string; type: string; source: VideoAssetSource; status: 'NEEDED' | 'AVAILABLE'; license: string }>;
     narrationScript: string;
     renderInstructions: string[];
     totalSeconds: number;
   } | null;
   evidence: ContextSourceDto[];
   qa: VideoQaCheckDto[];
+  /** SOP production phases with their state (the SOP's workflow). Null when the SOP defines none. */
+  workflow: VideoWorkflowStepDto[] | null;
+  /** The SOP's QA checklist the reviewer must confirm before approval (null = the generic three-point confirmation). */
+  qaChecklist: Array<{ group: string; items: string[] }> | null;
   generation: { taskId: string | null; provider: string | null; model: string | null; generatedAt: IsoDate | null; error: string | null } | null;
   renders: VideoRenderDto[];
   review: Array<{ action: string; note: string | null; by: { id: string; name: string } | null; at: IsoDate; checklist: string[] }>;
@@ -83,6 +97,15 @@ export interface VideoProjectDto {
   updatedAt: IsoDate;
   allowed: { plan: boolean; edit: boolean; render: boolean; submit: boolean; review: boolean };
   capabilities: { planning: { available: boolean; reason: string | null }; rendering: { available: boolean; reason: string | null } };
+}
+
+export interface VideoWorkflowStepDto {
+  id: string;
+  label: string;
+  description: string;
+  automated: boolean;
+  status: 'DONE' | 'PENDING' | 'ATTENTION' | 'BLOCKED' | 'RUNNING' | 'MANUAL';
+  note: string | null;
 }
 
 export interface VideoProjectListItemDto {

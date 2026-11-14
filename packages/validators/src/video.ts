@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VIDEO_CAMERA_MOVES, VIDEO_SHOT_TYPES } from '@mp/shared';
 import { objectIdSchema } from './common';
 
 const text = (max: number) => z.string().trim().max(max, `Must be at most ${max} characters`);
@@ -39,15 +40,27 @@ export const videoPlanUpdateSchema = z
             visual: text(600).optional(),
             items: z.array(text(160)).max(6).optional(),
             durationSec: z.number().min(1).max(20).optional(),
+            framing: z.enum(VIDEO_SHOT_TYPES).optional(),
+            camera: z.enum(VIDEO_CAMERA_MOVES).optional(),
+            background: text(300).optional(),
+            grade: text(300).optional(),
+            graphic: text(300).optional(),
+            sound: text(300).optional(),
+            transition: text(200).optional(),
+            claim: text(500).optional(),
           })
           .strict(),
       )
       .max(24),
+    assets: z
+      .array(z.object({ index: z.number().int().min(0).max(19), status: z.enum(['NEEDED', 'AVAILABLE']).optional(), license: text(300).optional() }).strict())
+      .max(20)
+      .optional(),
     version: z.number().int().min(0),
   })
   .strict();
 export const videoReviewSchema = z
-  .object({ action: z.enum(['submit', 'approve', 'request_changes']), note: opt(2000), checklist: z.array(text(200)).max(20).default([]), version: z.number().int().min(0) })
+  .object({ action: z.enum(['submit', 'approve', 'request_changes']), note: opt(2000), checklist: z.array(text(200)).max(60).default([]), version: z.number().int().min(0) })
   .strict();
 
 export type VideoSopUpdateInput = z.output<typeof videoSopUpdateSchema>;
