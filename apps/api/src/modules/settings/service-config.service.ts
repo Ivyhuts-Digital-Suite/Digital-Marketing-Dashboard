@@ -189,6 +189,12 @@ export class ServiceConfigService {
       activeAiProvider: ai.selected,
       effectiveAi: { provider: ai.provider, model: ai.model, source: ai.source, reason: ai.reason },
       vaultReady: this.vaultReady,
+      deployment: {
+        googleRedirectUri: this.deps.config.integrations.redirectUris.google,
+        metaRedirectUri: this.deps.config.integrations.redirectUris.meta,
+        metaWebhookUrl: `${this.deps.config.api.url.replace(/\/$/, '')}/api/v1/webhooks/meta/leadgen`,
+        metaWebhookVerifyTokenSet: Boolean(this.deps.config.leads.metaWebhookVerifyToken),
+      },
     };
   }
 
@@ -262,6 +268,43 @@ export class ServiceConfigService {
     );
     await this.deps.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.SERVICE_CONFIG_UPDATE, resourceType: 'ServiceConfig', metadata: { service, changedFields: changed, clearedFields: cleared } });
     return this.get(org, service);
+  }
+
+  /**
+   * Copies the server-default (environment) configuration of the given services into an organization's
+   * stored configuration (migration). Existing organization configuration is never overwritten.
+   * Returns what was (or, in a dry run, would be) copied; secret values are never returned.
+   */
+  async importFromEnvironment(org: Types.ObjectId, services: readonly ServiceKey[], options: { apply: boolean }): Promise<Array<{ service: ServiceKey; action: 'copied' | 'would_copy' | 'skipped_existing' | 'nothing_to_copy'; fields: string[] }>> {
+    const out: Array<{ service: ServiceKey; action: 'copied' | 'would_copy' | 'skipped_existing' | 'nothing_to_copy'; fields: string[] }> = [];
+    for (const service of services) {
+      const env = environmentDefaults(this.deps.config, service);
+      const fields = env ? [...Object.keys(env.values), ...Object.keys(env.secrets)] : [];
+      if (!env || !fields.length) {
+        out.push({ service, action: 'nothing_to_copy', fields: [] });
+        continue;
+      }
+      const stored = await this.doc(org, service);
+      if (stored && (Object.keys(stored.values ?? {}).length || Object.keys(stored.masks ?? {}).length)) {
+        out.push({ service, action: 'skipped_existing', fields });
+        continue;
+      }
+      if (!options.apply) {
+        out.push({ service, action: 'would_copy', fields });
+        continue;
+      }
+      if (!this.deps.vault && Object.keys(env.secrets).length) throw new AppError(503, 'SERVICE_UNAVAILABLE', 'TOKEN_ENCRYPTION_KEY is not configured.');
+      const set: Record<string, unknown> = { state: 'CONFIGURED', lastTest: null };
+      for (const [k, v] of Object.entries(env.values)) set[`values.${k}`] = v;
+      for (const [k, v] of Object.entries(env.secrets)) {
+        set[`secrets.${k}`] = this.deps.vault!.encrypt(v, aad(org, service, k));
+        set[`masks.${k}`] = maskSecret(v);
+      }
+      await ServiceConfigModel.updateOne({ organizationId: org, service }, { $set: set, $inc: { version: 1 }, $setOnInsert: { organizationId: org, service } }, { upsert: true });
+      await this.deps.audit.record({ action: AUDIT_ACTIONS.SERVICE_CONFIG_UPDATE, actorType: 'system', organizationId: org, resourceType: 'ServiceConfig', metadata: { service, migratedFromEnvironment: true, fields } }, { critical: true });
+      out.push({ service, action: 'copied', fields });
+    }
+    return out;
   }
 
   async disconnect(req: Request, org: Types.ObjectId, service: ServiceKey): Promise<ServiceConfigDto> {

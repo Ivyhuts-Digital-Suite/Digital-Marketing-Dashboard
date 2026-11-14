@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { ArrowLeft, Clapperboard, Download, Plus } from 'lucide-react';
-import { VIDEO_PROJECT_STATUS_LABELS } from '@mp/shared';
+import { VIDEO_CAMERA_MOVES, VIDEO_CLAIM_STATUS_LABELS, VIDEO_PROJECT_STATUS_LABELS, VIDEO_SHOT_TYPES } from '@mp/shared';
 import type { ContentBriefListItemDto, VideoProjectDto, VideoProjectListItemDto, VideoSopDto } from '@mp/types';
 import { apiRequest } from '@/lib/api-client';
 import { apiFormErrors } from '@/lib/forms';
@@ -18,6 +18,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { errorMessage } from '@/features/crm/presentation';
 import { useApi, useApiMutation } from '@/features/intelligence/api';
 import { useMediaUrl } from '@/features/intelligence/media';
+import { SopSection } from './sop-panel';
 import { ContentNoAccess, ContentTabs, EvidenceList, Section, textarea } from './shared';
 
 const statusTone = (s: string) => (s === 'APPROVED' ? 'success' : s.endsWith('FAILED') || s === 'CHANGES_REQUESTED' ? 'danger' : s === 'RENDERED' || s === 'IN_REVIEW' ? 'warning' : 'neutral');
@@ -30,10 +31,8 @@ export function VideoListPage() {
   const projects = useApi<{ items: VideoProjectListItemDto[] }>('/video/projects', { permission: 'content:read', refetchInterval: 5000 });
   const briefs = useApi<{ items: ContentBriefListItemDto[] }>('/content-studio/briefs?limit=50', { permission: 'content:read' });
   const [creating, setCreating] = useState(params.get('new') === '1');
-  const [sopForm, setSopForm] = useState({ template: 'DEFAULT', brandName: '' });
   const [form, setForm] = useState({ title: params.get('title') ?? '', topic: params.get('topic') ?? '', objective: params.get('objective') ?? '', audience: '', sopId: '', briefId: '' });
   const [errors, setErrors] = useState<{ fields: Record<string, string>; message: string } | null>(null);
-  const createSop = useApiMutation((body: unknown) => ({ path: '/video/sops', method: 'POST', body }));
   const create = useApiMutation((body: unknown) => ({ path: '/video/projects', method: 'POST', body }));
   if (!can('content:read'))
     return (
@@ -51,51 +50,7 @@ export function VideoListPage() {
       />
       <ContentTabs />
       <div className="space-y-5">
-        {sops.data && !list.length && (
-          <Section title="Set up your production SOP" description="Every video follows your organization's SOP: format, duration, story structure, banned elements and caption rules.">
-            {can('content:settings_manage') ? (
-              <form
-                className="flex flex-wrap items-end gap-3"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setErrors(null);
-                  try {
-                    await createSop.mutateAsync(sopForm);
-                  } catch (err) {
-                    setErrors(apiFormErrors(err));
-                  }
-                }}
-              >
-                <Field label="Template">
-                  {(p) => (
-                    <Select {...p} value={sopForm.template} onChange={(e) => setSopForm({ ...sopForm, template: e.target.value })}>
-                      <option value="DEFAULT">Standard vertical explainer</option>
-                      <option value="IVYHUTS">IVYHUTS SOP v2.0 requirements</option>
-                    </Select>
-                  )}
-                </Field>
-                <Field label="Brand name" error={errors?.fields.brandName}>{(p) => <Input {...p} required value={sopForm.brandName} onChange={(e) => setSopForm({ ...sopForm, brandName: e.target.value })} />}</Field>
-                <Button type="submit" loading={createSop.isPending}>Create SOP</Button>
-              </form>
-            ) : (
-              <p className="text-sm text-muted">Ask a member with content settings permission to set up the SOP.</p>
-            )}
-          </Section>
-        )}
-        {list.length > 0 && (
-          <Section title="Production SOPs">
-            <ul className="space-y-2 text-sm">
-              {list.map((s) => (
-                <li key={s.id}>
-                  <span className="font-medium">{s.name}</span>
-                  {s.isDefault && <Badge className="ml-2">Default</Badge>}
-                  <span className="block text-xs text-muted">{s.format.width}×{s.format.height}, {s.format.fps} FPS · {s.durationRange.min}–{s.durationRange.max} s · {s.structure.join(' → ')}{s.bannedElements.length ? ` · never: ${s.bannedElements.join(', ')}` : ''}</span>
-                  {s.sourceNote && <span className="block text-xs text-warning">{s.sourceNote}</span>}
-                </li>
-              ))}
-            </ul>
-          </Section>
-        )}
+        {sops.data && <SopSection sops={list} />}
         {projects.isError ? (
           <ErrorState error={projects.error} onRetry={() => void projects.refetch()} />
         ) : !projects.data ? (
@@ -210,7 +165,8 @@ export function VideoProjectPage({ projectId }: { projectId: string }) {
   const p = data.data.project;
   const lastRender = p.renders.at(-1);
   const blockers = p.qa.filter((c) => !c.passed && c.severity === 'BLOCKER');
-  const CHECKS = ['Watched the full video', 'Checked every fact against its source', 'Checked brand, captions and safe areas', 'No banned elements (mascots, avatars, characters)'];
+  const policyChecks = p.qaChecklist ? p.qaChecklist.flatMap((g) => g.items) : null;
+  const CHECKS = policyChecks ?? ['Watched the full video', 'Checked every fact against its source', 'Checked brand, captions and safe areas', 'No banned elements (mascots, avatars, characters)'];
   return (
     <PageContainer>
       <Link href="/content-studio/video" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground"><ArrowLeft className="size-4" aria-hidden /> Video Production</Link>
@@ -273,11 +229,27 @@ export function VideoProjectPage({ projectId }: { projectId: string }) {
                 </fieldset>
                 <Field label="Note (required to request changes)">{(prop) => <Input {...prop} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
                 <div className="flex gap-2">
-                  <Button disabled={checklist.length < 3} onClick={() => void run(`/video/projects/${p.id}/review`, { action: 'approve', checklist, note: note || undefined, version: p.version })}>Approve</Button>
+                  <Button disabled={checklist.length < (policyChecks ? policyChecks.length : 3)} onClick={() => void run(`/video/projects/${p.id}/review`, { action: 'approve', checklist, note: note || undefined, version: p.version })}>Approve</Button>
                   <Button variant="secondary" disabled={!note} onClick={() => void run(`/video/projects/${p.id}/review`, { action: 'request_changes', note, version: p.version })}>Request changes</Button>
                 </div>
               </div>
             )}
+          </Section>
+        )}
+
+        {p.workflow && (
+          <Section title="SOP production workflow" description="The phases of your SOP and where this video stands. Phases marked manual are done by your team.">
+            <ol className="grid gap-2 sm:grid-cols-2" data-testid="sop-workflow">
+              {p.workflow.map((w) => (
+                <li key={w.id} className="rounded-lg border border-border p-2.5 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">{w.label}</span>
+                    <Badge tone={w.status === 'DONE' ? 'success' : w.status === 'BLOCKED' ? 'danger' : w.status === 'ATTENTION' || w.status === 'MANUAL' ? 'warning' : 'neutral'}>{w.status === 'MANUAL' ? 'Manual' : w.status === 'ATTENTION' ? 'Needs attention' : w.status === 'DONE' ? 'Done' : w.status === 'BLOCKED' ? 'Blocked' : w.status === 'RUNNING' ? 'Running' : 'Not started'}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-muted">{w.note ?? w.description}</p>
+                </li>
+              ))}
+            </ol>
           </Section>
         )}
 
@@ -318,6 +290,17 @@ export function VideoProjectPage({ projectId }: { projectId: string }) {
                         <Field label="Narration" className="sm:col-span-2">{(prop) => <textarea {...prop} rows={2} maxLength={600} className={textarea} value={String(e.narration ?? s.narration)} onChange={(x) => set('narration', x.target.value)} />}</Field>
                         <Field label="Visual direction" className="sm:col-span-2">{(prop) => <textarea {...prop} rows={2} maxLength={600} className={textarea} value={String(e.visual ?? s.visual)} onChange={(x) => set('visual', x.target.value)} />}</Field>
                       </fieldset>
+                      <details className="mt-2">
+                        <summary className="cursor-pointer text-xs font-medium text-muted">Shot details: framing, camera, grade, sound, claim</summary>
+                        <fieldset disabled={!p.allowed.edit} className="mt-2 grid gap-2 sm:grid-cols-2">
+                          <Field label="Framing">{(prop) => <Select {...prop} value={String(e.framing ?? s.framing)} onChange={(x) => set('framing', x.target.value)}>{VIDEO_SHOT_TYPES.map((t) => <option key={t} value={t}>{t.replace('_', '-').toLowerCase()}</option>)}</Select>}</Field>
+                          <Field label="Camera movement">{(prop) => <Select {...prop} value={String(e.camera ?? s.camera)} onChange={(x) => set('camera', x.target.value)}>{VIDEO_CAMERA_MOVES.map((t) => <option key={t} value={t}>{t.replace('_', ' ').toLowerCase()}</option>)}</Select>}</Field>
+                          {(['background', 'grade', 'graphic', 'sound', 'transition'] as const).map((k) => (
+                            <Field key={k} label={k[0]!.toUpperCase() + k.slice(1)}>{(prop) => <Input {...prop} maxLength={300} value={String(e[k] ?? s[k])} onChange={(x) => set(k, x.target.value)} />}</Field>
+                          ))}
+                          <Field label="Claim made by this shot" className="sm:col-span-2">{(prop) => <Input {...prop} maxLength={500} value={String(e.claim ?? s.claim)} onChange={(x) => set('claim', x.target.value)} />}</Field>
+                        </fieldset>
+                      </details>
                       {s.items.length > 0 && <p className="mt-2 text-xs text-muted">Items: {s.items.join(' · ')}</p>}
                       {s.data.length > 0 && <p className="mt-1 text-xs text-muted">Figures: {s.data.map((d) => `${d.label} ${d.value}`).join(' · ')}</p>}
                     </li>
@@ -327,10 +310,38 @@ export function VideoProjectPage({ projectId }: { projectId: string }) {
             </Section>
             <div className="grid gap-4 lg:grid-cols-2">
               <Section title="Research log" description="Only facts with a source are kept.">
-                {p.plan.researchLog.length ? <ul className="list-disc space-y-1 pl-4 text-sm">{p.plan.researchLog.map((f, i) => <li key={i}>{f.fact} <span className="text-xs text-muted">— {f.source}</span></li>)}</ul> : <p className="text-sm text-muted">No sourced facts.</p>}
+                {p.plan.researchLog.length ? (
+                  <ul className="space-y-2 text-sm" data-testid="research-log">
+                    {p.plan.researchLog.map((f, i) => (
+                      <li key={i} className="rounded-lg border border-border p-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={f.status === 'VERIFIED' ? 'success' : f.status === 'ESTIMATE' ? 'warning' : 'neutral'}>{VIDEO_CLAIM_STATUS_LABELS[f.status]}</Badge>
+                          <span>{f.fact}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-muted">
+                          {f.source ?? 'No source'}
+                          {f.publisher ? ` · ${f.publisher}` : ''}
+                          {f.publishedAt ? ` · published ${f.publishedAt}` : f.url ? ' · publication date unknown' : ''} · accessed {f.accessedAt.slice(0, 10)}
+                        </p>
+                        {f.url && /^https?:\/\//.test(f.url) && <a href={f.url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline">Open source</a>}
+                        {(f.qualification || f.plannedUse) && <p className="text-xs text-muted">{f.qualification ? `Qualification: ${f.qualification}. ` : ''}{f.plannedUse ? `Planned use: ${f.plannedUse}` : ''}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted">No sourced facts.</p>
+                )}
               </Section>
               <Section title="Asset inventory" description="What is needed to produce the video. Use only approved, official brand assets.">
-                <ul className="space-y-1 text-sm">{p.plan.assetInventory.map((a, i) => <li key={i}>{a.need} <span className="text-xs text-muted">· {a.type} · {a.source.toLowerCase()}</span></li>)}</ul>
+                <ul className="space-y-1.5 text-sm">
+                  {p.plan.assetInventory.map((a, i) => (
+                    <li key={i}>
+                      {a.need} <span className="text-xs text-muted">· {a.type} · {a.source.toLowerCase()}</span>{' '}
+                      <Badge tone={a.status === 'AVAILABLE' ? 'success' : 'warning'}>{a.status === 'AVAILABLE' ? 'Available' : 'Needed'}</Badge>
+                      <span className="block text-xs text-muted">{a.license ? `Licence: ${a.license}` : a.source === 'STOCK' || a.source === 'FILM' ? 'Licence not recorded' : ''}</span>
+                    </li>
+                  ))}
+                </ul>
               </Section>
             </div>
             <Section title="Render instructions">

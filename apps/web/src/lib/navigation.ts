@@ -40,6 +40,8 @@ import {
   Wallet,
   Webhook,
   type LucideIcon,
+  KeyRound,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { PERMISSIONS, type Permission } from '@mp/shared';
 
@@ -393,6 +395,14 @@ const MODULES: NavSection[] = [
         description: 'Competitor profiles, public-source scans and Ad Library history.',
       },
       {
+        title: 'Market Workbook',
+        href: '/intelligence/market-workbook',
+        icon: FileSpreadsheet,
+        status: 'available',
+        permission: PERMISSIONS.INTELLIGENCE_READ,
+        description: 'The Brands to Ads workbook: brands, ads and creative patterns with their source rows.',
+      },
+      {
         title: 'Market Trends',
         href: '/intelligence/trends',
         icon: TrendingUp,
@@ -437,6 +447,14 @@ const MODULES: NavSection[] = [
         description: 'Advertising platform connections.',
       },
       {
+        title: 'Integration & AI Settings',
+        href: '/workspace/service-settings',
+        icon: KeyRound,
+        status: 'available',
+        permission: PERMISSIONS.SETTINGS_SERVICES_MANAGE,
+        description: 'The active AI provider and credentials for research, media and advertising services.',
+      },
+      {
         title: 'Settings',
         href: '/workspace/settings',
         icon: Settings,
@@ -457,13 +475,13 @@ const pick = (...hrefs: string[]) => hrefs.map((h) => BY_HREF.get(h)).filter((i)
 export const NAVIGATION: NavSection[] = [
   { title: 'Home', items: pick('/command-center', '/dashboard') },
   { title: 'Understand', items: pick('/intelligence/brain', '/intelligence/audience') },
-  { title: 'Research', items: pick('/intelligence/research', '/intelligence/competitors', '/intelligence/trends') },
+  { title: 'Research', items: pick('/intelligence/research', '/intelligence/competitors', '/intelligence/market-workbook', '/intelligence/trends') },
   { title: 'Analyse', items: pick('/marketing-analytics', '/marketing-analytics/alerts', '/campaigns', '/campaigns/google-ads', '/campaigns/meta-ads', '/campaigns/budget', '/intelligence/analytics', '/intelligence/advanced') },
   { title: 'Plan', items: pick('/intelligence/strategy', '/intelligence/recommendations', '/intelligence/optimization') },
   { title: 'Create', items: pick('/content-studio', '/content-studio/briefs', '/content-studio/library', '/content-studio/review', '/content-studio/calendar', '/content-studio/video', '/content-studio/settings') },
   { title: 'Measure', items: pick('/reports', '/reports/scheduled', '/crm', '/crm/leads', '/crm/lead-sources', '/crm/contacts', '/crm/companies', '/crm/deals', '/crm/pipeline', '/crm/activities', '/crm/reports', '/crm/settings') },
   { title: 'Ask', items: pick('/intelligence/chat', '/intelligence/activity') },
-  { title: 'Workspace', items: pick('/workspace/organizations', '/workspace/team', '/workspace/integrations', '/workspace/settings') },
+  { title: 'Workspace', items: pick('/workspace/organizations', '/workspace/team', '/workspace/integrations', '/workspace/service-settings', '/workspace/settings') },
 ];
 
 const ALL_ITEMS = NAVIGATION.flatMap((section) => section.items.map((item) => ({ section: section.title, item })));

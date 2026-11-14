@@ -2,7 +2,7 @@
 
 import { Activity, Eye } from 'lucide-react';
 import { useState } from 'react';
-import { AI_AGENT_IDS, AI_AGENT_LABELS, AI_PROVIDERS, AI_PROVIDER_LABELS, type AiAgentId } from '@mp/shared';
+import { AI_AGENT_IDS, AI_AGENT_LABELS, AI_PROVIDER_LABELS, type AiAgentId } from '@mp/shared';
 import type { AiExecutionDto, AiExecutionTraceDto, AiSettingsDto, AiUsageDto } from '@mp/types';
 import { cn } from '@/lib/cn';
 import { useWorkspace } from '@/lib/session';
@@ -143,20 +143,19 @@ function SettingsCard() {
   if (settings.isPending || status.isPending) return <Card><LoadingState /></Card>;
   if (settings.isError) return <Card><ErrorState error={settings.error} /></Card>;
   const s = draft ?? settings.data.settings;
-  const configured = status.data?.providers.filter((p) => p.configured && p.provider !== 'test') ?? [];
   const setAgent = (id: AiAgentId, patch: Partial<AiSettingsDto['agents'][AiAgentId]>) => setDraft({ ...s, agents: { ...s.agents, [id]: { ...s.agents[id], ...patch } } });
   return (
     <Card>
-      <CardHeader title="Providers & settings" description="API keys are configured on the server only and are never shown here." />
+      <CardHeader title="Providers & settings" description="One AI provider serves the whole organization. Choose it and manage its API key in Integration & AI settings; keys are encrypted and never shown here." />
       <div className="space-y-5 px-5 py-4">
         <div>
           <h3 className="mb-2 text-sm font-semibold">Providers</h3>
           <ul className="space-y-1 text-sm">
             {status.data?.providers.map((p) => (
               <li key={p.provider} className="flex flex-wrap items-center justify-between gap-2">
-                <span>{p.label}{p.model ? ` · ${p.model}` : ''}{p.isDefault && <Badge tone="primary" className="ml-2">Default</Badge>}</span>
+                <span>{p.label}{p.model ? ` · ${p.model}` : ''}{p.configured && p.provider !== 'test' && <Badge tone="primary" className="ml-2">Active</Badge>}</span>
                 <span className="flex items-center gap-2">
-                  {p.configured ? <Badge tone="success">Configured</Badge> : <Badge>{p.reason ?? 'Not configured'}</Badge>}
+                  {p.configured ? <Badge tone="success">In use</Badge> : <Badge>{p.reason ?? 'Not the active provider'}</Badge>}
                   {p.configured && p.provider !== 'test' && (
                     <Button size="sm" variant="ghost" loading={check.isPending && check.variables === p.provider} onClick={async () => {
                       try {
@@ -172,7 +171,7 @@ function SettingsCard() {
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-xs text-muted">Research search: {status.data?.search.configured ? status.data.search.provider : 'not configured (research uses model knowledge only)'} · Fallback: {status.data?.fallbackProviders.length ? status.data.fallbackProviders.join(', ') : 'off'}</p>
+          <p className="mt-1 text-xs text-muted">Research search: {status.data?.search.configured ? status.data.search.provider : 'not configured (research uses model knowledge only)'} · No automatic fallback: if the active provider fails, the error is shown and nothing is sent elsewhere. {status.data?.unavailableReason ? `Unavailable: ${status.data.unavailableReason}` : ''}</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Monthly token budget" hint="Empty = unlimited">{(p) => <Input {...p} type="number" min={1000} value={s.budgets.monthlyTokens ?? ''} onChange={(e) => setDraft({ ...s, budgets: { ...s.budgets, monthlyTokens: e.target.value ? Number(e.target.value) : null } })} />}</Field>
@@ -189,10 +188,7 @@ function SettingsCard() {
                   <th scope="row" className="py-1 pr-2 text-left font-normal">{AI_AGENT_LABELS[id]}</th>
                   <td className="py-1 pr-2"><input type="checkbox" aria-label={`Enable ${AI_AGENT_LABELS[id]}`} checked={s.agents[id].enabled} onChange={(e) => setAgent(id, { enabled: e.target.checked })} /></td>
                   <td className="py-1 pr-2">
-                    <Select aria-label={`${AI_AGENT_LABELS[id]} provider`} className="h-8 w-40" value={s.agents[id].provider ?? ''} onChange={(e) => setAgent(id, { provider: e.target.value || null })}>
-                      <option value="">Default</option>
-                      {AI_PROVIDERS.filter((p) => configured.some((c) => c.provider === p) || s.agents[id].provider === p).map((p) => <option key={p} value={p}>{AI_PROVIDER_LABELS[p]}</option>)}
-                    </Select>
+                    <span className="text-xs text-muted">{status.data?.activeProvider ? AI_PROVIDER_LABELS[status.data.activeProvider] : 'No active provider'}</span>
                   </td>
                   <td className="py-1 pr-2"><Input aria-label={`${AI_AGENT_LABELS[id]} model`} className="h-8 w-44" value={s.agents[id].model ?? ''} onChange={(e) => setAgent(id, { model: e.target.value || null })} placeholder="Provider default" /></td>
                   <td className="py-1"><Input aria-label={`${AI_AGENT_LABELS[id]} monthly tokens`} type="number" min={1000} className="h-8 w-32" value={s.agents[id].monthlyTokens ?? ''} onChange={(e) => setAgent(id, { monthlyTokens: e.target.value ? Number(e.target.value) : null })} /></td>
@@ -209,7 +205,7 @@ function SettingsCard() {
           <Button loading={save.isPending} disabled={!draft} onClick={async () => {
             setMessage(null);
             try {
-              await save.mutateAsync({ budgets: s.budgets, agents: Object.fromEntries(AI_AGENT_IDS.map((id) => [id, { enabled: s.agents[id].enabled, provider: s.agents[id].provider, model: s.agents[id].model, monthlyTokens: s.agents[id].monthlyTokens }])), brainAutoRefresh: s.brainAutoRefresh, version: s.version });
+              await save.mutateAsync({ budgets: s.budgets, agents: Object.fromEntries(AI_AGENT_IDS.map((id) => [id, { enabled: s.agents[id].enabled, provider: null, model: s.agents[id].model, monthlyTokens: s.agents[id].monthlyTokens }])), brainAutoRefresh: s.brainAutoRefresh, version: s.version });
               setDraft(null);
               setMessage({ tone: 'success', text: 'AI settings saved.' });
             } catch (e) {

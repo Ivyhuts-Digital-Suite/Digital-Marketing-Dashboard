@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@mp/shared', '@mp/types', '@mp/validators', '@mp/config'],
   turbopack: { root: repoRoot },
+  // Workbook uploads (up to 25 MB) pass through the /api proxy.
+  experimental: { proxyClientMaxBodySize: '30mb' },
   outputFileTracingRoot: repoRoot,
   env: { NEXT_PUBLIC_APP_NAME: process.env.NEXT_PUBLIC_APP_NAME ?? 'Marketing Platform' },
   /**

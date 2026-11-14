@@ -46,18 +46,24 @@ export interface RequestOptions {
   body?: unknown;
   organizationId?: string | null;
   signal?: AbortSignal;
+  /** Binary upload (for example a workbook): sent as the raw body with the file name in a header. */
+  file?: { data: Blob; contentType: string; name: string };
 }
 
 async function send(path: string, options: RequestOptions): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.file) {
+    headers['Content-Type'] = options.file.contentType;
+    headers['X-File-Name'] = encodeURIComponent(options.file.name);
+  }
   if (options.organizationId) headers[ORGANIZATION_HEADER] = options.organizationId;
   try {
     return await fetch(`${API_PREFIX}${path}`, {
       method: options.method ?? 'GET',
       headers,
       credentials: 'same-origin',
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.file ? options.file.data : options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
     });
   } catch (error) {

@@ -84,12 +84,23 @@ function ProviderCard({ entry }: { entry: IntegrationCatalogEntryDto }) {
 }
 
 export default function IntegrationsPage() {
+  const { can } = useWorkspace();
   const catalog = useIntegrationStatus();
   const syncUnavailable = catalog.data?.some((p) => p.availability === 'AVAILABLE') && catalog.data?.every((p) => !p.backgroundSyncAvailable);
 
   return (
     <PageContainer>
-      <PageHeader title="Integrations" description="Connect advertising platforms to discover accounts and synchronize campaign metadata (read-only)." />
+      <PageHeader
+        title="Integrations"
+        description="Connect advertising platforms to discover accounts and synchronize campaign metadata (read-only)."
+        actions={
+          can('settings:services_manage') && (
+            <ButtonLink href="/workspace/service-settings" variant="secondary">
+              Credentials & AI settings
+            </ButtonLink>
+          )
+        }
+      />
       {syncUnavailable && (
         <Alert tone="warning" className="mb-6" title="Background synchronization is unavailable">
           The server has no Redis connection, so accounts can be connected and selected but will not synchronize until it is configured.

@@ -9,6 +9,7 @@ import { ContentAssetModel, ContentBriefModel, ContentCalendarEntryModel, Conten
 import { VideoProjectModel } from '../video/models';
 import { CampaignIntelligenceService } from './campaign-intelligence.service';
 import { IntelligenceService } from './intelligence.service';
+import { MarketWorkbookService } from '../market-intelligence/workbook.service';
 import { CompetitorModel, CompetitorSnapshotModel, MarketTrendModel } from './models';
 
 const P = PERMISSIONS;
@@ -22,9 +23,11 @@ const no = (reason: string) => ({ available: false as const, reason });
 export class CommandCenterService {
   private readonly campaigns: CampaignIntelligenceService;
   private readonly intel: IntelligenceService;
+  private readonly market: MarketWorkbookService;
   constructor(ctx: AppContext, ai: AiModule) {
     this.campaigns = new CampaignIntelligenceService(ctx);
     this.intel = new IntelligenceService(ctx, ai);
+    this.market = new MarketWorkbookService(ctx);
   }
 
   async build(actor: AiActor): Promise<CommandCenterDto> {
@@ -70,6 +73,9 @@ export class CommandCenterService {
       const status = await this.intel.status(actor);
       competitors = { available: true, reason: null, tracked: tracked.length, recent: snaps.map((s) => ({ id: String(s.competitorId), name: tracked.find((t) => t._id.equals(s.competitorId))?.name ?? 'Competitor', capturedAt: s.capturedAt.toISOString(), kind: s.kind, summary: s.summary, changes: s.changes })), scansAvailable: status.scans.available, scanReason: status.scans.reason };
       trends = { available: true, reason: null, items: trendRows.map((t) => this.intel.trendDto(t)) };
+      const workbook = await this.market.active(org);
+      competitors.workbook = workbook ? { version: workbook.version, fileName: workbook.fileName, records: workbook.counts.records, brands: workbook.counts.brands, importedAt: workbook.processedAt ? workbook.processedAt.toISOString() : null } : null;
+      if (!workbook) attention.push({ id: 'no-workbook', severity: 'info', title: 'No Brands to Ads workbook imported', href: '/intelligence/market-workbook', explanation: { what: 'The market intelligence workbook has not been uploaded.', why: 'Without it, competitor messaging, advertising patterns and creative ideas from the workbook cannot inform strategy, content or chat.', whyItMatters: 'The workbook is a reusable source of dated market observations for planning and content.', evidence: [], nextSteps: ['Ask an administrator to upload the Brands to Ads workbook.'], dashboardHelp: [{ label: 'Market workbook', href: '/intelligence/market-workbook' }], limitations: ['Workbook data are dated observations, not verified current market facts.'] } });
     }
 
     // ── Strategy and recommendations ──

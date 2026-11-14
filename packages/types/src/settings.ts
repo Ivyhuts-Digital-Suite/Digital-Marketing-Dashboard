@@ -30,6 +30,8 @@ export interface ServiceSettingsDto {
   effectiveAi: { provider: AiProviderId | 'test' | null; model: string | null; source: ServiceSource; reason: string | null };
   /** True when the server can encrypt dashboard-stored secrets (TOKEN_ENCRYPTION_KEY is set). */
   vaultReady: boolean;
+  /** Deployment URLs to register with Google and Meta (not secrets). */
+  deployment: { googleRedirectUri: string; metaRedirectUri: string; metaWebhookUrl: string; metaWebhookVerifyTokenSet: boolean };
 }
 
 export interface ServiceTestResultDto {

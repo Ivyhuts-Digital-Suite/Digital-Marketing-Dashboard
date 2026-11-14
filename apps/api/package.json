@@ -16,7 +16,8 @@
     "test:watch": "vitest",
     "vault:rotate": "tsx src/scripts/rotate-token-key.ts",
     "test:redis": "vitest run test/queues-redis.test.ts",
-    "ai:live-check": "tsx src/scripts/ai-live-check.ts"
+    "ai:live-check": "tsx src/scripts/ai-live-check.ts",
+    "settings:migrate-env": "tsx src/scripts/migrate-env-credentials.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.1.0",

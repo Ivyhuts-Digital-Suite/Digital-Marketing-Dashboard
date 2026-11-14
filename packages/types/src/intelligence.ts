@@ -178,7 +178,7 @@ export interface CommandCenterDto {
   generatedAt: IsoDate;
   business: Section<{ name: string; description: string | null; objectives: string[]; products: number; profileCompleteness: { filled: number; total: number } }>;
   campaigns: Section<{ intelligence: CampaignIntelligenceDto }>;
-  competitors: Section<{ tracked: number; recent: Array<{ id: string; name: string; capturedAt: IsoDate; kind: CompetitorSnapshotKind; summary: string; changes: string[] }>; scansAvailable: boolean; scanReason: string | null }>;
+  competitors: Section<{ tracked: number; recent: Array<{ id: string; name: string; capturedAt: IsoDate; kind: CompetitorSnapshotKind; summary: string; changes: string[] }>; scansAvailable: boolean; scanReason: string | null; workbook?: { version: number; fileName: string; records: number; brands: number; importedAt: IsoDate | null } | null }>;
   trends: Section<{ items: MarketTrendDto[] }>;
   strategy: Section<{
     active: { id: string; title: string; summary: string; acceptedAt: IsoDate; outdated: OutdatedDto | null; pillars: string[] } | null;

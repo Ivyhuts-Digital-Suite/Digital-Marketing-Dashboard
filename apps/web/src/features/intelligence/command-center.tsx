@@ -141,6 +141,7 @@ export function CommandCenterPage() {
             <Panel id="competitors" title="Competitor activity" href="/intelligence/competitors" unavailable={!d.competitors.available ? d.competitors.reason : null}>
               {d.competitors.available && (
                 <div className="space-y-2 text-sm">
+                  <p className="text-muted" data-testid="cc-workbook">{d.competitors.workbook ? `Workbook v${d.competitors.workbook.version}: ${d.competitors.workbook.records} observations from ${d.competitors.workbook.brands} brands.` : 'No Brands to Ads workbook imported yet.'} <Link href="/intelligence/market-workbook" className="text-primary hover:underline">Open</Link></p>
                   <p className="text-muted">{d.competitors.tracked} tracked competitor(s).{!d.competitors.scansAvailable && d.competitors.scanReason ? ` ${d.competitors.scanReason}` : ''}</p>
                   {d.competitors.recent.length ? (
                     <ul className="divide-y divide-border">
