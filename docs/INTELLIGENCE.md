@@ -56,7 +56,10 @@ regenerates; refreshing brief evidence clears it automatically. Events expire af
 - **Scan public sources** (AI task `COMPETITOR_SCAN`) needs a web search provider
   (`RESEARCH_SEARCH_PROVIDER` + key) and an AI provider. Results are cached 24 h; 3 scans per
   competitor per day. Each scan creates a snapshot; the diff with the previous snapshot is shown.
-- **Meta Ad Library** (`POST /competitors/:id/ads`) needs `META_AD_LIBRARY_ACCESS_TOKEN`. Meta only
+- **Meta Ad Library** (`POST /competitors/:id/ads`, now a background collection run; see `docs/COMPETITOR_INTELLIGENCE.md`) needs `META_AD_LIBRARY_ACCESS_TOKEN`. Meta only
+- **Analyse stage** (`/workflow/analyse`): one read model joining ad metrics, CRM outcomes, the AI analysis and the competitor analysis, with a derived life cycle and a data-coverage panel. See `docs/ANALYSE.md`.
+- **Strategise stage** (`/workflow/strategise`): strategies are generated and reassessed automatically through one decision path (eligibility, dedup, throttle, lock); people review and approve. See `docs/STRATEGISE.md`.
+- **UX redesign** (design system, shared components, what was and was not redesigned): `docs/UX_REDESIGN.md`.
   returns ads for political/issue ads globally and for all ads delivered in the EU/UK; the token
   needs a Meta developer account with completed identity verification.
 - Snapshots are append-only (`appendOnlyPlugin`).
