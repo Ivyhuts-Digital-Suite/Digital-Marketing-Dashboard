@@ -57,7 +57,7 @@ describe.skipIf(!redisUrl)('AI tasks on real Redis', () => {
     workers = startIntegrationWorkers({
       connection,
       engine,
-      ai: { processTask: (data) => orchestrator.process(data.organizationId, data.taskId), maintenance: async () => ({ ...(await orchestrator.recover()), ...(await orchestrator.aggregateUsage()) }), scheduledRefresh: () => orchestrator.scheduledRefresh() },
+      ai: { processTask: (data) => orchestrator.process(data.organizationId, data.taskId), maintenance: async () => ({ ...(await orchestrator.recover()), ...(await orchestrator.aggregateUsage()) }), scheduledRefresh: () => orchestrator.scheduledRefresh(), autopilot: async () => ({}) },
       queues,
       logger,
     });

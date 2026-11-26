@@ -203,3 +203,39 @@ describe('tools, research and strategy helpers', () => {
     expect(fetchImpl.mock.calls[0]![1].headers.Authorization).toBe('Bearer tvly-secret');
   });
 });
+
+describe('Gemini grounded search', () => {
+  it('turns grounding metadata into cited sources and records the real domain', async () => {
+    const { GeminiGroundedSearch } = await import('../src/modules/ai/search/search');
+    const response = {
+      text: 'Summary text',
+      candidates: [{ groundingMetadata: { groundingChunks: [{ web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc', title: 'example.com' } }, { web: { uri: 'https://other.org/page', title: 'Other' } }, {}], groundingSupports: [{ segment: { text: 'Fact one.' }, groundingChunkIndices: [0] }] } }],
+    };
+    const client = { models: { generateContent: async () => response } } as never;
+    const fetchImpl = (async () => new Response(null, { status: 302, headers: { location: 'https://www.example.com/article' } })) as typeof fetch;
+    const results = await new GeminiGroundedSearch('key', 'gemini-test', fetchImpl, client).search('coatings market', { maxResults: 5, timeoutMs: 5_000 });
+    expect(results.map((r) => r.url)).toEqual(['https://www.example.com/article', 'https://other.org/page']);
+    expect(results[0]).toMatchObject({ domain: 'example.com', content: 'Fact one.' });
+    // A source without its own supported text falls back to the grounded answer.
+    expect(results[1]!.content).toBe('Summary text');
+  });
+
+  it('keeps the title as domain when the redirect cannot be resolved', async () => {
+    const { GeminiGroundedSearch } = await import('../src/modules/ai/search/search');
+    const response = { text: '', candidates: [{ groundingMetadata: { groundingChunks: [{ web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/xyz', title: 'Example.com' } }] } }] };
+    const client = { models: { generateContent: async () => response } } as never;
+    const failing = (async () => { throw new Error('offline'); }) as typeof fetch;
+    const [r] = await new GeminiGroundedSearch('key', 'gemini-test', failing, client).search('q', { maxResults: 3, timeoutMs: 5_000 });
+    expect(r!.domain).toBe('example.com');
+  });
+});
+
+describe('provider error messages', () => {
+  it('explains a retired or unknown model (404) instead of blaming parameters', async () => {
+    const { normalizeProviderError } = await import('../src/modules/ai/providers/types');
+    const notFound = normalizeProviderError({ status: 404 }, 'gemini');
+    expect(notFound.category).toBe('INVALID_REQUEST');
+    expect(notFound.message).toMatch(/no longer offered/);
+    expect(normalizeProviderError({ status: 400 }, 'gemini').message).toMatch(/parameters may be invalid/);
+  });
+});

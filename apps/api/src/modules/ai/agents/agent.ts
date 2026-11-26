@@ -16,9 +16,16 @@ export interface AgentServices {
 }
 
 export interface AgentOutput {
-  ref: { type: 'ResearchReport' | 'Strategy' | 'AnalysisReport' | 'BrainProfile' | 'OptimizationRun' | 'ChatConversation' | 'ContentItem' | 'CompetitorSnapshot' | 'TrendScan' | 'VideoProject'; id: Types.ObjectId };
+  ref: { type: 'ResearchReport' | 'Strategy' | 'AnalysisReport' | 'BrainProfile' | 'OptimizationRun' | 'ChatConversation' | 'ContentItem' | 'CompetitorSnapshot' | 'Competitor' | 'CompetitorAnalysis' | 'TrendScan' | 'VideoProject' | 'ResearchSession' | 'ObjectiveInstance' | 'BlogAiSuggestion' | 'VideoAiSuggestion' | 'UgcFootage' | 'LinkedInOpportunity' | 'MetaOpportunity'; id: Types.ObjectId };
   crmScope: CrmScope;
 }
+
+/**
+ * Initial review status of a generated document. Work started by a member begins as a draft they
+ * edit; work started automatically (no requester) is ready for approval, so the dashboard shows
+ * it in the review queue straight away.
+ */
+export const autoStatus = (requestedBy: Types.ObjectId | null) => (requestedBy ? ('DRAFT' as const) : ('PENDING_REVIEW' as const));
 
 export interface AgentOperation {
   permissions: Permission[];

@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import { Types } from 'mongoose';
 import { searchFor } from '../../settings/runtime';
-import { AI_AGENT_IDS, AI_LIMITS, AUDIT_ACTIONS, PERMISSIONS, aiServiceKey, type AiAgentId, type AiProviderId, type AiTaskKind, type AiTaskStatus } from '@mp/shared';
+import { AI_AGENT_IDS, AI_LIMITS, AUDIT_ACTIONS, AUTOPILOT_CADENCE_DEFAULTS, PERMISSIONS, aiServiceKey, type AiAgentId, type AiProviderId, type AiTaskKind, type AiTaskStatus } from '@mp/shared';
 import type { AiExecutionDto, AiExecutionTraceDto, AiSettingsDto, AiStatusDto, AiTaskDto, AiUsageDto } from '@mp/types';
 import type { AiExecutionsQuery, AiSettingsInput } from '@mp/validators';
 import type { AppContext } from '../../../app-context';
@@ -149,6 +149,8 @@ export class AiAdminService {
       budgets: { monthlyTokens: limits.monthlyTokens, monthlyCostUsd: limits.monthlyCostMicros === null ? null : limits.monthlyCostMicros / 1_000_000, warnAtPercent: limits.warnAtPercent },
       agents: Object.fromEntries(AI_AGENT_IDS.map((id) => [id, { enabled: s.agents?.[id]?.enabled !== false, provider: s.agents?.[id]?.provider ?? null, model: s.agents?.[id]?.model ?? null, monthlyTokens: s.agents?.[id]?.monthlyTokens ?? null }])) as AiSettingsDto['agents'],
       brainAutoRefresh: s.brainAutoRefresh,
+      autopilot: s.autopilot !== false,
+      autopilotCadenceHours: { ...AUTOPILOT_CADENCE_DEFAULTS, ...(s.autopilotCadenceHours ?? {}) },
       limits: { maxConcurrent: this.ctx.config.ai.defaults.maxConcurrent, maxRunsPerHour: this.ctx.config.ai.defaults.maxRunsPerHour, maxOutputTokens: this.ctx.config.ai.maxOutputTokens, maxContextChars: AI_LIMITS.maxContextChars },
       version: s.version,
     };
@@ -173,6 +175,8 @@ export class AiAdminService {
           // Agents omitted by older clients keep their previous settings.
           agents: { ...(before.agents ?? {}), ...Object.fromEntries(Object.entries(body.agents).filter(([, a]) => a).map(([id, a]) => [id, { enabled: a.enabled, provider: a.provider, model: a.model ?? null, monthlyTokens: a.monthlyTokens }])) },
           brainAutoRefresh: body.brainAutoRefresh,
+          ...(body.autopilot !== undefined && { autopilot: body.autopilot }),
+          ...(body.autopilotCadenceHours !== undefined && { autopilotCadenceHours: body.autopilotCadenceHours }),
           customized: true,
           updatedBy: actor.userId,
         },

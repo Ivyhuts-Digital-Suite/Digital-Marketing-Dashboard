@@ -3,7 +3,8 @@ import { loginSchema } from '@mp/validators';
 import { bucketByDay } from '@/features/dashboard/activity-chart';
 import { ApiError } from './api-client';
 import { apiFormErrors, validateForm } from './forms';
-import { NAVIGATION, matchNavItem } from './navigation';
+import { NAVIGATION, activeNavHref, findModule, matchNavItem } from './navigation';
+import { STAGES, stageForPath } from './workflow';
 import { safeNextPath } from './redirect';
 
 describe('safeNextPath', () => {
@@ -31,64 +32,75 @@ describe('navigation', () => {
     expect(matchNavItem('/content-studio/0123456789abcdef01234567')?.item.title).toBe('Content Studio');
     expect(matchNavItem('/content-studio/video/0123456789abcdef01234567')?.item.title).toBe('Video Production');
     expect(matchNavItem('/intelligence/competitors/0123456789abcdef01234567')?.item.title).toBe('Competitors');
+    expect(matchNavItem('/objectives/ugc-videos')?.item.title).toBe('UGC Videos');
     expect(matchNavItem('/nowhere')).toBeUndefined();
   });
 
-  it('has unique hrefs and marks only built modules as available', () => {
-    const items = NAVIGATION.flatMap((s) => s.items);
-    expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
-    const available = items.filter((i) => i.status === 'available').map((i) => i.href);
-    expect(available).toEqual([
-      '/command-center',
-      '/dashboard',
-      '/intelligence/brain',
-      '/intelligence/audience',
-      '/intelligence/research',
-      '/intelligence/competitors',
-      '/intelligence/market-workbook',
-      '/intelligence/trends',
-      '/marketing-analytics',
-      '/marketing-analytics/alerts',
-      '/campaigns',
-      '/campaigns/google-ads',
-      '/campaigns/meta-ads',
-      '/campaigns/budget',
-      '/intelligence/analytics',
-      '/intelligence/advanced',
-      '/intelligence/strategy',
-      '/intelligence/recommendations',
-      '/intelligence/optimization',
-      '/content-studio',
-      '/content-studio/briefs',
-      '/content-studio/library',
-      '/content-studio/review',
-      '/content-studio/calendar',
-      '/content-studio/video',
-      '/content-studio/settings',
-      '/reports',
-      '/reports/scheduled',
-      '/crm',
-      '/crm/leads',
-      '/crm/lead-sources',
-      '/crm/contacts',
-      '/crm/companies',
-      '/crm/deals',
-      '/crm/pipeline',
-      '/crm/activities',
-      '/crm/reports',
-      '/crm/settings',
-      '/intelligence/chat',
-      '/intelligence/activity',
-      '/workspace/organizations',
-      '/workspace/team',
-      '/workspace/integrations',
-      '/workspace/service-settings',
-      '/workspace/settings',
-    ]);
-    // The sidebar follows the marketing journey.
-    expect(NAVIGATION.map((s) => s.title)).toEqual(['Home', 'Understand', 'Research', 'Analyse', 'Plan', 'Create', 'Measure', 'Ask', 'Workspace']);
-    // No placeholder modules remain in the navigation.
-    expect(items.filter((i) => i.status === 'planned')).toEqual([]);
+  it('keeps the primary navigation small and every other route reachable through the workflow', () => {
+    const primary = NAVIGATION.flatMap((s) => s.items);
+    expect(NAVIGATION.map((s) => s.title)).toEqual(['Home', 'Objectives', 'Marketing Intelligence', 'Management']);
+    expect(NAVIGATION.find((s) => s.title === 'Objectives')!.items.map((i) => i.title)).toEqual(['Remotion Videos', 'UGC Videos', 'Blogs', 'Meta Campaigns', 'LinkedIn Content', 'Google Ads / SEM']);
+    expect(NAVIGATION.find((s) => s.title === 'Marketing Intelligence')!.items.map((i) => i.title)).toEqual(['Analyse', 'Discover', 'Competitor Intelligence', 'Strategise', 'CRM', 'Measure', 'Learn', 'Optimize']);
+    expect(NAVIGATION.find((s) => s.title === 'Management')!.items.map((i) => i.title)).toEqual(['Content Library', 'Integrations', 'Settings']);
+    expect(NAVIGATION.find((s) => s.title === 'Home')!.items.map((i) => i.title)).toEqual(['Objective Center', 'Marketing Workflow', 'Approvals', 'Marketing Assistant']);
+    expect(new Set(primary.map((i) => i.href)).size).toBe(primary.length);
+    expect(primary.filter((i) => i.status === 'planned')).toEqual([]);
+
+    // No existing route lost its place in the lifecycle: every tool resolves to a stage or is a workspace/system route.
+    const orphans = [
+      '/intelligence/brain', '/intelligence/audience', '/intelligence/research', '/intelligence/competitors', '/intelligence/trends', '/intelligence/market-workbook', '/intelligence/strategy',
+      '/marketing-analytics', '/marketing-analytics/alerts', '/intelligence/analytics', '/intelligence/advanced', '/campaigns', '/campaigns/google-ads', '/campaigns/meta-ads', '/campaigns/budget',
+      '/intelligence/optimization', '/intelligence/recommendations', '/content-studio', '/content-studio/briefs', '/content-studio/library', '/content-studio/review', '/content-studio/calendar',
+      '/content-studio/video', '/content-studio/settings', '/crm', '/crm/leads', '/crm/lead-sources', '/crm/contacts', '/crm/companies', '/crm/deals', '/crm/pipeline', '/crm/activities',
+      '/crm/reports', '/crm/settings', '/reports', '/reports/scheduled', '/intelligence/optimization/actions', '/approvals',
+    ].filter((href) => stageForPath(href) === null);
+    expect(orphans).toEqual([]);
+  });
+
+  it('highlights the right primary entry', () => {
+    expect(activeNavHref('/dashboard')).toBe('/dashboard');
+    expect(activeNavHref('/objectives/blogs')).toBe('/objectives/blogs');
+    expect(activeNavHref('/content-studio/video/0123456789abcdef01234567')).toBe('/objectives/remotion-videos');
+    expect(activeNavHref('/campaigns/meta-ads')).toBe('/objectives/meta-campaigns');
+    expect(activeNavHref('/campaigns/google-ads')).toBe('/objectives/google-ads');
+    expect(activeNavHref('/workflow/discover')).toBe('/workflow/discover');
+    expect(activeNavHref('/intelligence/trends')).toBe('/workflow/discover');
+    expect(activeNavHref('/intelligence/competitors/0123456789abcdef01234567')).toBe('/intelligence/competitors');
+    expect(activeNavHref('/intelligence/strategy/abc')).toBe('/workflow/strategise');
+    expect(activeNavHref('/crm/leads')).toBe('/crm');
+    expect(activeNavHref('/crm/reports')).toBe('/workflow/measure');
+    expect(activeNavHref('/intelligence/optimization/actions')).toBe('/intelligence/optimization');
+    expect(activeNavHref('/intelligence/brain')).toBe('/intelligence/brain');
+    expect(activeNavHref('/content-studio/briefs')).toBe('/content-studio/library');
+    expect(activeNavHref('/workflow/plan')).toBe('/workflow');
+    expect(activeNavHref('/workspace/team')).toBe('/workspace/settings');
+    expect(activeNavHref('/workflow/analyse')).toBe('/workflow/analyse');
+    expect(activeNavHref('/approvals')).toBe('/approvals');
+    expect(activeNavHref('/intelligence/chat')).toBe('/assistant');
+    expect(activeNavHref('/workspace/settings')).toBe('/workspace/settings');
+    expect(activeNavHref('/workspace/service-settings')).toBe('/workspace/integrations');
+    expect(activeNavHref('/workspace/business')).toBe('/workflow');
+  });
+});
+
+describe('workflow stages', () => {
+  it('maps routes to the most specific stage', () => {
+    expect(stageForPath('/crm/reports')).toBe('measure');
+    expect(stageForPath('/crm/leads/0123456789abcdef01234567')).toBe('analyse');
+    expect(stageForPath('/content-studio/review')).toBe('review');
+    expect(stageForPath('/content-studio/briefs/new')).toBe('plan');
+    expect(stageForPath('/content-studio/0123456789abcdef01234567')).toBe('create');
+    expect(stageForPath('/intelligence/optimization/actions/abc')).toBe('review');
+    expect(stageForPath('/campaigns/google-ads')).toBe('analyse');
+    expect(stageForPath('/campaigns/budget')).toBe('execute');
+    expect(stageForPath('/workflow/strategise')).toBe('strategise');
+    expect(stageForPath('/workspace/team')).toBeNull();
+    expect(stageForPath('/dashboard')).toBeNull();
+  });
+
+  it('lists nine stages in lifecycle order whose tools all exist', () => {
+    expect(STAGES.map((s) => s.id)).toEqual(['understand', 'discover', 'analyse', 'strategise', 'plan', 'create', 'review', 'execute', 'measure']);
+    for (const stage of STAGES) for (const href of stage.tools) expect(findModule(href), `${stage.id} → ${href}`).toBeDefined();
   });
 });
 

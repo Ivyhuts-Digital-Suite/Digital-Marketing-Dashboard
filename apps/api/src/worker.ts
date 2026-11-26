@@ -11,7 +11,9 @@ import { createLeadModule } from './modules/leads/lead.routes';
 import { CrmRetentionService } from './modules/crm/retention.service';
 import { WorkService } from './modules/crm/work.service';
 import { AiOrchestrator } from './modules/ai/runtime/orchestrator';
+import { AutopilotService } from './modules/ai/runtime/autopilot.service';
 import { OptimizationActionService } from './modules/optimization/actions.service';
+import { AdCollectionService } from './modules/intelligence/ad-collection.service';
 import { ReportsService } from './modules/reports/reports.service';
 import { WORKER_HEARTBEAT_KEY } from './lib/redis';
 import { QUEUE_NAMES, type EmailJobData } from './queues';
@@ -57,8 +59,10 @@ async function main() {
   });
   const leadModule = createLeadModule(ctx);
   const aiOrchestrator = new AiOrchestrator(ctx);
+  const autopilot = new AutopilotService(ctx, aiOrchestrator);
   const optimizationActions = new OptimizationActionService(ctx);
   const reportsService = new ReportsService(ctx);
+  const adCollection = new AdCollectionService(ctx);
   const leadQueues = ctx.queues.integrations;
   const integrationWorkers = startIntegrationWorkers({
     connection: ctx.redis,
@@ -78,11 +82,13 @@ async function main() {
       processTask: (data) => aiOrchestrator.process(data.organizationId, data.taskId),
       maintenance: async () => ({ ...(await aiOrchestrator.recover()), ...(await aiOrchestrator.aggregateUsage()) }),
       scheduledRefresh: () => aiOrchestrator.scheduledRefresh(),
+      autopilot: () => autopilot.tick(),
     },
     reports: {
       process: (data) => reportsService.process(data.organizationId, data.runId),
       tick: () => reportsService.tick(),
     },
+    adCollection: { process: (data) => adCollection.process(data.organizationId, data.runId), tick: () => adCollection.tick() },
     optimization: {
       execute: (data) => optimizationActions.execute(data.organizationId, data.actionId),
       maintenance: () => optimizationActions.recover(),
@@ -99,6 +105,8 @@ async function main() {
   await ctx.queues.integrations.ensureAiSchedule();
   await ctx.queues.integrations.ensureOptimizationSchedule();
   await ctx.queues.integrations.ensureReportSchedule();
+  await ctx.queues.integrations.ensureAdCollectionSchedule();
+  await adCollection.recover();
   await reportsService.recover();
   // Startup recovery for optimization actions interrupted by a previous worker process.
   await optimizationActions.recover();

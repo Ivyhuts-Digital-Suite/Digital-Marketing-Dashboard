@@ -42,7 +42,17 @@ import {
   type LucideIcon,
   KeyRound,
   FileSpreadsheet,
+  GitBranch,
+  ShieldCheck,
+  Sparkles,
+  Briefcase,
+  Wrench,
+  BarChart3,
+  Eye,
+  GraduationCap,
 } from 'lucide-react';
+import { STAGE_BY_ID, stageForPath } from './workflow';
+import { OBJECTIVES, objectiveForPath, objectiveHref } from './objectives';
 import { PERMISSIONS, type Permission } from '@mp/shared';
 
 export interface NavItem {
@@ -68,14 +78,34 @@ export interface NavSection {
 /** Catalog of every module (grouped by original area); the sidebar is built from it by journey stage. */
 const MODULES: NavSection[] = [
   {
-    title: 'Overview',
+    title: 'Objectives',
+    items: OBJECTIVES.map((o) => ({ title: o.title, href: objectiveHref(o.slug), icon: o.icon, status: 'available' as const, permission: o.permission, description: o.outcome })),
+  },
+  {
+    title: 'Marketing',
+    items: [
+      { title: 'Marketing Workflow', href: '/workflow', icon: GitBranch, status: 'available', description: 'The nine-stage marketing lifecycle, from understanding the business to measuring results.' },
+      { title: 'Approvals', href: '/approvals', icon: ShieldCheck, status: 'available', description: 'Every pending decision in one place: strategies, recommendations, content, videos and budget changes.' },
+      { title: 'Budget Approvals & History', href: '/intelligence/optimization/actions', icon: ShieldCheck, permission: PERMISSIONS.OPTIMIZATION_READ, status: 'available', description: 'Proposed, approved and executed campaign changes with their full history.' },
+      { title: 'Marketing Assistant', href: '/assistant', icon: Sparkles, permission: PERMISSIONS.AI_USE, status: 'available', description: 'Ask about your marketing; answers cite their sources.' },
+    ],
+  },
+  {
+    title: 'Workspace',
+    items: [
+      { title: 'Business & Brand', href: '/workspace/business', icon: Briefcase, status: 'available', description: 'Business profile, goals, audience, brand guidelines and market workbook: the context every stage uses.' },
+      { title: 'All tools', href: '/tools', icon: Wrench, status: 'available', description: 'Every detailed tool, grouped by the workflow stage it serves.' },
+    ],
+  },
+  {
+    title: 'Home',
     items: [
       {
-        title: 'Dashboard',
+        title: 'Objective Center',
         href: '/dashboard',
         icon: LayoutDashboard,
         status: 'available',
-        description: 'Workspace overview, setup progress and recent activity.',
+        description: 'Choose a marketing objective; see work in progress, opportunities and results.',
       },
       {
         title: 'Marketing Analytics',
@@ -387,6 +417,14 @@ const MODULES: NavSection[] = [
         description: 'Marketing performance, competitors, trends, strategy, content and what needs attention — with evidence.',
       },
       {
+        title: 'Research Hub',
+        href: '/research',
+        icon: FlaskConical,
+        status: 'available',
+        permission: PERMISSIONS.INTELLIGENCE_READ,
+        description: 'Shared research with its sources, freshness and history. Objectives reuse it.',
+      },
+      {
         title: 'Competitors',
         href: '/intelligence/competitors',
         icon: Radar,
@@ -431,7 +469,7 @@ const MODULES: NavSection[] = [
         description: 'Organizations you belong to.',
       },
       {
-        title: 'Team Members',
+        title: 'Team & Organization',
         href: '/workspace/team',
         icon: Users,
         status: 'available',
@@ -455,6 +493,14 @@ const MODULES: NavSection[] = [
         description: 'The active AI provider and credentials for research, media and advertising services.',
       },
       {
+        title: 'System Activity',
+        href: '/workspace/activity',
+        icon: Activity,
+        status: 'available',
+        permission: PERMISSIONS.AI_READ,
+        description: 'Autopilot cycles, automatic tasks, intelligence changes and workspace audit events.',
+      },
+      {
         title: 'Settings',
         href: '/workspace/settings',
         icon: Settings,
@@ -465,34 +511,88 @@ const MODULES: NavSection[] = [
   },
 ];
 
+
 const BY_HREF = new Map(MODULES.flatMap((s) => s.items).map((i) => [i.href, i]));
 const pick = (...hrefs: string[]) => hrefs.map((h) => BY_HREF.get(h)).filter((i): i is NavItem => Boolean(i));
 
+/** Look up any module (tool) by its route. */
+export const findModule = (href: string) => BY_HREF.get(href);
+
+const entry = (title: string, href: string, icon: LucideIcon, description: string, permission?: Permission): NavItem => ({ title, href, icon, description, status: 'available', ...(permission && { permission }) });
+
 /**
- * Sidebar organised around the marketing journey: Understand → Research → Analyse → Plan → Create
- * → Measure → Ask. Every existing route keeps its URL.
+ * Primary navigation: the objective you want to achieve, the intelligence behind it, and the
+ * management of the workspace. "Home" keeps the cross-cutting entries (Objective Center, workflow,
+ * approvals, assistant). Every other route stays reachable through its workflow stage, its
+ * contextual panels, and the "All tools" index; no URL changed.
  */
 export const NAVIGATION: NavSection[] = [
-  { title: 'Home', items: pick('/command-center', '/dashboard') },
-  { title: 'Understand', items: pick('/intelligence/brain', '/intelligence/audience') },
-  { title: 'Research', items: pick('/intelligence/research', '/intelligence/competitors', '/intelligence/market-workbook', '/intelligence/trends') },
-  { title: 'Analyse', items: pick('/marketing-analytics', '/marketing-analytics/alerts', '/campaigns', '/campaigns/google-ads', '/campaigns/meta-ads', '/campaigns/budget', '/intelligence/analytics', '/intelligence/advanced') },
-  { title: 'Plan', items: pick('/intelligence/strategy', '/intelligence/recommendations', '/intelligence/optimization') },
-  { title: 'Create', items: pick('/content-studio', '/content-studio/briefs', '/content-studio/library', '/content-studio/review', '/content-studio/calendar', '/content-studio/video', '/content-studio/settings') },
-  { title: 'Measure', items: pick('/reports', '/reports/scheduled', '/crm', '/crm/leads', '/crm/lead-sources', '/crm/contacts', '/crm/companies', '/crm/deals', '/crm/pipeline', '/crm/activities', '/crm/reports', '/crm/settings') },
-  { title: 'Ask', items: pick('/intelligence/chat', '/intelligence/activity') },
-  { title: 'Workspace', items: pick('/workspace/organizations', '/workspace/team', '/workspace/integrations', '/workspace/service-settings', '/workspace/settings') },
+  { title: 'Home', items: pick('/dashboard', '/workflow', '/approvals', '/assistant') },
+  { title: 'Objectives', items: OBJECTIVES.map((o) => BY_HREF.get(objectiveHref(o.slug))!) },
+  {
+    title: 'Marketing Intelligence',
+    items: [
+      entry('Analyse', '/workflow/analyse', LineChart, 'What is happening and why, across ads, campaigns, leads and pipeline.'),
+      entry('Discover', '/workflow/discover', Eye, 'The external market: competitors, trends and audience needs, each with its source and date.'),
+      entry('Competitor Intelligence', '/intelligence/competitors', Radar, 'Competitor profiles, public-source scans and Ad Library history.', PERMISSIONS.INTELLIGENCE_READ),
+      entry('Strategise', '/workflow/strategise', Target, 'Evidence-based marketing direction you can review and approve.'),
+      entry('CRM', '/crm', Handshake, 'Leads, contacts, deals and pipeline with attribution.', PERMISSIONS.DEALS_READ),
+      entry('Measure', '/workflow/measure', BarChart3, 'Compare outcomes with objectives.'),
+      entry('Learn', '/intelligence/brain', GraduationCap, 'The Marketing Brain: what the business is, and what has been verified to work.', PERMISSIONS.AI_READ),
+      entry('Optimize', '/intelligence/optimization', Gauge, 'Evidence-backed budget and pause/resume proposals, with approval and history.', PERMISSIONS.OPTIMIZATION_READ),
+    ],
+  },
+  { title: 'Management', items: [...pick('/content-studio/library'), ...pick('/workspace/integrations'), ...pick('/workspace/settings')] },
 ];
 
-const ALL_ITEMS = NAVIGATION.flatMap((section) => section.items.map((item) => ({ section: section.title, item })));
+/** Routes that share a primary-navigation entry with another route. */
+const NAV_ALIASES: Array<[string, string]> = [
+  ['/workspace/team', '/workspace/settings'],
+  ['/workspace/organizations', '/workspace/settings'],
+  ['/workspace/service-settings', '/workspace/integrations'],
+  ['/workspace/business', '/workflow'],
+  ['/intelligence/chat', '/assistant'],
+  ['/command-center', '/dashboard'],
+  // Existing tools that are the home of an objective or an intelligence entry.
+  ['/content-studio/video', '/objectives/remotion-videos'],
+  ['/campaigns/meta-ads', '/objectives/meta-campaigns'],
+  ['/campaigns/google-ads', '/objectives/google-ads'],
+  ['/crm/reports', '/workflow/measure'],
+  ['/crm', '/crm'],
+  ['/intelligence/competitors', '/intelligence/competitors'],
+  ['/intelligence/optimization', '/intelligence/optimization'],
+  ['/intelligence/brain', '/intelligence/brain'],
+  ['/content-studio/library', '/content-studio/library'],
+];
+
+const ALL_ITEMS = MODULES.flatMap((section) => section.items.map((item) => ({ section: section.title, item })));
 
 export function findNavItem(href: string): { section: string; item: NavItem } | undefined {
   return ALL_ITEMS.find(({ item }) => item.href === href);
 }
 
-/** Longest nav entry matching the pathname (so /campaigns/google-ads beats /campaigns). */
+/** Longest module matching the pathname (so /campaigns/google-ads beats /campaigns). Used for titles and breadcrumbs. */
 export function matchNavItem(pathname: string): { section: string; item: NavItem } | undefined {
-  return ALL_ITEMS.filter(({ item }) => pathname === item.href || pathname.startsWith(`${item.href}/`)).sort(
-    (a, b) => b.item.href.length - a.item.href.length,
-  )[0];
+  const hit = ALL_ITEMS.filter(({ item }) => pathname === item.href || pathname.startsWith(`${item.href}/`)).sort((a, b) => b.item.href.length - a.item.href.length)[0];
+  if (!hit) return undefined;
+  const stage = stageForPath(pathname);
+  return { section: stage ? STAGE_BY_ID[stage].title : hit.section, item: hit.item };
+}
+
+/** The href of the primary-navigation entry that should look "current" for a pathname. */
+export function activeNavHref(pathname: string): string | null {
+  const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
+  if (pathname === '/dashboard') return '/dashboard';
+  const objective = objectiveForPath(pathname);
+  if (objective) return objectiveHref(objective);
+  // Longest alias prefix wins, so /crm/reports (Measure) beats /crm.
+  const alias = NAV_ALIASES.filter(([from]) => under(from)).sort((x, y) => y[0].length - x[0].length)[0];
+  if (alias) return alias[1];
+  for (const href of ['/approvals', '/assistant', '/workspace/integrations', '/workspace/settings']) if (under(href)) return href;
+  // The four lifecycle stages with their own entry; every other lifecycle route lives under the workflow map.
+  const stage = stageForPath(pathname);
+  if (stage === 'analyse' || stage === 'discover' || stage === 'strategise' || stage === 'measure') return `/workflow/${stage}`;
+  if (under('/content-studio')) return '/content-studio/library';
+  if (under('/workflow') || stage) return '/workflow';
+  return null;
 }

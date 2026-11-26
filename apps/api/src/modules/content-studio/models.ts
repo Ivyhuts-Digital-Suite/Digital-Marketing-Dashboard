@@ -96,6 +96,8 @@ export interface ContentItem {
   evidence: StoredSource[];
   /** Recorded by a member after posting outside the platform (no publishing integration). */
   publication: ContentPublication | null;
+  /** The objective step this content is the deliverable of (Blog objective). The content stays the single record. */
+  objectiveLink?: { objectiveId: Types.ObjectId; stepId: string } | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -154,6 +156,7 @@ const itemSchema = createSchema<ContentItem>(
     strategyId: { type: Schema.Types.ObjectId, default: null },
     audienceSegmentId: { type: Schema.Types.ObjectId, default: null },
     briefId: { type: Schema.Types.ObjectId, default: null },
+    objectiveLink: { type: new Schema({ objectiveId: { type: Schema.Types.ObjectId, required: true }, stepId: { type: String, required: true } }, { _id: false }), default: null },
     collectionIds: { type: [Schema.Types.ObjectId], default: [] },
     evidence: { type: [sourceSchema], default: [] },
     publication: {
@@ -166,6 +169,7 @@ const itemSchema = createSchema<ContentItem>(
 );
 itemSchema.plugin(tenantGuardPlugin);
 itemSchema.index({ organizationId: 1, briefId: 1 });
+itemSchema.index({ organizationId: 1, 'objectiveLink.objectiveId': 1 });
 itemSchema.index({ organizationId: 1, collectionIds: 1 });
 itemSchema.index({ organizationId: 1, strategyId: 1 });
 itemSchema.index({ organizationId: 1, createdBy: 1, 'inputs.clientRequestId': 1 }, { partialFilterExpression: { 'inputs.clientRequestId': { $type: 'string' } } });

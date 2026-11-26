@@ -14,7 +14,9 @@ import { documentAccess, has, type AiActor } from '../ai/runtime/tenant';
 import { ContentBriefModel } from '../content-studio/models';
 import { UserModel } from '../users/user.model';
 import { VideoProjectModel, VideoSopModel, type VideoProject, type VideoRender, type VideoSop } from './models';
-import { createProcessRenderer, rendererDir, type VideoRenderer } from './renderer';
+import { createProcessRenderer, rendererDir, type RenderOptions, type VideoRenderer } from './renderer';
+import { UgcFootageModel } from '../remotion/models';
+import { footageFileName, ugcRenderProps } from '../remotion/ugc';
 import { blockers, toRenderProps, validatePlan, workflowStatus } from './sop';
 import { checkSopDocument, probePdfText, SopDocumentError, validatePdf } from './sop-document';
 
@@ -131,7 +133,7 @@ export class VideoService {
 
   // ── Projects ───────────────────────────────────────────────────────────
 
-  private async find(actor: AiActor, id: string) {
+  async find(actor: AiActor, id: string) {
     if (!Types.ObjectId.isValid(id)) throw Errors.notFound('Video project');
     const p = await VideoProjectModel.findOne({ _id: new Types.ObjectId(id), organizationId: actor.tenant.organizationId }).lean<VideoProject>();
     if (!p) throw Errors.notFound('Video project');
@@ -184,7 +186,7 @@ export class VideoService {
       allowed: {
         plan: edit && planning.available && p.status !== 'PLANNING',
         edit: edit && Boolean(p.plan),
-        render: edit && Boolean(p.plan) && rendering.available && !blockers(p.qa).length,
+        render: edit && (Boolean(p.plan) || Boolean(p.ugc?.composition)) && rendering.available && !blockers(p.qa).length,
         submit: (this.isOwner(actor, p) || has(actor.tenant, P.CONTENT_MANAGE)) && p.status === 'RENDERED',
         review: has(actor.tenant, P.CONTENT_APPROVE) && p.status === 'IN_REVIEW',
       },
@@ -258,9 +260,18 @@ export class VideoService {
   }
 
   /** Renders the plan with Remotion (background). Blocked by SOP QA blockers and monthly limits. */
-  async render(req: Request, actor: AiActor, id: string) {
+  async render(
+    req: Request,
+    actor: AiActor,
+    id: string,
+    opts: {
+      /** Runs while the project still reads RENDERING: for writes that must be in place before anyone sees the result. */
+      beforeSettled?: (r: { ok: boolean; index: number; meta: VideoRender['meta'] }) => Promise<void>;
+      onSettled?: (r: { ok: boolean; index: number }) => Promise<void>;
+    } = {},
+  ) {
     const p = await this.find(actor, id);
-    if (!this.canEdit(actor, p) || !p.plan) throw Errors.conflict('This video cannot be rendered now.');
+    if (!this.canEdit(actor, p) || (!p.plan && !p.ugc?.composition)) throw Errors.conflict('This video cannot be rendered now.');
     const cap = this.renderingCapability(actor);
     if (!cap.available) throw new AppError(409, 'CONFLICT', cap.reason!);
     const b = blockers(p.qa);
@@ -274,22 +285,63 @@ export class VideoService {
     const claimed = await VideoProjectModel.findOneAndUpdate({ _id: p._id, organizationId: org, status: { $ne: 'RENDERING' }, version: p.version }, { $set: { status: 'RENDERING' }, $push: { renders: record }, $inc: { version: 1 } }, { returnDocument: 'after' }).lean();
     if (!claimed) throw Errors.conflict('A render is already running or the project changed.');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.VIDEO_RENDER, resourceType: 'VideoProject', resourceId: p._id, metadata: { index } });
-    const props = toRenderProps(p.plan, p.sopSnapshot!);
+    let props: Record<string, unknown>;
+    const options: RenderOptions = { timeoutMs: RENDER_TIMEOUT_MS };
+    const storage = await storageFor(this.ctx, org);
+    if (p.ugc?.composition && !p.plan) {
+      // UGC: the footage files are read from this organization's storage and handed to the render's private working directory.
+      const ids = [...new Set(p.ugc.clips.map((c) => c.footageId))];
+      const docs = await UgcFootageModel.find({ organizationId: org, _id: { $in: ids }, archivedAt: null }).lean();
+      const byId = new Map(docs.map((d) => [String(d._id), d]));
+      const input = ugcRenderProps(p.ugc, p.sopSnapshot!, byId, (assetId) => {
+        const asset = assetId ? p.assets.find((x) => x.id === assetId) : null;
+        return asset ? `asset:${asset.id}` : null;
+      });
+      for (const sc of input.props.scenes as Array<{ imageSrc: string | null }>) {
+        const id = sc.imageSrc?.startsWith('asset:') ? sc.imageSrc.slice(6) : null;
+        const asset = id ? p.assets.find((x) => x.id === id) : null;
+        const file = asset ? await storage.get(asset.storageKey) : null;
+        sc.imageSrc = asset && file ? `data:${asset.contentType};base64,${Buffer.from(file.data).toString('base64')}` : null;
+      }
+      options.files = [];
+      for (const n of input.needed) {
+        const doc = byId.get(n.footageId)!;
+        const file = await storage.get(doc.storageKey);
+        if (!file) throw new AppError(409, 'CONFLICT', `The footage “${doc.fileName}” could not be read from storage.`);
+        options.files.push({ name: footageFileName(doc), data: file.data });
+      }
+      options.compositionId = 'UgcVideo';
+      props = input.props;
+    } else {
+      props = toRenderProps(p.plan!, p.sopSnapshot!);
+      // Scene images are read from this project's own assets (never from a URL) and passed to the composition as data URIs.
+      for (const scene of (props as ReturnType<typeof toRenderProps>).scenes) {
+        const assetId = p.plan!.scenes.find((x) => x.id === scene.id)?.imageAssetId;
+        const asset = assetId ? p.assets.find((x) => x.id === assetId) : null;
+        if (asset) {
+          const file = await storage.get(asset.storageKey);
+          if (file) scene.imageSrc = `data:${asset.contentType};base64,${Buffer.from(file.data).toString('base64')}`;
+        }
+      }
+    }
     const renderer = this.renderer()!;
     const job = (async () => {
-      const result = await renderer(props, { timeoutMs: RENDER_TIMEOUT_MS });
+      const result = await renderer(props, options);
       let storageKey: string | null = null;
       if (result.ok && result.file) {
         storageKey = `${String(org)}/videos/${String(p._id)}-${index}-${Date.now()}.mp4`;
         await (await storageFor(this.ctx, org)).put(storageKey, result.file, 'video/mp4');
       }
       const ok = Boolean(storageKey);
+      await opts.beforeSettled?.({ ok, index, meta: result.meta }).catch(() => undefined);
       await VideoProjectModel.updateOne(
         { _id: p._id, organizationId: org },
         { $set: { status: ok ? 'RENDERED' : 'RENDER_FAILED', [`renders.${index}.status`]: ok ? 'SUCCEEDED' : 'FAILED', [`renders.${index}.finishedAt`]: new Date(), [`renders.${index}.storageKey`]: storageKey, [`renders.${index}.meta`]: result.meta, [`renders.${index}.problems`]: result.problems, [`renders.${index}.error`]: ok ? null : (result.error ?? (result.problems.join(' ') || 'The rendered file did not match the plan.')) }, $inc: { version: 1 } },
       );
+      await opts.onSettled?.({ ok, index }).catch(() => undefined);
     })().catch(async (error: unknown) => {
       await VideoProjectModel.updateOne({ _id: p._id, organizationId: org }, { $set: { status: 'RENDER_FAILED', [`renders.${index}.status`]: 'FAILED', [`renders.${index}.error`]: error instanceof Error ? error.message.slice(0, 300) : 'Render failed' } }).catch(() => undefined);
+      await opts.onSettled?.({ ok: false, index }).catch(() => undefined);
     });
     this.pending.add(job);
     void job.finally(() => this.pending.delete(job));

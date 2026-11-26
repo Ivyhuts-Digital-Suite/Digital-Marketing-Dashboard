@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Cable, CircleCheck, KeyRound, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { IntegrationHealthPanel } from '@/features/research/integration-health';
 import { AI_PROVIDER_LABELS, AI_PROVIDERS, SERVICE_DEFINITIONS, SERVICE_GROUPS, SERVICE_STATE_LABELS, aiServiceKey, type AiProviderId, type ServiceDef, type ServiceKey, type ServiceState } from '@mp/shared';
 import type { ProviderHealthDto, ProviderUsageDto, ServiceConfigDto, ServiceSettingsDto, ServiceTestResultDto } from '@mp/types';
 import { apiRequest } from '@/lib/api-client';
@@ -269,6 +270,8 @@ export function ServiceSettingsPage() {
       <Alert tone="info" className="mb-6" title="Infrastructure secrets are not managed here">
         Database and Redis connections, signing secrets, the encryption master key and deployment credentials stay in the server environment. Only external service credentials are entered on this page.
       </Alert>
+
+      <IntegrationHealthPanel showHistory />
 
       {SERVICE_GROUPS.map((group) => {
         const defs = (Object.values(SERVICE_DEFINITIONS) as ServiceDef[]).filter((d) => d.group === group && d.key !== 'ai');

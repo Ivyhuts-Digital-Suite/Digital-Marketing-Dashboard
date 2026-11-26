@@ -11,3 +11,7 @@ export * from './intelligence';
 export * from './video';
 export * from './settings';
 export * from './market';
+export * from './analyse';
+export * from './strategise';
+export * from './objectives';
+export * from './research';

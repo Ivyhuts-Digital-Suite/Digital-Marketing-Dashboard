@@ -1,7 +1,7 @@
 import type { Types } from 'mongoose';
 import type { AppContext } from '../../app-context';
 import { createStorage, type ObjectStorage } from '../../lib/storage';
-import { createSearchProvider, type SearchProvider } from '../ai/search/search';
+import { createSearchProvider, GeminiGroundedSearch, type SearchProvider } from '../ai/search/search';
 import { OpenAIImageProvider, type ImageProvider } from '../content-studio/image-providers';
 
 /**
@@ -21,7 +21,10 @@ export async function searchFor(ctx: AppContext, org: Org): Promise<SearchProvid
     const apiKey = provider === 'tavily' ? cfg.secrets.tavilyApiKey : cfg.secrets.braveApiKey;
     return apiKey ? createSearchProvider({ provider, apiKey }, ctx.services.fetchImpl) : null;
   }
-  return ctx.ai.search;
+  if (ctx.ai.search) return ctx.ai.search;
+  // No dedicated search key: ground research in Google Search through the organization's Gemini key.
+  const ai = await ctx.ai.providers.state(String(org));
+  return ai.provider === 'gemini' && ai.apiKey && ai.model ? new GeminiGroundedSearch(ai.apiKey, ai.model, ctx.services.fetchImpl) : null;
 }
 
 export async function imageFor(ctx: AppContext, org: Org): Promise<ImageProvider | null> {

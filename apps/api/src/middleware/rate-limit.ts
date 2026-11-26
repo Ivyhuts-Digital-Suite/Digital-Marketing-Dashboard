@@ -11,12 +11,29 @@ export interface RateLimitSettings {
   authPer15Minutes: number;
   /** Token refreshes per client IP per 15 minutes. */
   refreshPer15Minutes: number;
+  /** Starting or refreshing research, per member per minute (each run calls external providers). */
+  researchRunsPerMinute: number;
+  /** Blog operations that start AI work or research, per member per minute. */
+  blogAiPerMinute: number;
+  /** Video renders (Remotion objective), per member per minute. */
+  remotionRenderPerMinute: number;
+  /** Footage uploads (UGC objective), per member per minute. */
+  ugcUploadPerMinute: number;
+  /** LinkedIn carousel page exports (each renders pages), per member per minute. */
+  linkedinExportPerMinute: number;
+  metaApprovalPerMinute: number;
 }
 
 export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
   globalPerMinute: 300,
   authPer15Minutes: 20,
   refreshPer15Minutes: 120,
+  researchRunsPerMinute: 6,
+  blogAiPerMinute: 12,
+  remotionRenderPerMinute: 5,
+  ugcUploadPerMinute: 10,
+  linkedinExportPerMinute: 4,
+  metaApprovalPerMinute: 20,
 };
 
 export interface RateLimiters {

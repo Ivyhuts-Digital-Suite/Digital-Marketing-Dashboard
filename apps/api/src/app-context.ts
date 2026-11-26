@@ -26,6 +26,8 @@ export interface IntegrationsRuntime {
   tokens: AccessTokenManager;
 }
 
+import { pageTransport, type PageTransport } from './modules/google-campaigns/page-transport';
+
 /**
  * Process-wide dependencies shared by routers and services. Built once at startup (or per
  * test) and passed explicitly, which keeps modules testable without global singletons.
@@ -47,6 +49,8 @@ export interface AppContext {
   ai: { providers: AiProviderRegistry; search: SearchProvider | null };
   /** Generated media: image provider (null when none is configured) and object storage (M13). */
   media: { image: ImageProvider | null; storage: ObjectStorage };
+  /** How the server requests a landing page a member typed in. Public addresses only; there is no setting to widen it. */
+  pageCheck: { transport: PageTransport; anyPort?: (url: URL) => boolean };
 }
 
 export function createAppContext(options: {
@@ -66,6 +70,8 @@ export function createAppContext(options: {
   serviceFetch?: typeof fetch;
   /** Builds AI provider adapters (tests inject fakes; defaults to the real adapters). */
   aiFactory?: ProviderFactory;
+  /** Tests inject a synthetic site here. */
+  pageCheck?: AppContext['pageCheck'];
 }): AppContext {
   const { config, logger, redis, queues } = options;
   const audit = new AuditService(logger);
@@ -99,5 +105,6 @@ export function createAppContext(options: {
       image: options.imageProvider !== undefined ? options.imageProvider : createImageProvider(config.media, config.ai.testProvider),
       storage: options.storage ?? createStorage(config.storage),
     },
+    pageCheck: options.pageCheck ?? { transport: pageTransport() },
   };
 }

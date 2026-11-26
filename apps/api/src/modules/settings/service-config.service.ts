@@ -259,6 +259,12 @@ export class ServiceConfigService {
     }
     if (!changed.length && !cleared.length) throw Errors.badRequest('Nothing to update');
     if (service === 'storage' && set['values.endpoint']) await assertPublicHttpUrl(String(set['values.endpoint']), this.deps.config.isProduction);
+    if (service === 'ivyhutsInsight' && set['values.baseUrl']) {
+      const u = new URL(String(set['values.baseUrl']));
+      if (u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) throw Errors.badRequest('Enter the website address only (for example https://www.example.com), without a path or query.');
+      await assertPublicHttpUrl(u.origin, this.deps.config.isProduction);
+      set['values.baseUrl'] = u.origin;
+    }
 
     // Any change invalidates the previous test result; the dashboard shows "Saved, not verified".
     await ServiceConfigModel.updateOne(
@@ -346,7 +352,10 @@ export class ServiceConfigService {
 
   async recordTest(org: Types.ObjectId, service: ServiceKey, result: { ok: boolean; message: string; category: string | null }) {
     const state: ServiceState = result.ok ? 'VERIFIED' : 'ERROR';
-    const r = await ServiceConfigModel.updateOne({ organizationId: org, service }, { $set: { state, lastTest: { at: new Date(), ...result } } });
+    const at = new Date();
+    // Keep the newest proof that it worked, and the newest failure, apart from the latest test result.
+    const history = result.ok ? { lastSuccessAt: at } : { lastError: { at, category: result.category, message: result.message.slice(0, 300) } };
+    const r = await ServiceConfigModel.updateOne({ organizationId: org, service }, { $set: { state, lastTest: { at, ...result }, ...history } });
     return r.matchedCount > 0 ? state : ((await this.usable(org, service)) ? 'CONFIGURED' : 'NOT_CONFIGURED');
   }
 

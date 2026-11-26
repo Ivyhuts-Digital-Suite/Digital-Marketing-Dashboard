@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { AI_LIMITS, DASHBOARD_HELP, isValidDay, PERMISSIONS, SEGMENT_FIELDS, TREND_STALE_DAYS, type Permission, type SegmentField } from '@mp/shared';
+import { AI_LIMITS, DASHBOARD_HELP, isValidDay, PERMISSIONS, SEGMENT_FIELDS, TREND_STALE_DAYS, type Permission, type RecommendationStatus, type SegmentField } from '@mp/shared';
 import { analyticsQuerySchema, campaignsQuerySchema } from '@mp/validators';
 import type { AppContext } from '../../../app-context';
 import { CrmReportService } from '../../crm/report.service';
@@ -9,13 +9,15 @@ import { AiContextService } from '../context/context.service';
 import { AudiencesService } from '../../insights/audiences.service';
 import { InsightsService } from '../../insights/insights.service';
 import { CampaignIntelligenceService } from '../../intelligence/campaign-intelligence.service';
-import { CompetitorModel, CompetitorSnapshotModel, MarketTrendModel } from '../../intelligence/models';
+import { competitorContextItems } from '../../intelligence/competitor-context';
+import { CompetitorAdModel, CompetitorModel, CompetitorSnapshotModel, MarketTrendModel } from '../../intelligence/models';
 import { ContentBriefModel, ContentItemModel } from '../../content-studio/models';
 import { VideoProjectModel } from '../../video/models';
 import { MarketWorkbookService, MARKET_CAVEAT } from '../../market-intelligence/workbook.service';
 import { OptimizationActionModel, OptimizationRunModel } from '../../optimization/models';
 import { BrainItemModel, BrainProfileModel, type BrainItem, type BrainProfile } from '../models/brain.models';
-import { ResearchReportModel, StrategyModel } from '../models/documents.models';
+import { RecommendationModel, ResearchReportModel, StrategyModel } from '../models/documents.models';
+import { AutopilotRunModel } from '../models/runtime.models';
 import { toProviderJsonSchema } from '../providers/json-schema';
 import type { AiToolSpec } from '../providers/types';
 import { documentAccess, formatMicros, has, type AiActor } from '../runtime/tenant';
@@ -175,6 +177,49 @@ export const TOOLS = {
       return rows.map((s) => ({ id: String(s._id), title: s.title, executiveSummary: ((s.content ?? {}) as { executiveSummary?: string }).executiveSummary ?? null, objective: ((s.content ?? {}) as { businessObjective?: string }).businessObjective ?? null }));
     },
   }),
+  get_recommendations: define({
+    name: 'get_recommendations',
+    description: 'Recommendations discovered by Autopilot or analysis, with priority, status, the proposed action, why it matters, evidence (with sources and dates) and related campaigns/competitors. Use for "what should we focus on", "which recommendations are pending" and "what opportunities were found". Read-only: recommendations are decided by members in the dashboard.',
+    permissions: [PERMISSIONS.AI_READ],
+    schema: z.object({ status: z.enum(['pending', 'approved', 'in_progress', 'all_open']).default('pending') }).strict(),
+    async run(actor, args) {
+      const statuses: RecommendationStatus[] = args.status === 'pending' ? ['PENDING_REVIEW', 'DRAFT'] : args.status === 'approved' ? ['ACCEPTED'] : args.status === 'in_progress' ? ['IN_PROGRESS'] : ['PENDING_REVIEW', 'DRAFT', 'ACCEPTED', 'IN_PROGRESS'];
+      const order = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 } as const;
+      const rows = await RecommendationModel.find({ organizationId: actor.tenant.organizationId, status: { $in: statuses }, ...documentAccess(actor.viewer) }).sort({ createdAt: -1 }).limit(60).lean();
+      rows.sort((a, b) => order[a.priority] - order[b.priority]);
+      return {
+        count: rows.length,
+        items: rows.slice(0, 12).map((r) => ({
+          id: String(r._id),
+          title: r.title,
+          category: r.category,
+          priority: r.priority,
+          status: r.status,
+          confidence: r.confidence,
+          basis: r.findingClass,
+          proposedAction: r.proposedAction || null,
+          objective: r.businessObjective || null,
+          whyItMatters: r.description.slice(0, 500),
+          expectedImpact: r.expectedBenefit || null,
+          evidence: (r.evidence as Array<{ label: string; value: string; url?: string | null; observedAt?: string | null }>).slice(0, 4).map((e) => ({ label: e.label, value: String(e.value).slice(0, 200), url: e.url ?? null, observedAt: e.observedAt ?? null })),
+          related: r.related ?? [],
+          createdAt: r.createdAt,
+          dashboard: r.nextAction ?? null,
+        })),
+        note: 'Basis tells how a finding is supported: YOUR_DATA (internal records), SOURCED (retrieved external sources), INTERPRETATION or HYPOTHESIS. Do not present interpretations or hypotheses as facts.',
+      };
+    },
+  }),
+  get_autopilot_activity: define({
+    name: 'get_autopilot_activity',
+    description: 'What Autopilot did recently: cycles with the research, analysis and scan tasks it started or skipped (and why), and how many recommendations it created, refreshed or expired. Read-only.',
+    permissions: [PERMISSIONS.AI_READ],
+    schema: z.object({}).strict(),
+    async run(actor) {
+      const runs = await AutopilotRunModel.find({ organizationId: actor.tenant.organizationId }).sort({ startedAt: -1 }).limit(6).lean();
+      return runs.map((r) => ({ at: r.startedAt, trigger: r.trigger, status: r.status, steps: r.steps.map((s) => ({ step: s.step, outcome: s.outcome, reason: s.reason })), recommendations: r.opportunities, error: r.error }));
+    },
+  }),
   get_optimization_summary: define({
     name: 'get_optimization_summary',
     description: 'The latest optimization analysis (computed opportunities with facts and proposed changes awaiting human approval) and counts of open and executed actions. Read-only.',
@@ -258,21 +303,24 @@ export const TOOLS = {
     async run(actor, input) {
       const org = actor.tenant.organizationId;
       const term = input.name?.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const competitors = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', ...(term && { name: { $regex: term, $options: 'i' } }) }).limit(10).lean();
+      const competitors = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED', ...(term && { name: { $regex: term, $options: 'i' } }) }).limit(10).lean();
       const out = [];
       for (const c of competitors) {
         const [scan, ads] = await Promise.all([
           CompetitorSnapshotModel.findOne({ organizationId: org, competitorId: c._id, kind: 'WEB_SCAN' }).sort({ capturedAt: -1 }).lean(),
-          CompetitorSnapshotModel.findOne({ organizationId: org, competitorId: c._id, kind: 'AD_LIBRARY' }).sort({ capturedAt: -1 }).lean(),
+          CompetitorAdModel.find({ organizationId: org, competitorId: c._id }).sort({ startedAt: -1 }).limit(200).lean(),
         ]);
         out.push({
           name: c.name,
           website: c.website,
           lastScan: scan ? { capturedAt: scan.capturedAt.toISOString().slice(0, 10), summary: scan.summary, observations: scan.observations.slice(0, 12).map((o) => ({ aspect: o.aspect, text: o.text, source: o.provenance.url ?? o.provenance.source, published: o.provenance.publishedAt?.toISOString().slice(0, 10) ?? null })), opportunities: scan.opportunities.map((o) => `${o.text} (AI interpretation; basis: ${o.basis})`), changes: scan.changes } : null,
-          ads: ads ? { capturedAt: ads.capturedAt.toISOString().slice(0, 10), count: ads.ads.length, running: ads.ads.filter((a) => !a.stoppedAt).length, examples: ads.ads.slice(0, 5).map((a) => ({ text: a.bodies[0]?.slice(0, 200) ?? null, title: a.titles[0] ?? null, platforms: a.platforms, started: a.startedAt })), limitations: ads.limitations } : null,
+          classification: c.classification,
+          positioning: c.positioning,
+          ads: ads.length ? { count: ads.length, running: ads.filter((a) => a.isActive === true).length, examples: ads.slice(0, 5).map((a) => ({ text: a.bodies[0]?.slice(0, 200) ?? null, title: a.titles[0] ?? null, platforms: a.platforms, started: a.startedAt?.toISOString().slice(0, 10) ?? null })), limitations: ['Meta Ad Library coverage is limited (mainly EU/UK and political/issue ads).', 'Ad spend, reach and performance are not available.'] } : null,
         });
       }
-      return { competitors: out, note: out.length ? 'Observations come from public sources; competitor spend, reach and results are not available.' : 'No competitors are tracked yet.' };
+      const intel = await competitorContextItems(org, { max: 12 });
+      return { competitors: out, adAnalysis: intel.items.filter((i) => i.layer !== 'PROFILE').map((i) => ({ layer: i.layer, text: i.text, confidence: i.confidence, evidenceUrl: i.url })), hypothesesToTest: intel.hypotheses, usage: 'Use for differentiation only; never copy competitor copy, creatives or branding.', note: out.length ? 'Observations come from public sources; competitor spend, reach and results are not available.' : 'No competitors are tracked yet.' };
     },
   }),
   get_market_trends: define({

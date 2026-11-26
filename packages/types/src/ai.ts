@@ -16,6 +16,9 @@ import type {
   FindingKind,
   RecommendationCategory,
   RecommendationPriority,
+  AutopilotJob,
+  RecommendationStatus,
+  FindingClass,
   ResearchMode,
   ResearchType,
   VerificationState,
@@ -211,6 +214,12 @@ export interface EvidenceDto {
   label: string;
   value: string;
   source: string;
+  /** Provenance, present on evidence gathered by the intelligence engine (absent on older records). */
+  evidenceType?: string;
+  url?: string | null;
+  /** When the observation was made or the source retrieved. */
+  observedAt?: string | null;
+  period?: { from: string; to: string } | null;
 }
 
 export interface StrategyContentDto {
@@ -241,11 +250,20 @@ export interface StrategyContentDto {
   socialRecommendations?: Array<{ idea: string; platform: string; format: string }>;
   seoStrategy?: { focusTopics: string[]; keywordThemes: string[]; contentGaps: string[]; notes: string };
   reasoning?: string;
+  // Strategise sections (absent on strategies generated earlier)
+  priority?: 'HIGH' | 'MEDIUM' | 'LOW';
+  initiatives?: import('./strategise').StrategyInitiativeDto[];
+  roadmap?: Array<{ phase: string; timeframe: string; focus: string; initiativeIds: string[] }>;
+  keyInsights?: import('./strategise').StrategyInsightDto[];
+  confidence?: { level: ConfidenceLevel; rationale: string };
+  limitations?: string[];
+  changeSummary?: { changes: string[]; reasons: string[]; evidenceIds: string[] };
+  assumptionChecks?: Array<{ assumption: string; status: 'VALIDATED' | 'INVALIDATED' | 'UNCERTAIN'; note: string; evidenceIds: string[] }>;
 }
 
 export interface ReviewEntryDto {
-  from: DocumentStatus;
-  to: DocumentStatus;
+  from: RecommendationStatus;
+  to: RecommendationStatus;
   by: CrmUserRef | null;
   at: IsoDate;
   note: string | null;
@@ -259,6 +277,8 @@ export interface StrategyDto {
   revision: number;
   rootId: string;
   previousId: string | null;
+  supersededById?: string | null;
+  origin?: 'AUTO' | 'MANUAL';
   inputs: { objective: string; audience: string | null; channels: string[]; horizonMonths: number; budgetNote: string | null; researchIds: string[]; revisionInstructions: string | null };
   content: StrategyContentDto;
   /** Set when intelligence it was built on changed since (M13). The strategy itself is unchanged. */
@@ -312,9 +332,16 @@ export interface AnalysisReportDto {
 export interface RecommendationDto {
   id: string;
   agentId: AiAgentId;
-  source: { type: 'ANALYSIS' | 'STRATEGY' | 'MANUAL'; id: string | null; label: string | null };
+  source: { type: 'ANALYSIS' | 'STRATEGY' | 'MANUAL' | 'INTELLIGENCE'; id: string | null; label: string | null };
   title: string;
   description: string;
+  proposedAction: string;
+  businessObjective: string;
+  nextAction: { label: string; href: string } | null;
+  related: Array<{ type: 'CAMPAIGN' | 'COMPETITOR' | 'TREND' | 'CONTENT' | 'AUDIENCE'; id: string | null; name: string }>;
+  findingClass: FindingClass;
+  evidenceCheckedAt: IsoDate | null;
+  updatedAt: IsoDate;
   category: RecommendationCategory;
   priority: RecommendationPriority;
   evidence: EvidenceDto[];
@@ -322,7 +349,7 @@ export interface RecommendationDto {
   assumptions: string[];
   risks: string[];
   confidence: ConfidenceLevel;
-  status: DocumentStatus;
+  status: RecommendationStatus;
   reviewBy: IsoDate | null;
   history: ReviewEntryDto[];
   createdAt: IsoDate;
@@ -376,8 +403,36 @@ export interface AiSettingsDto {
   budgets: { monthlyTokens: number | null; monthlyCostUsd: number | null; warnAtPercent: number };
   agents: Record<AiAgentId, { enabled: boolean; provider: string | null; model: string | null; monthlyTokens: number | null }>;
   brainAutoRefresh: boolean;
+  autopilot: boolean;
+  /** Effective repeat interval in hours for every Autopilot job. */
+  autopilotCadenceHours: Record<AutopilotJob, number>;
   limits: { maxConcurrent: number; maxRunsPerHour: number; maxOutputTokens: number; maxContextChars: number };
   version: number;
 }
 
 export type AiPage<T> = Paginated<T>;
+
+// ── Autopilot ────────────────────────────────────────────────────────────────
+
+export interface AutopilotRunDto {
+  id: string;
+  trigger: 'SCHEDULE' | 'MANUAL';
+  status: 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED';
+  startedAt: IsoDate;
+  finishedAt: IsoDate | null;
+  durationMs: number | null;
+  steps: Array<{ step: string; outcome: 'started' | 'skipped' | 'failed'; reason: string | null; taskId: string | null }>;
+  opportunities: { candidates: number; created: number; refreshed: number; expired: number } | null;
+  error: string | null;
+}
+
+export interface AutopilotStatusDto {
+  enabled: boolean;
+  /** False when no AI provider is usable: evidence-based recommendations still run, model-backed work is paused. */
+  aiAvailable: boolean;
+  running: boolean;
+  lastRunAt: IsoDate | null;
+  lastSuccessAt: IsoDate | null;
+  nextRunAt: IsoDate | null;
+  runs: AutopilotRunDto[];
+}

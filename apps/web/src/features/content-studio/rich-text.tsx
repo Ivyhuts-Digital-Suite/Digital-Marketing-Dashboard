@@ -89,6 +89,7 @@ export function RichText({ value, onChange, label, disabled, minHeight = 'min-h-
   const emit = () => {
     if (!ref.current) return;
     const html = cleanHtml(ref.current.innerHTML);
+    if (html === last.current) return; // focus and selection changes are not edits
     last.current = html;
     onChange(html);
   };

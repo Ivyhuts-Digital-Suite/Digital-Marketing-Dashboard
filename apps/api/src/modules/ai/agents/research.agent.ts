@@ -3,9 +3,11 @@ import { AI_LIMITS, CLAIM_KINDS, CONFIDENCE_LEVELS, fenceUntrusted, PERMISSIONS,
 import { researchCreateSchema, type ResearchCreateInput } from '@mp/validators';
 import { ResearchReportModel, type ResearchSource } from '../models/documents.models';
 import type { SearchResult } from '../search/search';
-import { brainForPrompt, type AgentDefinition } from './agent';
+import { autoStatus, brainForPrompt, type AgentDefinition } from './agent';
 import { emitIntelligenceEvent } from '../../intelligence/events';
 import { competitorScanInputSchema, runCompetitorScan, runTrendScan, trendScanInputSchema } from '../../intelligence/scans';
+import { competitorAnalysisInputSchema, competitorDiscoveryInputSchema, runCompetitorAnalysis, runCompetitorDiscovery } from '../../intelligence/competitor-intel.agent';
+import { runResearchSynthesis, synthesisInputSchema } from '../../research/synthesis';
 import type { AppContext } from '../../../app-context';
 
 const QUERY_HINT: Record<ResearchType, string> = {
@@ -125,7 +127,7 @@ export const researchAgent: AgentDefinition = {
     const [doc] = await ResearchReportModel.create([
       {
         organizationId: run.organizationId,
-        status: 'DRAFT',
+        status: autoStatus(meta.requestedBy),
         crmScope: 'NONE',
         createdBy: meta.requestedBy,
         taskId: meta.taskId,
@@ -161,11 +163,17 @@ export function researchAgentFor(ctx: AppContext): AgentDefinition {
       ...researchAgent.operations,
       COMPETITOR_SCAN: { permissions: [PERMISSIONS.AI_USE, PERMISSIONS.INTELLIGENCE_MANAGE], usesModel: true, inputSchema: competitorScanInputSchema },
       TREND_SCAN: { permissions: [PERMISSIONS.AI_USE, PERMISSIONS.INTELLIGENCE_MANAGE], usesModel: true, inputSchema: trendScanInputSchema },
+      COMPETITOR_DISCOVERY: { permissions: [PERMISSIONS.AI_USE, PERMISSIONS.INTELLIGENCE_MANAGE], usesModel: true, inputSchema: competitorDiscoveryInputSchema },
+      COMPETITOR_ANALYSIS: { permissions: [PERMISSIONS.AI_USE, PERMISSIONS.INTELLIGENCE_MANAGE], usesModel: true, inputSchema: competitorAnalysisInputSchema },
+      RESEARCH_SYNTHESIS: { permissions: [PERMISSIONS.AI_USE, PERMISSIONS.INTELLIGENCE_MANAGE], usesModel: true, inputSchema: synthesisInputSchema },
     },
-    outputSchemas: [...researchAgent.outputSchemas, 'competitor_scan', 'trend_scan'],
+    outputSchemas: [...researchAgent.outputSchemas, 'competitor_scan', 'trend_scan', 'competitor_discovery', 'competitor_analysis', 'research_synthesis'],
     async run(run, kind, input, services, meta) {
       if (kind === 'COMPETITOR_SCAN') return runCompetitorScan(ctx, run, input, services, meta);
       if (kind === 'TREND_SCAN') return runTrendScan(ctx, run, input, services);
+      if (kind === 'COMPETITOR_DISCOVERY') return runCompetitorDiscovery(ctx, run, input, services, meta);
+      if (kind === 'COMPETITOR_ANALYSIS') return runCompetitorAnalysis(ctx, run, input, services, meta);
+      if (kind === 'RESEARCH_SYNTHESIS') return runResearchSynthesis(ctx, run, input, services, meta);
       return researchAgent.run(run, kind, input, services, meta);
     },
   };

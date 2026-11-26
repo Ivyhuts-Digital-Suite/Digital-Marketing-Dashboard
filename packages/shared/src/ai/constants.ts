@@ -11,7 +11,7 @@ export const AI_AGENT_IDS = ['research', 'strategy', 'analytics', 'brain', 'opti
 export type AiAgentId = (typeof AI_AGENT_IDS)[number];
 export const AI_AGENT_LABELS: Record<AiAgentId, string> = { research: 'Research Agent', strategy: 'Strategy Agent', analytics: 'Analytics Intelligence Agent', brain: 'Marketing Brain', optimization: 'Optimization Agent', chat: 'Marketing Chat', content: 'Content Studio' };
 
-export const AI_TASK_KINDS = ['RESEARCH', 'STRATEGY', 'STRATEGY_REVISION', 'ANALYSIS', 'BRAIN_REFRESH', 'BRAIN_SUGGEST', 'OPTIMIZATION', 'OPTIMIZATION_EXPLAIN', 'CHAT', 'CONTENT_GENERATE', 'CONTENT_REGENERATE', 'CONTENT_VARIATIONS', 'COMPETITOR_SCAN', 'TREND_SCAN', 'VIDEO_PLAN'] as const;
+export const AI_TASK_KINDS = ['RESEARCH', 'STRATEGY', 'STRATEGY_REVISION', 'ANALYSIS', 'BRAIN_REFRESH', 'BRAIN_SUGGEST', 'OPTIMIZATION', 'OPTIMIZATION_EXPLAIN', 'CHAT', 'CONTENT_GENERATE', 'CONTENT_REGENERATE', 'CONTENT_VARIATIONS', 'COMPETITOR_SCAN', 'TREND_SCAN', 'VIDEO_PLAN', 'COMPETITOR_DISCOVERY', 'COMPETITOR_ANALYSIS', 'RESEARCH_SYNTHESIS', 'BLOG_STRATEGY', 'BLOG_EDIT', 'VIDEO_STRATEGY', 'VIDEO_SCRIPT', 'VIDEO_SCRIPT_EDIT', 'VIDEO_SCENE', 'UGC_STRATEGY', 'UGC_BRIEF', 'LINKEDIN_STRATEGY', 'LINKEDIN_EDIT', 'META_STRATEGY', 'GOOGLE_STRATEGY', 'GOOGLE_PROPOSAL'] as const;
 export type AiTaskKind = (typeof AI_TASK_KINDS)[number];
 export const AI_TASK_STATUSES = ['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
 export type AiTaskStatus = (typeof AI_TASK_STATUSES)[number];
@@ -121,10 +121,12 @@ export const canTransitionDocument = (from: DocumentStatus, to: DocumentStatus) 
 
 export const CONFIDENCE_LEVELS = ['HIGH', 'MEDIUM', 'LOW'] as const;
 export type ConfidenceLevel = (typeof CONFIDENCE_LEVELS)[number];
-export const PRIORITIES = ['HIGH', 'MEDIUM', 'LOW'] as const;
+export const PRIORITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const;
 export type RecommendationPriority = (typeof PRIORITIES)[number];
+/** Priorities a model may assign. CRITICAL is reserved for evidence-based findings computed in code. */
+export const MODEL_PRIORITIES = ['HIGH', 'MEDIUM', 'LOW'] as const;
 
-export const RECOMMENDATION_CATEGORIES = ['CAMPAIGN_INVESTIGATION', 'AUDIENCE', 'CHANNEL', 'BUDGET_ALLOCATION', 'LEAD_QUALITY', 'ATTRIBUTION', 'SALES_FUNNEL', 'STRATEGY', 'DATA_QUALITY'] as const;
+export const RECOMMENDATION_CATEGORIES = ['CAMPAIGN_INVESTIGATION', 'AUDIENCE', 'CHANNEL', 'BUDGET_ALLOCATION', 'LEAD_QUALITY', 'ATTRIBUTION', 'SALES_FUNNEL', 'STRATEGY', 'DATA_QUALITY', 'CONTENT', 'COMPETITOR', 'MARKET'] as const;
 export type RecommendationCategory = (typeof RECOMMENDATION_CATEGORIES)[number];
 export const RECOMMENDATION_CATEGORY_LABELS: Record<RecommendationCategory, string> = {
   CAMPAIGN_INVESTIGATION: 'Campaign investigation',
@@ -136,9 +138,47 @@ export const RECOMMENDATION_CATEGORY_LABELS: Record<RecommendationCategory, stri
   SALES_FUNNEL: 'Sales funnel',
   STRATEGY: 'Strategy adjustment',
   DATA_QUALITY: 'Data quality',
+  CONTENT: 'Content opportunity',
+  COMPETITOR: 'Competitor activity',
+  MARKET: 'Market development',
 };
 
-export const FINDING_KINDS = ['PERFORMANCE_CHANGE', 'ANOMALY', 'UNDERPERFORMER', 'PROMISING', 'FUNNEL', 'REVENUE', 'CHANNEL_COMPARISON', 'DATA_QUALITY'] as const;
+/**
+ * Recommendation lifecycle. Reviewing a recommendation (accept / reject) never changes an ad
+ * account; IN_PROGRESS and COMPLETED only record that a person is acting on it. EXPIRED is set by
+ * the system when the evidence behind a not-yet-approved recommendation no longer holds.
+ */
+export const RECOMMENDATION_STATUSES = ['DRAFT', 'PENDING_REVIEW', 'ACCEPTED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'EXPIRED', 'ARCHIVED'] as const;
+export type RecommendationStatus = (typeof RECOMMENDATION_STATUSES)[number];
+export const RECOMMENDATION_STATUS_LABELS: Record<RecommendationStatus, string> = { DRAFT: 'New', PENDING_REVIEW: 'Pending review', ACCEPTED: 'Approved', IN_PROGRESS: 'In progress', COMPLETED: 'Completed', REJECTED: 'Rejected', EXPIRED: 'Expired', ARCHIVED: 'Archived' };
+export const RECOMMENDATION_TRANSITIONS: Record<RecommendationStatus, readonly RecommendationStatus[]> = {
+  DRAFT: ['PENDING_REVIEW', 'ARCHIVED'],
+  PENDING_REVIEW: ['ACCEPTED', 'REJECTED', 'EXPIRED', 'ARCHIVED'],
+  ACCEPTED: ['IN_PROGRESS', 'COMPLETED', 'EXPIRED', 'ARCHIVED'],
+  IN_PROGRESS: ['COMPLETED', 'ARCHIVED'],
+  COMPLETED: ['ARCHIVED'],
+  REJECTED: ['ARCHIVED', 'PENDING_REVIEW'],
+  EXPIRED: ['ARCHIVED', 'PENDING_REVIEW'],
+  ARCHIVED: [],
+};
+export const canTransitionRecommendation = (from: RecommendationStatus, to: RecommendationStatus) => RECOMMENDATION_TRANSITIONS[from].includes(to);
+/** Recommendations still open for a decision or for work (used for de-duplication and "pending" counts). */
+export const ACTIVE_RECOMMENDATION_STATUSES: readonly RecommendationStatus[] = ['DRAFT', 'PENDING_REVIEW', 'ACCEPTED', 'IN_PROGRESS'];
+
+/** Autopilot jobs whose repeat interval (hours) an organization can change. */
+export const AUTOPILOT_JOBS = ['analysis', 'optimization', 'research', 'trendScan', 'competitorScan', 'strategy'] as const;
+export type AutopilotJob = (typeof AUTOPILOT_JOBS)[number];
+export const AUTOPILOT_JOB_LABELS: Record<AutopilotJob, string> = { analysis: 'Performance analysis', optimization: 'Optimization review', research: 'Market research', trendScan: 'Trend scan', competitorScan: 'Competitor scan', strategy: 'Strategy review' };
+/** Defaults and allowed range (hours) per job. */
+export const AUTOPILOT_CADENCE_DEFAULTS: Record<AutopilotJob, number> = { analysis: 24, optimization: 24, research: 12, trendScan: 168, competitorScan: 168, strategy: 720 };
+export const AUTOPILOT_CADENCE_RANGE = { min: 1, max: 2160 } as const;
+
+/** How a finding is supported, in the words shown to users. */
+export const FINDING_CLASSES = ['YOUR_DATA', 'SOURCED', 'INTERPRETATION', 'HYPOTHESIS'] as const;
+export type FindingClass = (typeof FINDING_CLASSES)[number];
+export const FINDING_CLASS_LABELS: Record<FindingClass, string> = { YOUR_DATA: 'Your data', SOURCED: 'Sourced', INTERPRETATION: 'Interpretation', HYPOTHESIS: 'Hypothesis' };
+
+export const FINDING_KINDS = ['PERFORMANCE_CHANGE', 'ANOMALY', 'UNDERPERFORMER', 'PROMISING', 'FUNNEL', 'REVENUE', 'CHANNEL_COMPARISON', 'DATA_QUALITY', 'COMPETITIVE', 'CAMPAIGN_SIGNAL'] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];
 
 /**

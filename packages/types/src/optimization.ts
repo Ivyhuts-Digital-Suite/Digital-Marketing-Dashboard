@@ -17,6 +17,7 @@ import type {
 import type { IsoDate } from './domain';
 import type { MoneyDto } from './crm';
 import type { GenerationMetaDto } from './ai';
+import type { AnalyticsDataState } from './analytics';
 
 // ── Optimization (M7) ────────────────────────────────────────────────────────
 
@@ -173,6 +174,8 @@ export interface FunnelAdsDto {
 export interface FunnelCrmDto {
   leads: number;
   qualified: number;
+  /** Leads marked unqualified (the CRM's "disqualified" status). */
+  disqualified: number;
   converted: number;
   wonDeals: number;
   /** Won revenue by deal currency (never summed across currencies). */
@@ -214,6 +217,8 @@ export interface InsightsFunnelDto {
   byChannel: Array<{ channel: MarketingChannel; crm: FunnelCrmDto; qualifiedRate: number | null; conversionRate: number | null }>;
   notes: string[];
   dataFreshness: { adsSyncedAt: IsoDate | null; computedAt: IsoDate };
+  /** Whether synced advertising data exists, and why not when it does not. Null without campaign access. */
+  dataState: AnalyticsDataState | null;
 }
 
 export interface InsightsTrendsDto {

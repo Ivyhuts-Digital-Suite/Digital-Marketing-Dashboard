@@ -19,7 +19,7 @@ import { useAi, useAiMutation } from '@/features/ai/api';
 import { ConfidenceBadge, GenerationMeta, SectionList, TaskProgress } from '@/features/ai/shared';
 import { ChangeTable, NoAccess, OptimizationTabs } from './shared';
 
-const PRIORITY_TONE = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'neutral' } as const;
+const PRIORITY_TONE = { CRITICAL: 'danger', HIGH: 'danger', MEDIUM: 'warning', LOW: 'neutral' } as const;
 
 function ProposeDialog({ runId, o, onClose }: { runId: string; o: OpportunityDto; onClose: () => void }) {
   const router = useRouter();

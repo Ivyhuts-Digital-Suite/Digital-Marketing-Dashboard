@@ -1,4 +1,12 @@
 import type {
+  AdCollectionStatus,
+  AdCollectionTrigger,
+  AdFormat,
+  AnalysisLayer,
+  AnalysisTheme,
+  CompetitorClassification,
+  CompetitorDiscoveryStatus,
+  CompetitorOrigin,
   CampaignFindingKind,
   CompetitorAspect,
   CompetitorSnapshotKind,
@@ -85,6 +93,13 @@ export interface CompetitorDto {
   markets: string[];
   notes: string | null;
   status: CompetitorStatus;
+  discoveryStatus: CompetitorDiscoveryStatus;
+  classification: CompetitorClassification;
+  origin: CompetitorOrigin;
+  discoveryReason: string | null;
+  discoveryEvidence: Array<{ title: string; url: string }>;
+  positioning: string | null;
+  adStats: { total: number; active: number; newLast7Days: number; lastCollectedAt: IsoDate | null };
   fromBrain: boolean;
   lastScannedAt: IsoDate | null;
   lastAdSyncAt: IsoDate | null;
@@ -174,6 +189,27 @@ export interface AttentionItemDto {
 
 type Section<T> = ({ available: true; reason: null } & T) | { available: false; reason: string };
 
+/** One open recommendation as the Command Center shows it (full detail is on the Recommendations page). */
+export interface PriorityRecommendationDto {
+  id: string;
+  title: string;
+  category: string;
+  priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  status: string;
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+  /** How the finding is supported: YOUR_DATA, SOURCED, INTERPRETATION or HYPOTHESIS. */
+  findingClass: string;
+  proposedAction: string;
+  businessObjective: string;
+  whyItMatters: string;
+  expectedImpact: string;
+  evidence: Array<{ label: string; value: string; evidenceType: string | null; url: string | null; observedAt: IsoDate | null }>;
+  related: Array<{ type: string; id: string | null; name: string }>;
+  nextAction: { label: string; href: string } | null;
+  createdAt: IsoDate;
+  version: number;
+}
+
 export interface CommandCenterDto {
   generatedAt: IsoDate;
   business: Section<{ name: string; description: string | null; objectives: string[]; products: number; profileCompleteness: { filled: number; total: number } }>;
@@ -198,6 +234,154 @@ export interface CommandCenterDto {
     crm: { leads: number | null; qualified: number | null; wonDeals: number | null; scope: 'ORG' | 'OWN' | 'NONE' };
     strategyEffectiveness: string;
   }>;
+  /** Open recommendations, highest priority first. `total` counts all open ones, `items` is the (filtered) top of the list. */
+  priorities: Section<{ total: number; byPriority: Record<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW', number>; items: PriorityRecommendationDto[] }>;
+  /** Work the system does on its own (research, analysis, recommendations) and what waits for a decision. */
+  autopilot: Section<{
+    enabled: boolean;
+    /** Null when an AI provider is usable; otherwise why automatic work is paused. */
+    pausedReason: string | null;
+    awaitingApproval: { research: number; analyses: number; strategies: number; recommendations: number; optimizationActions: number };
+    activity: Array<{ kind: string; status: string; at: IsoDate }>;
+  }>;
   attention: AttentionItemDto[];
   recentChanges: IntelligenceEventDto[];
+}
+
+// ── Competitor intelligence (Discover phase) ─────────────────────────────────
+
+/** A public ad as exposed by the source. `unavailable` lists what the source did not provide (never guessed). */
+export interface CompetitorAdDto {
+  id: string;
+  competitorId: string;
+  competitorName: string;
+  source: 'META_AD_LIBRARY';
+  externalId: string;
+  pageName: string | null;
+  bodies: string[];
+  titles: string[];
+  descriptions: string[];
+  captions: string[];
+  languages: string[];
+  platforms: string[];
+  bylines: string | null;
+  format: AdFormat;
+  callToAction: string | null;
+  landingUrl: string | null;
+  snapshotUrl: string | null;
+  libraryUrl: string;
+  startedAt: IsoDate | null;
+  stoppedAt: IsoDate | null;
+  isActive: boolean | null;
+  firstSeenAt: IsoDate;
+  lastSeenAt: IsoDate;
+  revisions: Array<{ at: IsoDate; changed: string[] }>;
+  unavailable: string[];
+}
+
+export interface AdCollectionRunDto {
+  id: string;
+  competitorId: string;
+  trigger: AdCollectionTrigger;
+  status: AdCollectionStatus;
+  pagesFetched: number;
+  adsFetched: number;
+  adsNew: number;
+  adsChanged: number;
+  adsStopped: number;
+  resumable: boolean;
+  error: string | null;
+  notes: string[];
+  startedAt: IsoDate | null;
+  finishedAt: IsoDate | null;
+  createdAt: IsoDate;
+}
+
+export interface AdStatsDto {
+  total: number;
+  active: number;
+  inactive: number;
+  unknownStatus: number;
+  byPlatform: Array<{ key: string; count: number }>;
+  byFormat: Array<{ key: string; count: number }>;
+  byLanguage: Array<{ key: string; count: number }>;
+  /** Domains shown as link captions on ads (what the ad displays; not a verified landing page). */
+  captionDomains: Array<{ key: string; count: number }>;
+  /** Most repeated headlines/copy openings (exact repetition across ads). */
+  repeatedHeadlines: Array<{ key: string; count: number }>;
+  byMonth: Array<{ month: string; started: number }>;
+  oldestStart: IsoDate | null;
+  newestStart: IsoDate | null;
+}
+
+export interface AnalysisEvidenceAdDto {
+  id: string;
+  competitorName: string;
+  excerpt: string;
+  libraryUrl: string;
+  startedAt: IsoDate | null;
+}
+export interface CompetitorFindingDto {
+  id: string;
+  layer: AnalysisLayer;
+  theme: AnalysisTheme;
+  text: string;
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+  reasoning: string;
+  limitations: string | null;
+  evidence: AnalysisEvidenceAdDto[];
+}
+export interface CompetitorAnalysisDto {
+  id: string;
+  competitorId: string | null;
+  scopeLabel: string;
+  generatedAt: IsoDate;
+  adCount: number;
+  competitorCount: number;
+  summary: string;
+  findings: CompetitorFindingDto[];
+  stats: AdStatsDto | null;
+  coverage: { adsAnalysed: number; adsAvailable: number; lowCoverage: boolean; notes: string[] };
+  limitations: string[];
+  hypotheses: Array<{ id: string; text: string; metricToWatch: string }>;
+  meta: { provider: string | null; model: string | null };
+  /** True when ads were collected after this analysis was generated. */
+  stale: boolean;
+}
+
+export interface CompetitorIntelOverviewDto {
+  capabilities: {
+    discovery: { available: boolean; reason: string | null };
+    adLibrary: { available: boolean; reason: string | null };
+    analysis: { available: boolean; reason: string | null };
+  };
+  counts: { identified: number; suggested: number; confirmed: number; rejected: number; withAds: number; totalAds: number; newAdsLast7Days: number; activeAds: number };
+  freshness: { lastCollectedAt: IsoDate | null; lastAnalysisAt: IsoDate | null; stale: boolean };
+  competitors: CompetitorDto[];
+  activeRuns: AdCollectionRunDto[];
+  recentRuns: Array<AdCollectionRunDto & { competitorName: string }>;
+  analysis: CompetitorAnalysisDto | null;
+  unavailableMetrics: string[];
+  /** Discover completion: what is done and what remains. */
+  completion: { state: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETE'; steps: Array<{ key: string; label: string; done: boolean; hint: string | null }> };
+}
+
+export interface CompetitorCompareDto {
+  competitors: Array<{
+    id: string;
+    name: string;
+    classification: CompetitorClassification;
+    positioning: string | null;
+    adStats: AdStatsDto;
+    themes: Array<{ theme: AnalysisTheme; text: string; confidence: 'HIGH' | 'MEDIUM' | 'LOW' }>;
+    topCaptionDomains: string[];
+    ctas: string[];
+  }>;
+  notes: string[];
+}
+
+export interface PageCandidateDto {
+  pageId: string;
+  pageName: string;
+  adsSeen: number;
 }

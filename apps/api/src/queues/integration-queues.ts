@@ -21,13 +21,15 @@ export const INTEGRATION_QUEUES = {
   OPTIMIZATION: 'optimization-actions',
   /** Scheduled report generation and delivery (M9). */
   REPORTS: 'report-runs',
+  /** Meta Ad Library collection for confirmed competitors (one job per collection run). */
+  COMPETITOR_ADS: 'competitor-ad-collection',
   SCHEDULER: 'integration-sync-scheduler',
 } as const;
 
 export type IntegrationQueueName = (typeof INTEGRATION_QUEUES)[keyof typeof INTEGRATION_QUEUES];
 export type SyncQueueName = Exclude<
   IntegrationQueueName,
-  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS | typeof INTEGRATION_QUEUES.AI | typeof INTEGRATION_QUEUES.OPTIMIZATION | typeof INTEGRATION_QUEUES.REPORTS
+  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS | typeof INTEGRATION_QUEUES.AI | typeof INTEGRATION_QUEUES.OPTIMIZATION | typeof INTEGRATION_QUEUES.REPORTS | typeof INTEGRATION_QUEUES.COMPETITOR_ADS
 >;
 
 /** Lead jobs carry identifiers only; payloads stay (encrypted) in MongoDB. */
@@ -51,6 +53,13 @@ export interface OptimizationActionJobData {
 }
 
 export interface ReportRunJobData {
+  organizationId: string;
+  runId: string;
+  dispatch: number;
+}
+
+/** Ad collection job: identifiers only; progress and cursor live on the AdCollectionRun document. */
+export interface AdCollectionJobData {
   organizationId: string;
   runId: string;
   dispatch: number;
@@ -185,6 +194,7 @@ export class IntegrationQueues {
     const opts = { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } };
     await scheduler.upsertJobScheduler('ai-maintenance', { every: 5 * 60_000 }, { name: 'ai-maintenance', data: {}, opts });
     await scheduler.upsertJobScheduler('ai-scheduled-refresh', { every: 60 * 60_000 }, { name: 'ai-scheduled-refresh', data: {}, opts });
+    await scheduler.upsertJobScheduler('ai-autopilot', { every: 60 * 60_000 }, { name: 'ai-autopilot', data: {}, opts });
   }
 
   /**
@@ -224,6 +234,23 @@ export class IntegrationQueues {
     await scheduler.upsertJobScheduler('report-scheduler', { every: 5 * 60_000 }, { name: 'report-scheduler', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } });
   }
 
+  /** One job per collection run (and re-dispatch); the run's atomic claim makes it idempotent. */
+  async enqueueAdCollection(data: AdCollectionJobData, delayMs = 0): Promise<void> {
+    await this.queues[INTEGRATION_QUEUES.COMPETITOR_ADS].add('collect-ads', data, {
+      jobId: `ad-collection__${data.runId}__${data.dispatch}`,
+      delay: delayMs,
+      attempts: 1,
+      removeOnComplete: { age: 7 * 24 * 3600, count: 2_000 },
+      removeOnFail: { age: 30 * 24 * 3600, count: 2_000 },
+    });
+  }
+
+  /** Scheduled competitor ad refresh and run recovery, every 30 minutes (each competitor is refreshed at most weekly). */
+  async ensureAdCollectionSchedule(): Promise<void> {
+    const scheduler = this.queues[INTEGRATION_QUEUES.SCHEDULER];
+    await scheduler.upsertJobScheduler('competitor-ads-scheduler', { every: 30 * 60_000 }, { name: 'competitor-ads-scheduler', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } });
+  }
+
   async enqueueLeadEvent(data: LeadEventJobData): Promise<void> {
     await this.queues[INTEGRATION_QUEUES.LEADS].add('process-event', data, { jobId: `lead-event__${data.eventId}`, attempts: 6, backoff: { type: 'exponential', delay: 15_000 } });
   }
@@ -241,7 +268,7 @@ export class IntegrationQueues {
   async failedJobs(organizationId: string, limit = 50): Promise<FailedSyncJob[]> {
     const results: FailedSyncJob[] = [];
     for (const [key, name] of Object.entries(INTEGRATION_QUEUES)) {
-      if (key === 'SCHEDULER' || key === 'LEADS' || key === 'OPTIMIZATION' || key === 'REPORTS') continue;
+      if (key === 'SCHEDULER' || key === 'LEADS' || key === 'OPTIMIZATION' || key === 'REPORTS' || key === 'COMPETITOR_ADS') continue;
       const jobs = await this.queues[name].getFailed(0, 200);
       for (const job of jobs) {
         const data = job.data as SyncJobData & { mode?: string };

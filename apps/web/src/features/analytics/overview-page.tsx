@@ -42,7 +42,7 @@ function RangeSummary({ data }: { data: AnalyticsOverviewDto }) {
   );
 }
 
-function PlatformShare({ data, currency, metric }: { data: AnalyticsOverviewDto; currency: string; metric: 'spend' | 'leads' }) {
+export function PlatformShare({ data, currency, metric }: { data: AnalyticsOverviewDto; currency: string; metric: 'spend' | 'leads' }) {
   const rows = data.byProvider.filter((p) => p.currency === currency);
   const total = rows.reduce((sum, r) => sum + (metric === 'spend' ? r.current.totals.spendMicros : (r.current.totals.leads ?? 0)), 0);
   const items = rows.map((r) => {
@@ -71,7 +71,7 @@ function PlatformShare({ data, currency, metric }: { data: AnalyticsOverviewDto;
   return <BarList items={items} caption={metric === 'spend' ? `Spend by platform in ${currency}` : 'Leads by platform'} emptyText={metric === 'spend' ? 'No spend in this period.' : 'No leads tracked in this period.'} />;
 }
 
-function CampaignPerformance({ filters, currency }: { filters: ReturnType<typeof useAnalyticsFilters>['filters']; currency: string }) {
+export function CampaignPerformance({ filters, currency }: { filters: ReturnType<typeof useAnalyticsFilters>['filters']; currency: string }) {
   const list = useCampaignList({ ...filters, currency }, { sort: 'spend', order: 'desc', limit: 8 });
   if (list.isPending) return <LoadingState />;
   if (list.error) return <ErrorState error={list.error} onRetry={() => list.refetch()} />;

@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { AI_PROVIDERS, BRAIN_ITEM_KINDS, PERMISSIONS, type Permission } from '@mp/shared';
+import { AI_PROVIDERS, AUDIT_ACTIONS, BRAIN_ITEM_KINDS, PERMISSIONS, type Permission } from '@mp/shared';
 import {
   aiDocumentsQuerySchema,
   aiExecutionsQuerySchema,
@@ -16,13 +16,14 @@ import {
   brainProfileUpdateSchema,
   brainSuggestSchema,
   documentDecisionSchema,
+  recommendationDecisionSchema,
   recommendationsQuerySchema,
   researchCreateSchema,
   strategyCreateSchema,
   strategyReviseSchema,
 } from '@mp/validators';
 import type { AppContext } from '../../app-context';
-import { Errors } from '../../lib/errors';
+import { AppError, Errors } from '../../lib/errors';
 import { input, sendSuccess } from '../../lib/http';
 import { authenticate, requireAuth } from '../../middleware/authenticate';
 import { requireOrganization, requireTenant } from '../../middleware/organization-context';
@@ -30,6 +31,7 @@ import { createRateLimiter } from '../../middleware/rate-limit';
 import { requirePermission } from '../../middleware/require-permission';
 import { crmViewer } from '../crm/access';
 import { AiOrchestrator } from './runtime/orchestrator';
+import { AutopilotService } from './runtime/autopilot.service';
 import { has, type AiActor } from './runtime/tenant';
 import { AiAdminService } from './services/admin.service';
 import { BrainService } from './services/brain.service';
@@ -40,7 +42,7 @@ const idOf = (req: Request) => input.params(req, aiIdParamSchema).id;
 
 export function createAiModule(ctx: AppContext) {
   const orchestrator = new AiOrchestrator(ctx);
-  return { orchestrator, brain: new BrainService(ctx), documents: new AiDocumentsService(ctx), admin: new AiAdminService(ctx, orchestrator) };
+  return { orchestrator, autopilot: new AutopilotService(ctx, orchestrator), brain: new BrainService(ctx), documents: new AiDocumentsService(ctx), admin: new AiAdminService(ctx, orchestrator) };
 }
 export type AiModule = ReturnType<typeof createAiModule>;
 
@@ -50,7 +52,7 @@ export type AiModule = ReturnType<typeof createAiModule>;
  * organization and member server-side; long AI work is queued (202) and polled via /ai/tasks.
  */
 export function createAiRouter(ctx: AppContext, module: AiModule) {
-  const { orchestrator, brain, documents, admin } = module;
+  const { orchestrator, autopilot, brain, documents, admin } = module;
   const router = Router();
   router.use(authenticate(ctx), requireOrganization(ctx));
   const can = (...p: Permission[]) => requirePermission(...p);
@@ -114,7 +116,9 @@ export function createAiRouter(ctx: AppContext, module: AiModule) {
   // ── Strategies ─────────────────────────────────────────────────────────────
   router.get('/strategies', can(P.AI_READ), async (req, res) => sendSuccess(res, await documents.listStrategies(actorOf(req), input.query(req, aiDocumentsQuerySchema))));
   router.post('/strategies', can(P.AI_USE, P.AI_STRATEGY_MANAGE), submitLimiter, async (req, res) => {
-    await queued(res, await orchestrator.submit(req, actorOf(req), 'STRATEGY', input.body(req, strategyCreateSchema)), req);
+    // origin, assessmentId and limitations are set by the system for automatic generation; a member cannot claim them.
+    const { origin: _origin, assessmentId: _assessment, limitations: _limits, ...body } = input.body(req, strategyCreateSchema);
+    await queued(res, await orchestrator.submit(req, actorOf(req), 'STRATEGY', { ...body, origin: 'MANUAL' }), req);
   });
   router.get('/strategies/:id', can(P.AI_READ), async (req, res) => sendSuccess(res, await documents.strategy(actorOf(req), idOf(req))));
   router.post('/strategies/:id/revise', can(P.AI_USE, P.AI_STRATEGY_MANAGE), submitLimiter, async (req, res) => {
@@ -150,12 +154,23 @@ export function createAiRouter(ctx: AppContext, module: AiModule) {
     sendSuccess(res, { analysis: await documents.analysis(actorOf(req), idOf(req)) });
   });
 
+  // ── Autopilot ──────────────────────────────────────────────────────────────
+  router.get('/autopilot', can(P.AI_READ), async (req, res) => sendSuccess(res, { autopilot: await autopilot.status(actorOf(req).tenant.organizationId) }));
+  router.post('/autopilot/run', can(P.AI_USE, P.AI_RESEARCH_MANAGE), submitLimiter, async (req, res) => {
+    const actor = actorOf(req);
+    const result = await autopilot.run(actor.tenant.organizationId, { trigger: 'MANUAL', force: true, requestedBy: actor.userId });
+    if (result.status === 'disabled') throw new AppError(409, 'CONFLICT', 'Autopilot is switched off in AI settings.');
+    if (result.status === 'locked') throw new AppError(409, 'CONFLICT', 'An Autopilot cycle is already running for this organization.');
+    await ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_AUTOPILOT_RUN, resourceType: 'AiSettings', metadata: { runId: result.runId, started: result.steps.filter((s) => s.outcome === 'started').map((s) => s.step) } });
+    sendSuccess(res, { autopilot: await autopilot.status(actor.tenant.organizationId) }, { status: 202 });
+  });
+
   // ── Recommendations ────────────────────────────────────────────────────────
   router.get('/recommendations', can(P.AI_READ), async (req, res) => sendSuccess(res, await documents.recommendations(actorOf(req), input.query(req, recommendationsQuerySchema))));
   router.post('/recommendations/:id/decision', can(P.AI_READ), async (req, res) => {
     const actor = actorOf(req);
-    const b = input.body(req, documentDecisionSchema);
-    if (['submit', 'archive', 'reopen'].includes(b.action) && !has(actor.tenant, P.AI_USE)) throw Errors.forbidden('Managing recommendations requires AI access');
+    const b = input.body(req, recommendationDecisionSchema);
+    if (['submit', 'archive', 'reopen', 'start', 'complete'].includes(b.action) && !has(actor.tenant, P.AI_USE)) throw Errors.forbidden('Managing recommendations requires AI access');
     sendSuccess(res, { recommendation: await documents.decideRecommendation(req, actor, idOf(req), b) });
   });
 

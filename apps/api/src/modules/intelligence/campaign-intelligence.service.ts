@@ -1,5 +1,5 @@
 import { addDays, PERMISSIONS, todayIn, type CampaignFindingKind } from '@mp/shared';
-import type { CampaignFindingDto, CampaignIntelligenceDto, FunnelRowDto, InsightExplanationDto } from '@mp/types';
+import type { CampaignFindingDto, CampaignIntelligenceDto, FunnelRowDto, InsightExplanationDto, InsightsFunnelDto } from '@mp/types';
 import type { AppContext } from '../../app-context';
 import { formatMicros, has, type AiActor } from '../ai/runtime/tenant';
 import { InsightsService } from '../insights/insights.service';
@@ -22,6 +22,17 @@ export class CampaignIntelligenceService {
   }
 
   async analyze(actor: AiActor, days = 30): Promise<CampaignIntelligenceDto> {
+    return (await this.run(actor, days)).dto;
+  }
+
+  /** The intelligence plus the two funnels it was computed from, so callers do not recompute them. */
+  async run(actor: AiActor, days = 30): Promise<{ dto: CampaignIntelligenceDto; cur: InsightsFunnelDto | null; prev: InsightsFunnelDto | null }> {
+    const held: { cur: InsightsFunnelDto | null; prev: InsightsFunnelDto | null } = { cur: null, prev: null };
+    const dto = await this.build(actor, days, held);
+    return { dto, ...held };
+  }
+
+  private async build(actor: AiActor, days: number, held: { cur: InsightsFunnelDto | null; prev: InsightsFunnelDto | null }): Promise<CampaignIntelligenceDto> {
     const today = todayIn(actor.tenant.organization.timezone || 'UTC');
     const to = addDays(today, -1);
     const from = addDays(to, -(days - 1));
@@ -34,12 +45,33 @@ export class CampaignIntelligenceService {
       this.insights.funnel(actor, { from, to, compare: false, providers: undefined }),
       this.insights.funnel(actor, { from: prevFrom, to: prevTo, compare: false, providers: undefined }),
     ]);
+    held.cur = cur;
+    held.prev = prev;
     const limitations = [
       'Platform conversions/leads are reported by Google and Meta; CRM leads, qualified leads and won deals come from your CRM. They are shown separately and never added together.',
       'Changes between periods show correlation, not cause. Possible causes are hypotheses to check.',
       ...cur.notes,
     ];
-    if (!cur.adsAvailable) return { range: { from, to }, previous: { from: prevFrom, to: prevTo }, crmScope: cur.crmScope, available: false, reason: 'No synced campaign data in this period. Connect Google Ads or Meta Ads and run a sync.', summary: [], findings: [], dataFreshness: cur.dataFreshness.adsSyncedAt, limitations };
+    // "Available" means there is advertising data to analyse, not merely that the member may look.
+    // Each cause of an empty result gets its own explanation so the page can offer the right fix.
+    const ds = cur.dataState;
+    const noData = !cur.adsAvailable || !ds || !ds.hasDataInRange || cur.byCurrency.length === 0;
+    if (noData) {
+      const reason = !cur.adsAvailable
+        ? 'Campaign intelligence needs campaign access.'
+        : !ds || ds.connectedAccounts === 0
+          ? 'No advertising account is connected. Connect Google Ads or Meta Ads to analyse campaigns.'
+          : ds.selectedAccounts === 0
+            ? 'Ad accounts are connected but none is selected for reporting. Select the accounts to analyse.'
+            : ds.failedAccounts > 0 && !ds.hasAnyData
+              ? 'The advertising data sync failed. Retry the sync to load campaign results.'
+              : ds.pendingAccounts > 0 && !ds.hasAnyData
+                ? 'The first advertising data sync is still running. Results appear when it finishes.'
+                : ds.hasAnyData
+                  ? `There is no advertising spend between ${from} and ${to}. Pick a longer period or check that campaigns were running.`
+                  : 'No advertising data has been synced yet. Run a sync.';
+      return { range: { from, to }, previous: { from: prevFrom, to: prevTo }, crmScope: cur.crmScope, available: false, reason, summary: [], findings: [], dataFreshness: cur.dataFreshness.adsSyncedAt, limitations };
+    }
     const org = cur.crmScope === 'ORG';
     const prevBy = new Map(prev.byCampaign.map((r) => [r.key, r]));
     const findings: CampaignFindingDto[] = [];

@@ -174,3 +174,39 @@ const usageSchema = createSchema<AiUsageMonth>({
 usageSchema.plugin(tenantGuardPlugin);
 usageSchema.index({ organizationId: 1, month: 1 }, { unique: true });
 export const AiUsageMonthModel = model<AiUsageMonth>('AiUsageMonth', usageSchema);
+
+/**
+ * One Autopilot cycle for one organization: what it decided to do, what it skipped and why, and how
+ * long it took. Kept for 90 days; powers "last successful run" and the activity feed.
+ */
+export interface AutopilotRun {
+  _id: Types.ObjectId;
+  organizationId: Types.ObjectId;
+  trigger: 'SCHEDULE' | 'MANUAL';
+  status: 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED';
+  requestedBy: Types.ObjectId | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+  durationMs: number | null;
+  steps: Array<{ step: string; outcome: 'started' | 'skipped' | 'failed'; reason: string | null; taskId: Types.ObjectId | null }>;
+  /** Result of the evidence-to-recommendation step (counts only). */
+  opportunities: { candidates: number; created: number; refreshed: number; expired: number } | null;
+  error: string | null;
+  createdAt: Date;
+}
+const autopilotRunSchema = createSchema<AutopilotRun>({
+  organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true },
+  trigger: { type: String, enum: ['SCHEDULE', 'MANUAL'], required: true },
+  status: { type: String, enum: ['RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED'], default: 'RUNNING' },
+  requestedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  startedAt: { type: Date, required: true },
+  finishedAt: { type: Date, default: null },
+  durationMs: { type: Number, default: null },
+  steps: { type: Schema.Types.Mixed, default: () => [] },
+  opportunities: { type: Schema.Types.Mixed, default: null },
+  error: { type: String, default: null, maxlength: 500 },
+});
+autopilotRunSchema.plugin(tenantGuardPlugin);
+autopilotRunSchema.index({ organizationId: 1, startedAt: -1 });
+autopilotRunSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 86_400 });
+export const AutopilotRunModel = model<AutopilotRun>('AutopilotRun', autopilotRunSchema);

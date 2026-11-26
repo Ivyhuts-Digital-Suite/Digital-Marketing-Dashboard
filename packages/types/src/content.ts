@@ -74,6 +74,8 @@ export interface ContentItemDto {
   strategy: { id: string; title: string } | null;
   audienceSegment: { id: string; name: string } | null;
   brief: { id: string; title: string } | null;
+  /** The objective step this is the deliverable of, when it belongs to one. */
+  objectiveLink: { objectiveId: string; stepId: string } | null;
   collections: Array<{ id: string; name: string }>;
   /** Provenance of the content: generation sources, or the brief's evidence snapshot for manual drafts. */
   evidence: ContextSourceDto[];
@@ -95,6 +97,8 @@ export interface ContentListItemDto {
   scheduleDate: string | null;
   objective: string | null;
   briefId: string | null;
+  /** The objective this belongs to, when it is an objective deliverable. */
+  objectiveId: string | null;
   collectionIds: string[];
   archivedAt: IsoDate | null;
   createdAt: IsoDate;

@@ -41,7 +41,7 @@ export const trendOutputSchema = z.object({
   limitations: z.array(z.string().max(400)).max(6),
 });
 
-interface Source {
+export interface Source {
   id: string;
   title: string;
   url: string;
@@ -50,7 +50,7 @@ interface Source {
   content: string;
 }
 
-async function gather(run: AgentRun, services: AgentServices, queries: string[], maxResults = 5): Promise<Source[]> {
+export async function gather(run: AgentRun, services: AgentServices, queries: string[], maxResults = 5): Promise<Source[]> {
   if (!services.search) throw new AiProviderError('INVALID_REQUEST', 'A web search provider is required for this scan');
   const results: SearchResult[] = [];
   for (const q of queries) {
@@ -68,7 +68,7 @@ async function gather(run: AgentRun, services: AgentServices, queries: string[],
     .map((r, i) => ({ id: `S${i + 1}`, title: r.title, url: r.url, domain: r.domain, publishedAt: r.publishedAt, content: r.content }));
 }
 
-const sourceBlock = (run: AgentRun, sources: Source[]) => sources.map((s) => `[${s.id}] ${s.title} (${s.domain}${s.publishedAt ? `, ${s.publishedAt}` : ', undated'})\n${fenceUntrusted(s.id, s.content, run.boundary, AI_LIMITS.maxSourceChars).text}`).join('\n\n');
+export const sourceBlock = (run: AgentRun, sources: Source[]) => sources.map((s) => `[${s.id}] ${s.title} (${s.domain}${s.publishedAt ? `, ${s.publishedAt}` : ', undated'})\n${fenceUntrusted(s.id, s.content, run.boundary, AI_LIMITS.maxSourceChars).text}`).join('\n\n');
 const validDate = (d: string | null) => (d && !Number.isNaN(Date.parse(d)) ? new Date(d) : null);
 
 function provenanceFor(source: Source, confidence: 'HIGH' | 'MEDIUM' | 'LOW', retrievedAt: Date): Provenance {

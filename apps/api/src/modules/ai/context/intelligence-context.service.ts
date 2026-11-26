@@ -12,6 +12,7 @@ import {
 } from '@mp/shared';
 import { campaignsQuerySchema } from '@mp/validators';
 import type { AppContext } from '../../../app-context';
+import { COMPETITOR_USE_RULE, competitorContextItems } from '../../intelligence/competitor-context';
 import { MarketWorkbookService } from '../../market-intelligence/workbook.service';
 import { AudiencesService } from '../../insights/audiences.service';
 import { OptimizationRunModel } from '../../optimization/models';
@@ -182,9 +183,9 @@ export class IntelligenceContextService {
           ? await StrategyModel.findOne({ organizationId: org, _id: new Types.ObjectId(req.strategyId), ...access }).lean()
           : await StrategyModel.findOne({ organizationId: org, status: 'ACCEPTED', ...access }).sort({ updatedAt: -1 }).lean();
         if (strategy) {
-          const c = (strategy.content ?? {}) as { targetAudience?: string; positioning?: string; campaignThemes?: Array<{ theme: string; description: string }>; channelStrategy?: Array<{ channel: string; role: string }> };
+          const c = (strategy.content ?? {}) as { businessObjective?: string; targetAudience?: string; positioning?: string; campaignThemes?: Array<{ theme: string; description: string }>; channelStrategy?: Array<{ channel: string; role: string }>; initiatives?: Array<{ title: string; priority: string; objective: string }>; limitations?: string[] };
           const evidence: EvidenceType = strategy.status === 'ACCEPTED' ? 'APPROVED_PLAN' : 'AI_HYPOTHESIS';
-          add('STRATEGY', evidence, `Strategy “${clip(strategy.title, 80)}”${strategy.status === 'ACCEPTED' ? ' (accepted)' : ' (not accepted)'}`, [c.positioning && `Positioning: ${c.positioning}`, c.targetAudience && `Target audience: ${c.targetAudience}`, c.campaignThemes?.length && `Themes: ${c.campaignThemes.map((t) => t.theme).join('; ')}`, c.channelStrategy?.length && `Channels: ${c.channelStrategy.map((x) => `${x.channel} (${x.role})`).join('; ')}`].filter(Boolean).join('\n'), { ref: `/intelligence/strategy/${strategy._id}`, asOf: strategy.updatedAt });
+          add('STRATEGY', evidence, `Strategy “${clip(strategy.title, 80)}”${strategy.status === 'ACCEPTED' ? ' (accepted)' : ' (not accepted)'}`, [c.businessObjective && `Objective: ${c.businessObjective}`, c.positioning && `Positioning: ${c.positioning}`, c.targetAudience && `Target audience: ${c.targetAudience}`, c.campaignThemes?.length && `Themes: ${c.campaignThemes.map((t) => t.theme).join('; ')}`, c.channelStrategy?.length && `Channels: ${c.channelStrategy.map((x) => `${x.channel} (${x.role})`).join('; ')}`, c.initiatives?.length && `Initiatives (priority): ${c.initiatives.slice(0, 6).map((i) => `${i.title} [${i.priority.toLowerCase()}]`).join('; ')}`, c.limitations?.length && `Strategy limits: ${c.limitations.slice(0, 3).join(' ')}`].filter(Boolean).join('\n'), { ref: `/intelligence/strategy/${strategy._id}`, asOf: strategy.updatedAt });
           versionParts.push(`strategy:${strategy._id}:${strategy.version ?? 0}`);
         }
         mark('STRATEGY', true, strategy ? null : 'No accepted strategy yet.', strategy?.updatedAt ?? null);
@@ -279,6 +280,21 @@ export class IntelligenceContextService {
         if (w.workbook) versionParts.push(`workbook:${w.workbook.version}`);
         mark('WORKBOOK', true, w.workbook ? null : 'No Brands to Ads workbook has been imported yet.', w.workbook?.processedAt ?? w.workbook?.createdAt ?? null);
       } else mark('WORKBOOK', false, 'Requires access to marketing intelligence.');
+    }
+
+    // ── Competitor intelligence (Discover): confirmed competitors and the latest ad analysis ──
+    if (want('COMPETITORS')) {
+      if (has(actor.tenant, P.INTELLIGENCE_READ)) {
+        const c = await competitorContextItems(org, { max: 10 });
+        for (const i of c.items) {
+          // Observed ads are public, retrieved evidence; interpretations and hypotheses stay AI output; profiles are unverified.
+          const evidence: EvidenceType = i.layer === 'OBSERVED' ? 'EXTERNAL_RESEARCH' : i.layer === 'PROFILE' ? 'UNVERIFIED_FACT' : 'AI_HYPOTHESIS';
+          add('COMPETITORS', evidence, i.label, i.text, { ref: i.ref, url: i.url, asOf: i.asOf, detail: 'Meta Ad Library; competitor spend and results are not available' });
+        }
+        if (c.analysis) versionParts.push(`competitors:${c.analysis._id}`);
+        if (c.items.length) notes.push(COMPETITOR_USE_RULE);
+        mark('COMPETITORS', true, c.competitors ? 'No competitor ad analysis yet. Collect and analyse ads in Discover.' : 'No competitors confirmed yet. Add them in Discover.', c.analysis?.generatedAt ?? null);
+      } else mark('COMPETITORS', false, 'Requires access to marketing intelligence.');
     }
 
     return { items, availability: INTELLIGENCE_SOURCE_KINDS.map((k) => availability.get(k)).filter((a): a is SourceAvailability => Boolean(a)), versionParts, notes, crmScope };

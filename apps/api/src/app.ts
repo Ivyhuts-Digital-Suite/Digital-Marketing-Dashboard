@@ -27,6 +27,15 @@ import { createReportsModule, createReportsRouter } from './modules/reports/repo
 import { createContentStudioRouter } from './modules/content-studio/content-studio.routes';
 import { createIntelligenceRouter } from './modules/intelligence/intelligence.routes';
 import { createVideoRouter } from './modules/video/video.routes';
+import { createObjectiveRouter } from './modules/objectives/objective.routes';
+import { createResearchRouter } from './modules/research/research.routes';
+import { createRemotionRouter } from './modules/remotion/remotion.routes';
+import { createUgcRouter } from './modules/remotion/ugc.routes';
+import { createBlogRouter } from './modules/blogs/blog.routes';
+import { createLinkedInRouter } from './modules/linkedin/linkedin.routes';
+import { createMetaCampaignRouter } from './modules/meta-campaigns/meta.routes';
+import { createGoogleCampaignRouter } from './modules/google-campaigns/google.routes';
+import { createIntegrationHealthRouter } from './modules/settings/integration-health';
 import { createMarketRouter } from './modules/market-intelligence/market.routes';
 import { createSettingsRouter } from './modules/settings/settings.routes';
 import { createLeadModule, createLeadRouters, createLeadWebhookRouter, createPublicFormRouter } from './modules/leads/lead.routes';
@@ -59,6 +68,8 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   app.use(`${API_PREFIX}/webhooks`, createLeadWebhookRouter(ctx, leadModule));
 
   app.use(cors(corsOptions(config.cors.allowedOrigins)));
+  // A keyword plan or a pasted keyword file is larger than an ordinary request.
+  app.use(`${API_PREFIX}/google-campaigns`, express.json({ limit: '400kb', strict: true }));
   app.use(express.json({ limit: BODY_LIMIT, strict: true }));
   app.use(cookieParser());
   app.use(rejectDisallowedKeys);
@@ -101,6 +112,15 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   api.use('/content-studio', createContentStudioRouter(ctx, aiModule));
   api.use('/intelligence', createIntelligenceRouter(ctx, aiModule));
   api.use('/video', createVideoRouter(ctx, aiModule).router);
+  api.use('/objectives', createObjectiveRouter(ctx).router);
+  api.use('/research', createResearchRouter(ctx, aiModule, [], { runsPerMinute: options.rateLimits?.researchRunsPerMinute ?? DEFAULT_RATE_LIMITS.researchRunsPerMinute }).router);
+  api.use('/remotion', createRemotionRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute, renderPerMinute: options.rateLimits?.remotionRenderPerMinute ?? DEFAULT_RATE_LIMITS.remotionRenderPerMinute }).router);
+  api.use('/ugc', createUgcRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute, renderPerMinute: options.rateLimits?.remotionRenderPerMinute ?? DEFAULT_RATE_LIMITS.remotionRenderPerMinute, uploadPerMinute: options.rateLimits?.ugcUploadPerMinute ?? DEFAULT_RATE_LIMITS.ugcUploadPerMinute }).router);
+  api.use('/meta-campaigns', createMetaCampaignRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute, approvalPerMinute: options.rateLimits?.metaApprovalPerMinute ?? DEFAULT_RATE_LIMITS.metaApprovalPerMinute }).router);
+  api.use('/google-campaigns', createGoogleCampaignRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute, approvalPerMinute: options.rateLimits?.metaApprovalPerMinute ?? DEFAULT_RATE_LIMITS.metaApprovalPerMinute }).router);
+  api.use('/linkedin', createLinkedInRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute, exportPerMinute: options.rateLimits?.linkedinExportPerMinute ?? DEFAULT_RATE_LIMITS.linkedinExportPerMinute }).router);
+  api.use('/blogs', createBlogRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute }).router);
+  api.use('/integration-health', createIntegrationHealthRouter(ctx).router);
   api.use('/settings/services', createSettingsRouter(ctx));
   api.use('/market-intelligence', createMarketRouter(ctx));
   api.use('/audiences', createAudiencesRouter(ctx));

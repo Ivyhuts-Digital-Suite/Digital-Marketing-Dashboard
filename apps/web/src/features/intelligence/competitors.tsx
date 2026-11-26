@@ -3,14 +3,15 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { ArrowLeft, ExternalLink, Plus, Radar, RefreshCw } from 'lucide-react';
-import { COMPETITOR_ASPECT_LABELS, EVIDENCE_TYPE_LABELS, type CompetitorAspect } from '@mp/shared';
-import type { CompetitorDetailDto, CompetitorDto } from '@mp/types';
+import { COMPETITOR_ASPECT_LABELS, COMPETITOR_CLASSIFICATIONS, COMPETITOR_CLASSIFICATION_LABELS, EVIDENCE_TYPE_LABELS, type CompetitorAspect, type CompetitorClassification } from '@mp/shared';
+import type { CompetitorDetailDto, CompetitorDto, PageCandidateDto } from '@mp/types';
+import { apiRequest } from '@/lib/api-client';
 import { apiFormErrors } from '@/lib/forms';
 import { useWorkspace } from '@/lib/session';
 import { PageContainer, PageHeader } from '@/components/layout/page';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { Field, Input } from '@/components/ui/form';
+import { Field, Input, Select } from '@/components/ui/form';
 import { Alert, Badge, Card } from '@/components/ui/primitives';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { errorMessage } from '@/features/crm/presentation';
@@ -54,6 +55,7 @@ export function CompetitorsPage() {
           )
         }
       />
+      <Alert tone="info" className="mb-4">Competitor discovery, Meta Ads Library ads, the creative gallery and ad analysis are in <Link href="/workflow/discover" className="font-medium underline">Discover</Link>.</Alert>
       {message && <Alert tone="success" className="mb-4">{message}</Alert>}
       {data.isError ? (
         <ErrorState error={data.error} onRetry={() => void data.refetch()} />
@@ -81,7 +83,8 @@ export function CompetitorsPage() {
   );
 }
 
-function CompetitorDialog({ open, onClose, competitor }: { open: boolean; onClose: () => void; competitor?: CompetitorDto }) {
+export function CompetitorDialog({ open, onClose, competitor }: { open: boolean; onClose: () => void; competitor?: CompetitorDto }) {
+  const [classification, setClassification] = useState<CompetitorClassification>(competitor?.classification ?? 'DIRECT');
   const [f, setF] = useState({ name: competitor?.name ?? '', website: competitor?.website ?? '', products: competitor?.products.join(', ') ?? '', markets: competitor?.markets.join(', ') ?? '', instagram: competitor?.socialHandles.instagram ?? '', linkedin: competitor?.socialHandles.linkedin ?? '', pageIds: competitor?.adLibraryPageIds.join(', ') ?? '', countries: competitor?.adCountries.join(', ') ?? '', notes: competitor?.notes ?? '' });
   const [errors, setErrors] = useState<{ fields: Record<string, string>; message: string } | null>(null);
   const save = useApiMutation((body: unknown) => (competitor ? { path: `/intelligence/competitors/${competitor.id}`, method: 'PATCH', body } : { path: '/intelligence/competitors', method: 'POST', body }));
@@ -92,7 +95,7 @@ function CompetitorDialog({ open, onClose, competitor }: { open: boolean; onClos
         onSubmit={async (e) => {
           e.preventDefault();
           setErrors(null);
-          const body = { name: f.name, website: f.website || (competitor ? '' : undefined), products: list(f.products), markets: list(f.markets), socialHandles: { ...(f.instagram && { instagram: f.instagram }), ...(f.linkedin && { linkedin: f.linkedin }) }, adLibraryPageIds: list(f.pageIds), adCountries: list(f.countries).map((c) => c.toUpperCase()), notes: f.notes || (competitor ? '' : undefined), ...(competitor && { version: competitor.version }) };
+          const body = { name: f.name, website: f.website || (competitor ? '' : undefined), products: list(f.products), markets: list(f.markets), socialHandles: { ...(f.instagram && { instagram: f.instagram }), ...(f.linkedin && { linkedin: f.linkedin }) }, adLibraryPageIds: list(f.pageIds), adCountries: list(f.countries).map((c) => c.toUpperCase()), classification, notes: f.notes || (competitor ? '' : undefined), ...(competitor && { version: competitor.version }) };
           try {
             await save.mutateAsync(body);
             onClose();
@@ -111,6 +114,8 @@ function CompetitorDialog({ open, onClose, competitor }: { open: boolean; onClos
           <Field label="Facebook page ids (Ad Library)" error={errors?.fields.adLibraryPageIds}>{(p) => <Input {...p} placeholder="1234567890" value={f.pageIds} onChange={(e) => setF({ ...f, pageIds: e.target.value })} />}</Field>
           <Field label="Ad Library countries" hint="Two-letter codes, e.g. GB, IN" error={errors?.fields.adCountries}>{(p) => <Input {...p} value={f.countries} onChange={(e) => setF({ ...f, countries: e.target.value })} />}</Field>
         </div>
+        <Field label="Relationship to your business">{(p) => <Select {...p} value={classification} onChange={(e) => setClassification(e.target.value as CompetitorClassification)}>{COMPETITOR_CLASSIFICATIONS.map((c) => <option key={c} value={c}>{COMPETITOR_CLASSIFICATION_LABELS[c]}</option>)}</Select>}</Field>
+        <PageFinder name={f.name} countries={list(f.countries).map((c) => c.toUpperCase())} onPick={(id) => setF((cur) => ({ ...cur, pageIds: [...new Set([...list(cur.pageIds), id])].join(', ') }))} />
         <Field label="Notes">{(p) => <Input {...p} maxLength={2000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />}</Field>
         {errors?.message && <Alert tone="danger">{errors.message}</Alert>}
         <div className="flex justify-end gap-2">
@@ -128,6 +133,7 @@ export function CompetitorDetailPage({ competitorId }: { competitorId: string })
   const [taskId, setTaskId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const scan = useApiMutation(() => ({ path: `/intelligence/competitors/${competitorId}/scan`, method: 'POST', body: {} }));
   const ads = useApiMutation(() => ({ path: `/intelligence/competitors/${competitorId}/ads`, method: 'POST', body: {} }));
   if (!can('intelligence:read'))
@@ -155,8 +161,8 @@ export function CompetitorDetailPage({ competitorId }: { competitorId: string })
           manage && (
             <>
               <Button variant="ghost" onClick={() => setEditing(true)}>Edit</Button>
-              <Button variant="secondary" disabled={!capabilities.adLibrary.available} title={capabilities.adLibrary.reason ?? undefined} loading={ads.isPending} onClick={async () => { setError(null); try { await ads.mutateAsync(undefined); } catch (err) { setError(errorMessage(err)); } }}>
-                <RefreshCw className="size-4" aria-hidden /> Check Ad Library
+              <Button variant="secondary" disabled={!capabilities.adLibrary.available} title={capabilities.adLibrary.reason ?? undefined} loading={ads.isPending} onClick={async () => { setError(null); setInfo(null); try { const r = (await ads.mutateAsync(undefined)) as { alreadyRunning: boolean }; setInfo(r.alreadyRunning ? 'A collection is already running for this competitor.' : 'Ad collection started in the background. Follow its progress and browse the ads in Discover.'); } catch (err) { setError(errorMessage(err)); } }}>
+                <RefreshCw className="size-4" aria-hidden /> Collect ads
               </Button>
               <Button disabled={!capabilities.webScan.available} title={capabilities.webScan.reason ?? undefined} loading={scan.isPending} onClick={async () => { setError(null); try { const r = (await scan.mutateAsync(undefined)) as { taskId: string }; setTaskId(r.taskId); } catch (err) { setError(errorMessage(err)); } }}>
                 <Radar className="size-4" aria-hidden /> Scan public sources
@@ -167,6 +173,7 @@ export function CompetitorDetailPage({ competitorId }: { competitorId: string })
       />
       <div className="space-y-4">
         {error && <Alert tone="danger">{error}</Alert>}
+        {info && <Alert tone="success">{info} <Link href="/workflow/discover" className="font-medium underline">Open Discover</Link></Alert>}
         {manage && !capabilities.webScan.available && <Alert tone="info" title="Web scans unavailable">{capabilities.webScan.reason}</Alert>}
         {manage && !capabilities.adLibrary.available && <Alert tone="info" title="Ad Library unavailable">{capabilities.adLibrary.reason}</Alert>}
         {taskId && <TaskProgress taskId={taskId} label="Competitor scan" onDone={() => <Alert tone="success">Scan finished. The new snapshot is below.</Alert>} />}
@@ -216,5 +223,41 @@ export function CompetitorDetailPage({ competitorId }: { competitorId: string })
       </div>
       {editing && <CompetitorDialog open onClose={() => setEditing(false)} competitor={c} />}
     </PageContainer>
+  );
+}
+
+/** Finds Facebook pages that run ads under a name (Meta Ad Library search), so a member confirms the right page id instead of guessing. */
+function PageFinder({ name, countries, onPick }: { name: string; countries: string[]; onPick: (pageId: string) => void }) {
+  const { organization } = useWorkspace();
+  const [state, setState] = useState<{ loading: boolean; items: PageCandidateDto[] | null; error: string | null }>({ loading: false, items: null, error: null });
+  const find = async () => {
+    setState({ loading: true, items: null, error: null });
+    try {
+      const qs = new URLSearchParams({ term: name, ...(countries.length && { countries: countries.join(',') }) });
+      const res = await apiRequest<{ items: PageCandidateDto[] }>(`/intelligence/competitor-intel/pages?${qs.toString()}`, { organizationId: organization.id });
+      setState({ loading: false, items: res.items, error: null });
+    } catch (err) {
+      setState({ loading: false, items: null, error: errorMessage(err) });
+    }
+  };
+  return (
+    <div className="rounded-lg border border-border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted">Not sure of the Facebook page id? Search the Meta Ad Library by name. Results show only pages that ran ads Meta exposes (mainly EU/UK or political/issue ads).</p>
+        <Button size="sm" variant="secondary" loading={state.loading} disabled={name.trim().length < 2} onClick={find}>Find page</Button>
+      </div>
+      {state.error && <Alert tone="danger" className="mt-2">{state.error}</Alert>}
+      {state.items && !state.items.length && <p className="mt-2 text-xs text-muted">No pages with ads were found for that name. Check the spelling, add countries, or paste the page id from the competitor’s Facebook page.</p>}
+      {state.items && state.items.length > 0 && (
+        <ul className="mt-2 divide-y divide-border">
+          {state.items.map((p) => (
+            <li key={p.pageId} className="flex items-center justify-between gap-2 py-1.5 text-sm">
+              <span>{p.pageName} <span className="text-xs text-subtle">· id {p.pageId} · {p.adsSeen} ad(s) seen</span></span>
+              <Button size="sm" variant="ghost" onClick={() => onPick(p.pageId)}>Use this page</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

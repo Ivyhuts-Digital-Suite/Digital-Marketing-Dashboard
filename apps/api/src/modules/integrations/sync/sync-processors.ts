@@ -1,7 +1,7 @@
 import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../../lib/logger';
-import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData, type LeadEventJobData, type LeadPollJobData , type AiTaskJobData, type OptimizationActionJobData, type ReportRunJobData } from '../../../queues/integration-queues';
+import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData, type LeadEventJobData, type LeadPollJobData , type AiTaskJobData, type OptimizationActionJobData, type ReportRunJobData, type AdCollectionJobData } from '../../../queues/integration-queues';
 import type { AlertService } from '../../performance/alerts/alert.service';
 import { enqueuePerformanceSyncs } from '../../performance/sync/performance-scheduler';
 import type { PerformanceJobData, PerformanceSyncService } from '../../performance/sync/performance-sync.service';
@@ -64,6 +64,7 @@ export interface AiWorkerHandlers {
   processTask: (data: AiTaskJobData) => Promise<unknown>;
   maintenance: () => Promise<unknown>;
   scheduledRefresh: () => Promise<unknown>;
+  autopilot: () => Promise<unknown>;
 }
 
 /** Optimization execution jobs (module wiring lives in modules/optimization). */
@@ -75,6 +76,12 @@ export interface OptimizationWorkerHandlers {
 /** Report jobs (module wiring lives in modules/reports). */
 export interface ReportWorkerHandlers {
   process: (data: ReportRunJobData) => Promise<unknown>;
+  tick: () => Promise<unknown>;
+}
+
+/** Competitor ad collection jobs (module wiring lives in modules/intelligence). */
+export interface AdCollectionWorkerHandlers {
+  process: (data: AdCollectionJobData) => Promise<unknown>;
   tick: () => Promise<unknown>;
 }
 
@@ -95,10 +102,11 @@ export function startIntegrationWorkers(options: {
   ai?: AiWorkerHandlers;
   optimization?: OptimizationWorkerHandlers;
   reports?: ReportWorkerHandlers;
+  adCollection?: AdCollectionWorkerHandlers;
   queues: IntegrationQueues;
   logger: Logger;
 }): Worker[] {
-  const { connection, engine, performance, alerts, leads, crm, ai, optimization, reports, queues, logger } = options;
+  const { connection, engine, performance, alerts, leads, crm, ai, optimization, reports, adCollection, queues, logger } = options;
   const prefix = queues.prefix ? { prefix: queues.prefix } : {};
   const newWorker = <D>(name: string, processor: (job: Job<D>, token?: string) => Promise<unknown>, concurrency: number, lockMinutes: number) => {
     const worker = new Worker<D>(name, processor, {
@@ -138,6 +146,11 @@ export function startIntegrationWorkers(options: {
     workers.push(newWorker(INTEGRATION_QUEUES.REPORTS, async (job: Job<ReportRunJobData>) => reports.process(job.data), 2, 15));
   }
 
+  if (adCollection) {
+    // The run's atomic claim guards against duplicates; pacing and retries are handled inside the run.
+    workers.push(newWorker(INTEGRATION_QUEUES.COMPETITOR_ADS, async (job: Job<AdCollectionJobData>) => adCollection.process(job.data), 2, 20));
+  }
+
   if (leads) {
     const processEvent = createProcessor<LeadEventJobData>((data, attempt) => leads.processEvent(data, attempt));
     const pollSource = createProcessor<LeadPollJobData>((data) => leads.pollSource(data));
@@ -162,8 +175,10 @@ export function startIntegrationWorkers(options: {
         if (job.name === 'crm-retention') return crm?.applyRetention();
         if (job.name === 'ai-maintenance') return ai?.maintenance();
         if (job.name === 'ai-scheduled-refresh') return ai?.scheduledRefresh();
+        if (job.name === 'ai-autopilot') return ai?.autopilot();
         if (job.name === 'optimization-maintenance') return optimization?.maintenance();
         if (job.name === 'report-scheduler') return reports?.tick();
+        if (job.name === 'competitor-ads-scheduler') return adCollection?.tick();
         if (job.name === 'enqueue-performance-syncs') {
           const summary = await enqueuePerformanceSyncs(queues, logger);
           const staleAccounts = alerts ? await alerts.evaluateStaleness() : 0;

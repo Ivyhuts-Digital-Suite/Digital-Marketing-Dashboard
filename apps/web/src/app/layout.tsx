@@ -6,7 +6,7 @@ import { Providers } from './providers';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' });
-const appName = process.env.NEXT_PUBLIC_APP_NAME ?? 'Marketing Platform';
+const appName = process.env.NEXT_PUBLIC_APP_NAME ?? 'Pulse Grow';
 
 export const metadata: Metadata = {
   title: { default: appName, template: `%s · ${appName}` },

@@ -189,6 +189,7 @@ export class ContentStudioService {
       strategy: lineage.strategy(item.strategyId ?? null),
       audienceSegment: lineage.segment(item.audienceSegmentId ?? null),
       brief: lineage.brief(item.briefId ?? null),
+      objectiveLink: item.objectiveLink ? { objectiveId: String(item.objectiveLink.objectiveId), stepId: item.objectiveLink.stepId } : null,
       collections: lineage.collections(item.collectionIds ?? []),
       evidence: (g?.status === 'SUCCEEDED' && g.sources.length ? g.sources : (item.evidence ?? [])).map((x) => ({ ...x, asOf: iso(x.asOf) })),
       publication: item.publication ? { publishedAt: item.publication.publishedAt, url: item.publication.url, recordedAt: item.publication.recordedAt.toISOString(), recordedBy: user(item.publication.recordedBy), method: item.publication.method } : null,
@@ -208,7 +209,7 @@ export class ContentStudioService {
 
   private async listDtos(actor: AiActor, items: ContentItem[]): Promise<ContentListItemDto[]> {
     const [user, campaign] = await Promise.all([this.users(items.map((i) => i.ownerId)), this.campaigns(actor, items.map((i) => i.campaignId))]);
-    return items.map((i) => ({ id: String(i._id), type: i.type, platform: i.platform, format: i.format, title: i.title, status: i.status, tags: i.tags, owner: user(i.ownerId), campaign: campaign(i.campaignId), generationStatus: i.generation?.status ?? null, scheduleDate: i.schedule?.date ?? null, objective: i.objective ?? null, briefId: i.briefId ? String(i.briefId) : null, collectionIds: (i.collectionIds ?? []).map(String), archivedAt: iso(i.archivedAt), createdAt: i.createdAt.toISOString(), updatedAt: i.updatedAt.toISOString() }));
+    return items.map((i) => ({ id: String(i._id), type: i.type, objectiveId: i.objectiveLink ? String(i.objectiveLink.objectiveId) : null, platform: i.platform, format: i.format, title: i.title, status: i.status, tags: i.tags, owner: user(i.ownerId), campaign: campaign(i.campaignId), generationStatus: i.generation?.status ?? null, scheduleDate: i.schedule?.date ?? null, objective: i.objective ?? null, briefId: i.briefId ? String(i.briefId) : null, collectionIds: (i.collectionIds ?? []).map(String), archivedAt: iso(i.archivedAt), createdAt: i.createdAt.toISOString(), updatedAt: i.updatedAt.toISOString() }));
   }
 
   private emptyBody(type: 'SOCIAL' | 'BLOG') {
@@ -630,6 +631,7 @@ export class ContentStudioService {
     if (q.collectionId) filter.collectionIds = new Types.ObjectId(q.collectionId);
     if (q.briefId) filter.briefId = new Types.ObjectId(q.briefId);
     if (q.strategyId) filter.strategyId = new Types.ObjectId(q.strategyId);
+    if (q.objectiveId) filter['objectiveLink.objectiveId'] = new Types.ObjectId(q.objectiveId);
     if (q.q) filter.searchText = { $regex: escapeRegex(q.q.toLowerCase()) };
     const sort: Record<string, 1 | -1> = q.sort === 'title' ? { title: 1 } : q.sort === 'created' ? { createdAt: -1 } : { updatedAt: -1 };
     const [items, total] = await Promise.all([ContentItemModel.find(filter, { body: 0, inputs: 0 }).sort(sort).skip((q.page - 1) * q.limit).limit(q.limit).lean<ContentItem[]>(), ContentItemModel.countDocuments(filter)]);

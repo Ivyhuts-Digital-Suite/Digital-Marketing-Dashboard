@@ -14,19 +14,19 @@ export function OrganizationSwitcher() {
     <PopoverMenu
       label="Switch organization"
       align="start"
-      className="w-[calc(var(--sidebar-width)-1.5rem)] min-w-0"
+      className="w-64 min-w-0"
       trigger={(props) => (
         <button
           type="button"
           {...props}
-          className="flex w-full items-center gap-2.5 rounded-lg border border-border bg-surface px-2.5 py-2 text-left shadow-xs transition-colors hover:bg-surface-hover"
+          className="flex h-9 max-w-52 items-center gap-2 rounded-lg border border-border bg-surface px-2 text-left shadow-xs transition-colors hover:bg-surface-hover"
         >
           <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-surface-muted text-xs font-semibold text-foreground">
             {organization.name.slice(0, 1).toUpperCase()}
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium text-foreground">{organization.name}</span>
-            <span className="block truncate text-xs text-muted">{ROLE_LABELS[organization.membership.role]}</span>
+          <span className="hidden min-w-0 flex-1 sm:block">
+            <span className="block truncate text-sm font-medium leading-tight text-foreground">{organization.name}</span>
+            <span className="block truncate text-[11px] leading-tight text-muted">{ROLE_LABELS[organization.membership.role]}</span>
           </span>
           <ChevronsUpDown className="size-4 shrink-0 text-subtle" aria-hidden />
         </button>

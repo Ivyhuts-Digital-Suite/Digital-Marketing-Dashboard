@@ -1,5 +1,5 @@
 import { model, Schema, type Types } from 'mongoose';
-import { AI_AGENT_IDS, AI_PROVIDERS, BRAIN_ITEM_KINDS, CRM_SCOPES, FACT_ORIGINS, VERIFICATION_STATES, type AiAgentId, type AiProviderId, type BrainItemKind, type BrainProfileField, type CrmScope, type FactOrigin, type VerificationState } from '@mp/shared';
+import { AI_AGENT_IDS, AI_PROVIDERS, type AutopilotJob, BRAIN_ITEM_KINDS, CRM_SCOPES, FACT_ORIGINS, VERIFICATION_STATES, type AiAgentId, type AiProviderId, type BrainItemKind, type BrainProfileField, type CrmScope, type FactOrigin, type VerificationState } from '@mp/shared';
 import { appendOnlyPlugin } from '../../../lib/mongoose/append-only.plugin';
 import { createSchema } from '../../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../../lib/mongoose/tenant-guard.plugin';
@@ -137,6 +137,10 @@ export interface AiSettings {
   budgets: { monthlyTokens: number | null; monthlyCostMicros: number | null; warnAtPercent: number };
   agents: Partial<Record<AiAgentId, { enabled: boolean; provider: AiProviderId | null; model: string | null; monthlyTokens: number | null }>>;
   brainAutoRefresh: boolean;
+  /** Research, analysis, strategy drafts and optimization proposals are produced automatically for approval. */
+  autopilot: boolean;
+  /** Per-job repeat interval in hours; missing keys use the defaults. */
+  autopilotCadenceHours: Partial<Record<AutopilotJob, number>>;
   /** False until an administrator saves settings; env defaults apply until then. */
   customized: boolean;
   version: number;
@@ -153,6 +157,8 @@ const settingsSchema = createSchema<AiSettings>({
   },
   agents: { type: Schema.Types.Mixed, default: () => ({}) },
   brainAutoRefresh: { type: Boolean, default: true },
+  autopilot: { type: Boolean, default: true },
+  autopilotCadenceHours: { type: Schema.Types.Mixed, default: () => ({}) },
   customized: { type: Boolean, default: false },
   version: { type: Number, default: 0 },
   updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },

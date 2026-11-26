@@ -4,7 +4,7 @@
  */
 
 /** Intelligence sources the shared context service can collect, in prompt order. */
-export const INTELLIGENCE_SOURCE_KINDS = ['BRAIN', 'RESEARCH', 'STRATEGY', 'ANALYTICS', 'RECOMMENDATIONS', 'CAMPAIGNS', 'AUDIENCE', 'CRM', 'OPTIMIZATION', 'WORKBOOK'] as const;
+export const INTELLIGENCE_SOURCE_KINDS = ['BRAIN', 'RESEARCH', 'STRATEGY', 'ANALYTICS', 'RECOMMENDATIONS', 'CAMPAIGNS', 'AUDIENCE', 'CRM', 'OPTIMIZATION', 'WORKBOOK', 'COMPETITORS'] as const;
 export type IntelligenceSourceKind = (typeof INTELLIGENCE_SOURCE_KINDS)[number];
 export const INTELLIGENCE_SOURCE_LABELS: Record<IntelligenceSourceKind, string> = {
   BRAIN: 'Marketing Brain',
@@ -17,6 +17,7 @@ export const INTELLIGENCE_SOURCE_LABELS: Record<IntelligenceSourceKind, string> 
   CRM: 'CRM outcomes',
   OPTIMIZATION: 'Optimization',
   WORKBOOK: 'Brands to Ads workbook',
+  COMPETITORS: 'Competitor intelligence',
 };
 
 /**
@@ -105,4 +106,61 @@ export const TREND_STALE_DAYS = 60;
 export const CAMPAIGN_FINDING_KINDS = ['TOP_PERFORMER', 'UNDERPERFORMER', 'SPEND_WITHOUT_OUTCOMES', 'DECLINING', 'IMPROVING', 'LEAD_QUALITY', 'BUDGET_CONCENTRATION', 'DATA_GAP'] as const;
 export type CampaignFindingKind = (typeof CAMPAIGN_FINDING_KINDS)[number];
 
-export const INTELLIGENCE_LIMITS = { maxCompetitors: 25, scansPerCompetitorPerDay: 3, trendScansPerDay: 5, scanCacheHours: 24, maxTrendsPerScan: 8, eventDedupeMinutes: 10 } as const;
+export const INTELLIGENCE_LIMITS = { maxCompetitors: 25, scansPerCompetitorPerDay: 3, trendScansPerDay: 5, scanCacheHours: 24, maxPendingSuggestions: 20, maxTrendsPerScan: 8, eventDedupeMinutes: 10 } as const;
+
+// ── Competitor intelligence (Discover phase) ─────────────────────────────────
+
+/** How a competitor relates to the business. Suggested by discovery, correctable by members. */
+export const COMPETITOR_CLASSIFICATIONS = ['DIRECT', 'INDIRECT', 'ASPIRATIONAL'] as const;
+export type CompetitorClassification = (typeof COMPETITOR_CLASSIFICATIONS)[number];
+export const COMPETITOR_CLASSIFICATION_LABELS: Record<CompetitorClassification, string> = { DIRECT: 'Direct', INDIRECT: 'Indirect', ASPIRATIONAL: 'Aspirational' };
+
+/** SUGGESTED = found by discovery, awaiting a member; CONFIRMED = a member accepted it; REJECTED = dismissed (kept so it is not suggested again). */
+export const COMPETITOR_DISCOVERY_STATUSES = ['SUGGESTED', 'CONFIRMED', 'REJECTED'] as const;
+export type CompetitorDiscoveryStatus = (typeof COMPETITOR_DISCOVERY_STATUSES)[number];
+export const COMPETITOR_ORIGINS = ['MANUAL', 'AI_DISCOVERY', 'BRAIN'] as const;
+export type CompetitorOrigin = (typeof COMPETITOR_ORIGINS)[number];
+
+export const AD_SOURCES = ['META_AD_LIBRARY'] as const;
+export type AdSource = (typeof AD_SOURCES)[number];
+/** The Ad Library API does not expose creative format; UNKNOWN is shown as "not available", never guessed. */
+export const AD_FORMATS = ['IMAGE', 'VIDEO', 'CAROUSEL', 'TEXT', 'UNKNOWN'] as const;
+export type AdFormat = (typeof AD_FORMATS)[number];
+
+export const AD_COLLECTION_STATUSES = ['QUEUED', 'RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'CANCELLED'] as const;
+export type AdCollectionStatus = (typeof AD_COLLECTION_STATUSES)[number];
+export const AD_COLLECTION_ACTIVE_STATUSES: readonly AdCollectionStatus[] = ['QUEUED', 'RUNNING'];
+export const AD_COLLECTION_TRIGGERS = ['MANUAL', 'CONFIRMATION', 'SCHEDULED', 'RESUME'] as const;
+export type AdCollectionTrigger = (typeof AD_COLLECTION_TRIGGERS)[number];
+
+/** Layers kept apart in every analysis so observed facts are never mixed with interpretation. */
+export const ANALYSIS_LAYERS = ['OBSERVED', 'INTERPRETATION', 'HYPOTHESIS', 'RECOMMENDATION'] as const;
+export type AnalysisLayer = (typeof ANALYSIS_LAYERS)[number];
+export const ANALYSIS_LAYER_LABELS: Record<AnalysisLayer, string> = { OBSERVED: 'Observed in ads', INTERPRETATION: 'AI interpretation', HYPOTHESIS: 'Strategic hypothesis', RECOMMENDATION: 'Recommendation' };
+export const ANALYSIS_THEMES = ['THEME', 'HOOK', 'PAIN_POINT', 'VALUE_PROPOSITION', 'OFFER', 'TRUST_SIGNAL', 'SOCIAL_PROOF', 'OBJECTION', 'CTA', 'POSITIONING', 'FUNNEL', 'OPPORTUNITY'] as const;
+export type AnalysisTheme = (typeof ANALYSIS_THEMES)[number];
+export const ANALYSIS_THEME_LABELS: Record<AnalysisTheme, string> = { THEME: 'Messaging theme', HOOK: 'Hook', PAIN_POINT: 'Pain point', VALUE_PROPOSITION: 'Value proposition', OFFER: 'Offer or incentive', TRUST_SIGNAL: 'Trust signal', SOCIAL_PROOF: 'Social proof', OBJECTION: 'Objection handling', CTA: 'Call to action', POSITIONING: 'Positioning', FUNNEL: 'Funnel approach', OPPORTUNITY: 'Opportunity' };
+
+/** Metrics Meta does not publish for ordinary commercial ads. Shown as "unavailable" and never estimated. */
+export const UNAVAILABLE_AD_METRICS = ['Ad spend', 'Impressions', 'Reach', 'CTR', 'Conversions', 'ROAS', 'Audience targeting', 'Revenue'] as const;
+
+export const AD_INTEL_LIMITS = {
+  /** Pages of results fetched per collection run (each up to `pageSize` ads). */
+  maxPagesPerRun: 30,
+  pageSize: 100,
+  /** Pause between pages so a run never bursts against Meta. */
+  pageDelayMs: 400,
+  /** Collection runs per competitor per day (manual); scheduled refreshes are separate. */
+  runsPerCompetitorPerDay: 6,
+  /** A competitor refreshed within this window is skipped by the scheduler. */
+  refreshIntervalHours: 168,
+  /** Ads analysed per analysis run (most recent first). */
+  maxAdsPerAnalysis: 120,
+  /** Below this many ads, analysis confidence is capped at LOW. */
+  lowCoverageAds: 8,
+  /** Ads whose last sighting is older than this are dropped by retention. */
+  retentionDays: 540,
+  maxRevisionsPerAd: 10,
+  analysesKeptPerScope: 5,
+  discoverySuggestionsMax: 10,
+} as const;

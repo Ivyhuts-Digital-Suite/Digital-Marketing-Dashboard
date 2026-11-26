@@ -33,6 +33,36 @@ interface Draft {
 const toDraft = (i: ContentItemDto): Draft => ({ title: i.title, tags: i.tags.join(', '), objective: i.objective ?? '', audience: i.audience ?? '', collectionIds: i.collections.map((c) => c.id), body: i.body });
 const tagsOf = (s: string) => [...new Set(s.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean))];
 
+/** What a host (the blog objective) gets from the editor to build its side panel and apply edits. */
+export interface EmbeddedEditorContext {
+  item: ContentItemDto;
+  title: string;
+  body: Record<string, unknown>;
+  version: number;
+  dirty: boolean;
+  editable: boolean;
+  /** Merge into the draft body (marks it unsaved; autosave and Save version persist it). */
+  patchBody: (patch: Record<string, unknown>) => void;
+  setTitle: (title: string) => void;
+  /** Persist now (explicit save, creates a version). */
+  /** Resolves to the saved version, or null when nothing could be saved. */
+  save: () => Promise<number | null>;
+}
+export interface EmbeddedOptions {
+  /** Side panel content, shown instead of the library's review and lineage panels. */
+  aside: (ctx: EmbeddedEditorContext) => ReactNode;
+  /** Called when the saved version changes, so the host can refresh its own views. */
+  onVersion?: (version: number) => void;
+}
+
+/** The content editor without the page frame: the same Workspace, hosted inside another page. */
+export function EmbeddedEditor({ contentId, embedded }: { contentId: string; embedded: EmbeddedOptions }) {
+  const item = useItem(contentId);
+  if (item.isError) return <ErrorState error={item.error} onRetry={() => void item.refetch()} />;
+  if (!item.data) return <LoadingState />;
+  return <Workspace item={item.data.item} embedded={embedded} />;
+}
+
 export function ItemPage({ contentId }: { contentId: string }) {
   const { can } = useWorkspace();
   const item = useItem(contentId);
@@ -52,7 +82,7 @@ export function ItemPage({ contentId }: { contentId: string }) {
   return <Workspace item={item.data.item} />;
 }
 
-function Workspace({ item }: { item: ContentItemDto }) {
+function Workspace({ item, embedded }: { item: ContentItemDto; embedded?: EmbeddedOptions }) {
   const router = useRouter();
   const overview = useOverview();
   const [draft, setDraft] = useState<Draft>(() => toDraft(item));
@@ -89,19 +119,26 @@ function Workspace({ item }: { item: ContentItemDto }) {
   };
   const setBody = (patch: Body) => update({ body: { ...draft.body, ...patch } });
 
-  const persist = async (autosave: boolean) => {
-    if (save.isPending) return;
+  const persist = async (autosave: boolean): Promise<number | null> => {
+    if (save.isPending) return null;
     try {
       const res = (await save.mutateAsync({ body: { title: draft.title, tags: tagsOf(draft.tags), objective: draft.objective, audience: draft.audience, collectionIds: draft.collectionIds, body: draft.body, autosave, version } })) as { item: ContentItemDto };
       setVersion(res.item.version);
       setDirty(false);
       setSavedAt(new Date());
       if (!autosave) setMessage({ tone: 'success', text: 'Saved as a new version.' });
+      return res.item.version;
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setConflict(true);
       else setMessage({ tone: 'danger', text: errorMessage(err) });
+      return null;
     }
   };
+  const embeddedCtx: EmbeddedEditorContext = { item, title: draft.title, body: draft.body, version, dirty, editable, patchBody: (patch) => setBody(patch), setTitle: (title) => update({ title }), save: () => persist(false) };
+  const onVersion = embedded?.onVersion;
+  useEffect(() => {
+    onVersion?.(version);
+  }, [version, onVersion]);
   // Autosave 3 seconds after the last change (no version entry).
   const persistRef = useRef(persist);
   useEffect(() => {
@@ -126,11 +163,26 @@ function Workspace({ item }: { item: ContentItemDto }) {
   const regenerate = (section: string) => void act(`/items/${item.id}/regenerate`, { section, version });
   const canRegen = item.allowed.generate && generatorOk && Boolean(item.inputs) && !dirty && item.generation?.status !== 'PENDING';
 
+  const Frame = embedded ? EmbeddedFrame : PageContainer;
   return (
-    <PageContainer>
+    <Frame>
+      {!embedded && (
       <Link href="/content-studio/library" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden /> Library
       </Link>
+      )}
+      {!embedded && item.objectiveLink && (
+        <Alert tone="info">This content belongs to an objective. <Link href={`/objectives/blogs/${item.objectiveLink.objectiveId}`} className="font-medium text-primary hover:underline">Open the objective</Link> to continue its research, review and publishing steps.</Alert>
+      )}
+      {embedded ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm text-muted"><ContentStatusBadge status={item.status} /><span>{countWords([str(draft.body.introduction), ...arr<{ html: string }>(draft.body.sections).map((x) => x.html), str(draft.body.conclusion)].join(' ')).toLocaleString()} words</span></p>
+          <span className="flex items-center gap-2">
+            {item.allowed.edit && <span className="text-xs text-muted" aria-live="polite">{save.isPending ? 'Saving…' : dirty ? 'Unsaved changes' : savedAt ? `Saved ${savedAt.toLocaleTimeString()}` : ''}</span>}
+            {item.allowed.edit && <Button size="sm" onClick={() => void persist(false)} loading={save.isPending} disabled={conflict}><Save className="size-3.5" aria-hidden /> Save version</Button>}
+          </span>
+        </div>
+      ) : (
       <PageHeader
         title={item.title}
         description={
@@ -155,6 +207,7 @@ function Workspace({ item }: { item: ContentItemDto }) {
           </>
         }
       />
+      )}
       <div className="space-y-4">
         <GenerationStatus item={item} retrying={post.isPending} onRetry={item.allowed.generate && generatorOk && item.inputs ? () => void act(`/items/${item.id}/generate`, { version }) : undefined} />
         {conflict && (
@@ -201,10 +254,11 @@ function Workspace({ item }: { item: ContentItemDto }) {
           </div>
 
           <aside className="space-y-4">
-            <ReviewPanel item={item} version={version} dirty={dirty} act={act} busy={post.isPending} />
-            <Lineage item={item} draft={draft} editable={editable} onCollections={(ids) => update({ collectionIds: ids })} />
+            {embedded && embedded.aside(embeddedCtx)}
+            {!embedded && <ReviewPanel item={item} version={version} dirty={dirty} act={act} busy={post.isPending} />}
+            {!embedded && <Lineage item={item} draft={draft} editable={editable} onCollections={(ids) => update({ collectionIds: ids })} />}
             <ImageAssets item={item} />
-            <Section title="Actions">
+            {!embedded && (<Section title="Actions">
               <div className="flex flex-wrap gap-2">
                 {item.allowed.generate && generatorOk && item.inputs && item.type === 'SOCIAL' && (
                   <Button variant="secondary" size="sm" disabled={!canRegen} onClick={() => void act(`/items/${item.id}/variations`, { kinds: ['hooks', 'captions', 'ctas'], version })}>
@@ -225,13 +279,17 @@ function Workspace({ item }: { item: ContentItemDto }) {
                   </Button>
                 )}
               </div>
-            </Section>
+            </Section>)}
           </aside>
         </div>
       </div>
       <ConfirmDialog open={confirm === 'archive'} onClose={() => setConfirm(null)} title="Archive this content?" description="It leaves the library and calendar. You can restore it later; its history and versions are kept." confirmLabel="Archive" tone="danger" onConfirm={() => act(`/items/${item.id}/archive`)} />
-    </PageContainer>
+    </Frame>
   );
+}
+
+function EmbeddedFrame({ children }: { children: ReactNode }) {
+  return <div className="min-w-0">{children}</div>;
 }
 
 // ── Editors ────────────────────────────────────────────────────────────────

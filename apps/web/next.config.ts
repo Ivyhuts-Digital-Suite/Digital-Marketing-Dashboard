@@ -34,10 +34,10 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@mp/shared', '@mp/types', '@mp/validators', '@mp/config'],
   turbopack: { root: repoRoot },
-  // Workbook uploads (up to 25 MB) pass through the /api proxy.
-  experimental: { proxyClientMaxBodySize: '30mb' },
+  // Workbook uploads (up to 25 MB) and UGC footage (up to 100 MB) pass through the /api proxy.
+  experimental: { proxyClientMaxBodySize: '110mb' },
   outputFileTracingRoot: repoRoot,
-  env: { NEXT_PUBLIC_APP_NAME: process.env.NEXT_PUBLIC_APP_NAME ?? 'Marketing Platform' },
+  env: { NEXT_PUBLIC_APP_NAME: process.env.NEXT_PUBLIC_APP_NAME ?? 'Pulse Grow' },
   /**
    * The browser talks to the API through this same-origin proxy, so auth cookies are
    * first-party for the web origin and no CORS round-trips are needed.

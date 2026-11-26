@@ -5,6 +5,7 @@ import type { ContextAvailabilityDto } from '@mp/types';
 import type { AppContext } from '../../app-context';
 import { IntelligenceContextService } from '../ai/context/intelligence-context.service';
 import type { AiActor } from '../ai/runtime/tenant';
+import { ResearchSessionModel, type ResearchSession } from '../research/models';
 import { ContentItemModel, ContentSettingsModel, type ContentSettings, type StoredSource } from './models';
 
 export interface ContextRequest {
@@ -18,6 +19,8 @@ export interface ContextRequest {
   campaignId?: string | null | undefined;
   strategyId?: string | null | undefined;
   researchIds?: string[] | undefined;
+  /** Shared research sessions (Phase 3) whose sources and findings may be cited. */
+  researchSessionIds?: string[] | undefined;
   reference?: string | undefined;
   referenceUrls?: string[] | undefined;
   /** The planning brief the content is made from (member input). */
@@ -94,6 +97,22 @@ export class ContentContextBuilder {
     for (const i of shared.items) add(i.kind, i.evidence, i.label, i.text, { detail: i.detail, ref: i.ref, url: i.url, asOf: i.asOf });
     availability.push(...shared.availability);
     versionParts.push(...shared.versionParts);
+
+    // ── Shared research sessions (Phase 3): provider data and sourced observations, labelled as such ──
+    if (req.researchSessionIds?.length) {
+      const sessions = await ResearchSessionModel.find({ organizationId: org, _id: { $in: req.researchSessionIds.slice(0, 6) } }, { sources: 1, findings: 1, title: 1, dataAsOf: 1 }).lean<ResearchSession[]>();
+      for (const sess of sessions) {
+        const urlOf = (ids: string[]) => sess.sources.find((x) => ids.includes(x.id) && x.url)?.url ?? null;
+        for (const f of sess.findings.slice(0, 20)) {
+          if (f.aiGenerated || f.kind === 'INFERENCE' || f.kind === 'RECOMMENDATION') continue;
+          const evidence: ContextEvidenceType = f.kind === 'VERIFIED_FACT' ? 'VERIFIED_FACT' : 'EXTERNAL_RESEARCH';
+          const note = f.kind === 'PROVIDER_METRIC' ? ' [provider-reported, not independently verified]' : f.kind === 'OBSERVATION' ? ' [what a source says]' : '';
+          add('RESEARCH', evidence, `Research “${clip(sess.title, 60)}”: ${clip(f.text, 90)}`, `${f.text}${note}`, { ref: `research-session:${String(sess._id)}:${f.id}`, url: urlOf(f.sourceIds), asOf: sess.dataAsOf });
+        }
+        for (const src of sess.sources.filter((x) => x.url && x.type === 'WEB' && !x.flagged).slice(0, 6)) add('RESEARCH', 'EXTERNAL_RESEARCH', `Source: ${clip(src.title, 100)}`, src.excerpt ?? src.title, { ref: `research-session:${String(sess._id)}:${src.id}`, url: src.url, asOf: sess.dataAsOf });
+      }
+      versionParts.push(...sessions.map((s) => `rs:${String(s._id)}:${s.dataAsOf?.getTime() ?? 0}`));
+    }
 
     // ── Previous content (consistency, avoid repetition) ──
     const previous = await ContentItemModel.find({ organizationId: org, archivedAt: null, platform: req.platform as ContentPlatform, status: { $in: ['APPROVED', 'SCHEDULED', 'PUBLISHED'] as ContentStatus[] } }, { title: 1, body: 1, updatedAt: 1 }).sort({ updatedAt: -1 }).limit(5).lean();

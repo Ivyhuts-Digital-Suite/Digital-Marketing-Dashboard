@@ -31,6 +31,8 @@ const ACTION_PERMISSIONS: Record<ChatActionType, Permission[]> = {
 
 const CHAT_TOOLS: readonly ToolName[] = [
   'get_marketing_brain',
+  'get_recommendations',
+  'get_autopilot_activity',
   'get_performance_summary',
   'get_campaign_performance',
   'get_crm_summary',

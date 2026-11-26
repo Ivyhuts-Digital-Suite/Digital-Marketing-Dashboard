@@ -20,15 +20,17 @@ const moneyOf = (minor: number, currency: string): MoneyDto => ({ minor, currenc
 interface CrmAcc {
   leads: number;
   qualified: number;
+  disqualified: number;
   converted: number;
   wonDeals: number;
   revenue: Map<string, number>;
 }
-const emptyCrm = (): CrmAcc => ({ leads: 0, qualified: 0, converted: 0, wonDeals: 0, revenue: new Map() });
-const crmDto = (c: CrmAcc): FunnelCrmDto => ({ leads: c.leads, qualified: c.qualified, converted: c.converted, wonDeals: c.wonDeals, wonRevenue: [...c.revenue.entries()].map(([cur, minor]) => moneyOf(minor, cur)).sort((a, b) => b.minor - a.minor) });
+const emptyCrm = (): CrmAcc => ({ leads: 0, qualified: 0, disqualified: 0, converted: 0, wonDeals: 0, revenue: new Map() });
+const crmDto = (c: CrmAcc): FunnelCrmDto => ({ leads: c.leads, qualified: c.qualified, disqualified: c.disqualified, converted: c.converted, wonDeals: c.wonDeals, wonRevenue: [...c.revenue.entries()].map(([cur, minor]) => moneyOf(minor, cur)).sort((a, b) => b.minor - a.minor) });
 const addCrm = (a: CrmAcc, b: CrmAcc) => {
   a.leads += b.leads;
   a.qualified += b.qualified;
+  a.disqualified += b.disqualified;
   a.converted += b.converted;
   a.wonDeals += b.wonDeals;
   for (const [cur, minor] of b.revenue) a.revenue.set(cur, (a.revenue.get(cur) ?? 0) + minor);
@@ -69,19 +71,20 @@ export class InsightsService {
     const tz = actor.tenant.organization.timezone || 'UTC';
     const qualifiedExpr = { $or: [{ $in: ['$status', ['QUALIFIED', 'CONVERTED']] }, { $ne: [{ $ifNull: ['$conversion', null] }, null] }] };
     const creditedExpr = { $and: [{ $ne: [{ $ifNull: ['$attribution.campaignId', null] }, null] }, { $in: ['$attribution.confidence', CREDITED_CONFIDENCE] }, { $ne: ['$attribution.status', 'PARTIAL'] }] };
-    const rows = await LeadModel.aggregate<{ _id: { campaign: Types.ObjectId | null; channel: MarketingChannel | null }; leads: number; qualified: number; converted: number }>([
+    const rows = await LeadModel.aggregate<{ _id: { campaign: Types.ObjectId | null; channel: MarketingChannel | null }; leads: number; qualified: number; disqualified: number; converted: number }>([
       { $match: withAccess({ organizationId: orgId, receivedAt: { $gte: startOfDayIn(range.from, tz), $lte: endOfDayIn(range.to, tz) }, 'duplicate.status': { $ne: 'MERGED' }, isTest: { $ne: true } }, ownedAccess(actor.viewer)) },
       {
         $group: {
           _id: { campaign: { $cond: [creditedExpr, '$attribution.campaignId', null] }, channel: '$attribution.channel' },
           leads: { $sum: 1 },
           qualified: { $sum: { $cond: [qualifiedExpr, 1, 0] } },
+          disqualified: { $sum: { $cond: [{ $eq: ['$status', 'UNQUALIFIED'] }, 1, 0] } },
           converted: { $sum: { $cond: [{ $ne: [{ $ifNull: ['$conversion', null] }, null] }, 1, 0] } },
         },
       },
     ]);
     for (const r of rows) {
-      const acc: CrmAcc = { ...emptyCrm(), leads: r.leads, qualified: r.qualified, converted: r.converted };
+      const acc: CrmAcc = { ...emptyCrm(), leads: r.leads, qualified: r.qualified, disqualified: r.disqualified, converted: r.converted };
       const target = r._id.campaign ? (out.byCampaign.get(String(r._id.campaign)) ?? out.byCampaign.set(String(r._id.campaign), emptyCrm()).get(String(r._id.campaign))!) : out.unattributed;
       addCrm(target, acc);
       const ch = r._id.channel ?? 'UNKNOWN';
@@ -209,6 +212,7 @@ export class InsightsService {
       byChannel,
       notes,
       dataFreshness: { adsSyncedAt: dataState?.latestSuccessfulSyncAt ?? null, computedAt: new Date().toISOString() },
+      dataState,
     };
   }
 

@@ -78,6 +78,104 @@ export interface PlanScene {
   transition: string;
   /** The claim this shot makes, if any (kept next to its source for review). */
   claim: string;
+  /** Phase 5 scene-planning fields (all optional so earlier plans stay valid). */
+  typography?: string;
+  motion?: string;
+  cta?: string;
+  /** An uploaded image asset of this project (VideoProject.assets[].id). */
+  imageAssetId?: string | null;
+}
+
+export interface ScriptSection {
+  id: string;
+  section: string;
+  voiceover: string;
+  onScreenText: string;
+  durationSec: number;
+  /** Evidence ids (E1…/K1…) of the objective's research. */
+  sourceIds: string[];
+  note: string;
+}
+export interface VideoScript {
+  /** Increments on every saved change; the version a client edits against. */
+  version: number;
+  sections: ScriptSection[];
+  caption: string;
+  source: 'ai' | 'manual' | 'ai-edited';
+  updatedAt: Date;
+  updatedBy: Types.ObjectId | null;
+  versions: Array<{ number: number; at: Date; by: Types.ObjectId | null; reason: string; sections: ScriptSection[] }>;
+}
+/** UGC video data (Phase 6): the creator brief, the selected footage clips and the circular-frame composition. */
+export interface UgcBriefRecord {
+  version: number;
+  brief: Record<string, unknown>;
+  source: 'ai' | 'manual' | 'ai-edited';
+  updatedAt: Date;
+  updatedBy: Types.ObjectId | null;
+  versions: Array<{ number: number; at: Date; by: Types.ObjectId | null; reason: string; brief: Record<string, unknown> }>;
+}
+export interface UgcCrop { x: number; y: number; zoom: number; size: number }
+export interface UgcSceneRecord {
+  id: string;
+  kind: 'CREATOR' | 'GRAPHIC' | 'END_CARD';
+  durationSec: number;
+  clipIndex: number | null;
+  clipOffsetSec: number;
+  crop: UgcCrop;
+  muted: boolean;
+  volume: number;
+  headline: string;
+  body: string;
+  keyPoints: string[];
+  caption: string;
+  cta: string;
+  background: string;
+  graphic: string;
+  entry: string;
+  exit: string;
+  textAnimation: string;
+  transition: string;
+  sourceIds: string[];
+  imageAssetId: string | null;
+}
+export interface UgcData {
+  brief: UgcBriefRecord | null;
+  clips: Array<{ footageId: string; startSec: number; endSec: number; label: string }>;
+  clipsUpdatedAt: Date | null;
+  composition: { version: number; scenes: UgcSceneRecord[]; updatedAt: Date; updatedBy: Types.ObjectId | null; versions: Array<{ number: number; at: Date; by: Types.ObjectId | null; reason: string; scenes: UgcSceneRecord[] }> } | null;
+}
+
+export interface VideoAsset {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  storageKey: string;
+  source: string;
+  license: string;
+  uploadedBy: Types.ObjectId | null;
+  uploadedAt: Date;
+}
+export interface VideoPublicationPrep {
+  destination: string;
+  caption: string;
+  description: string;
+  cta: string;
+  hashtags: string[];
+  thumbnailAssetId: string | null;
+  scheduledDate: string | null;
+  renderIndex: number | null;
+  updatedAt: Date;
+}
+export interface VideoPublication {
+  destination: string;
+  url: string | null;
+  publishedAt: string | null;
+  note: string | null;
+  recordedAt: Date;
+  recordedBy: Types.ObjectId | null;
+  renderIndex: number | null;
 }
 
 export interface VideoPlan {
@@ -138,6 +236,19 @@ export interface VideoProject {
   generation: { taskId: Types.ObjectId | null; provider: string | null; model: string | null; generatedAt: Date | null; error: string | null } | null;
   renders: VideoRender[];
   review: Array<{ action: string; note: string | null; by: Types.ObjectId | null; at: Date; checklist: string[] }>;
+  /** Phase 5: the objective this video belongs to (null for videos made in Video Production directly). */
+  objectiveLink: { objectiveId: Types.ObjectId; stepId: string } | null;
+  script: VideoScript | null;
+  /** Phase 6: present on UGC videos (creator brief, clips, composition). Null for organic videos. */
+  ugc: UgcData | null;
+  assets: VideoAsset[];
+  compositionId: string;
+  /** SOP QA items a reviewer has confirmed (approval needs all of them). */
+  qaConfirmed: string[];
+  publicationPrep: VideoPublicationPrep | null;
+  publications: VideoPublication[];
+  /** The Content Library entry that represents this video (one per video). */
+  libraryItemId: Types.ObjectId | null;
   ownerId: Types.ObjectId;
   version: number;
   createdAt: Date;
@@ -161,6 +272,15 @@ const projectSchema = createSchema<VideoProject>(
     generation: { type: Schema.Types.Mixed, default: null },
     renders: { type: Schema.Types.Mixed, default: () => [] },
     review: { type: Schema.Types.Mixed, default: () => [] },
+    objectiveLink: { type: new Schema({ objectiveId: { type: Schema.Types.ObjectId, required: true }, stepId: { type: String, required: true } }, { _id: false }), default: null },
+    script: { type: Schema.Types.Mixed, default: null },
+    ugc: { type: Schema.Types.Mixed, default: null },
+    assets: { type: Schema.Types.Mixed, default: () => [] },
+    compositionId: { type: String, default: 'SopVideo' },
+    qaConfirmed: { type: [String], default: [] },
+    publicationPrep: { type: Schema.Types.Mixed, default: null },
+    publications: { type: Schema.Types.Mixed, default: () => [] },
+    libraryItemId: { type: Schema.Types.ObjectId, default: null },
     ownerId: { type: Schema.Types.ObjectId, required: true },
     version: { type: Number, default: 0 },
   },
@@ -169,4 +289,5 @@ const projectSchema = createSchema<VideoProject>(
 projectSchema.plugin(tenantGuardPlugin);
 projectSchema.index({ organizationId: 1, updatedAt: -1 });
 projectSchema.index({ organizationId: 1, status: 1 });
+projectSchema.index({ organizationId: 1, 'objectiveLink.objectiveId': 1 });
 export const VideoProjectModel = model<VideoProject>('VideoProject', projectSchema);

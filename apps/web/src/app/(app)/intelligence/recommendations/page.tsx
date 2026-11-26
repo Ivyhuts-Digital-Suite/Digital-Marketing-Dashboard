@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { LoadingState } from '@/components/ui/states';
-import { RecommendationsPage } from '@/features/ai/analytics';
+import { RecommendationsPage } from '@/features/ai/recommendations';
 
 export const metadata: Metadata = { title: 'Recommendations' };
 

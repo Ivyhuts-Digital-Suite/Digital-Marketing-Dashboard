@@ -47,7 +47,7 @@ export interface RequestOptions {
   organizationId?: string | null;
   signal?: AbortSignal;
   /** Binary upload (for example a workbook): sent as the raw body with the file name in a header. */
-  file?: { data: Blob; contentType: string; name: string };
+  file?: { data: Blob; contentType: string; name: string; headers?: Record<string, string> };
 }
 
 async function send(path: string, options: RequestOptions): Promise<Response> {
@@ -56,6 +56,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
   if (options.file) {
     headers['Content-Type'] = options.file.contentType;
     headers['X-File-Name'] = encodeURIComponent(options.file.name);
+    for (const [k, v] of Object.entries(options.file.headers ?? {})) headers[k] = v;
   }
   if (options.organizationId) headers[ORGANIZATION_HEADER] = options.organizationId;
   try {

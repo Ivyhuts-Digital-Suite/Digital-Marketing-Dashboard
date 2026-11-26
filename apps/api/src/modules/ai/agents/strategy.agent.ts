@@ -1,18 +1,20 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { fenceUntrusted, PERMISSIONS } from '@mp/shared';
+import { ASSUMPTION_STATES, CONFIDENCE_LEVELS, fenceUntrusted, PERMISSIONS, STRATEGY_INSIGHT_LAYERS, STRATEGY_PRIORITIES, type ConfidenceLevel } from '@mp/shared';
 import { objectIdSchema, strategyCreateSchema } from '@mp/validators';
 import { evidenceFromContext, type EvidenceItem } from '../context/context.service';
 import { ResearchReportModel, StrategyModel, type Strategy } from '../models/documents.models';
 import { AiProviderError } from '../providers/types';
 import { crmScopeOf, documentAccess } from '../runtime/tenant';
-import { brainForPrompt, type AgentDefinition, type AgentOutput, type AgentServices } from './agent';
+import { autoStatus, brainForPrompt, type AgentDefinition, type AgentOutput, type AgentServices } from './agent';
 import type { AgentRun } from '../runtime/agent-run';
 import type { AiTaskKind } from '@mp/shared';
 import type { AppContext } from '../../../app-context';
 import { intelligenceEvidence } from '../../intelligence/strategy-evidence';
+import { StrategyAssessmentModel } from '../../intelligence/strategise/assessment.model';
 
 const txt = (max: number) => z.string().max(max);
+const NL = String.fromCharCode(10);
 export const strategyOutputSchema = z.object({
   executiveSummary: txt(2500).min(10),
   businessObjective: txt(1500),
@@ -41,13 +43,56 @@ export const strategyOutputSchema = z.object({
   socialRecommendations: z.array(z.object({ idea: txt(300), platform: txt(60), format: txt(60) })).max(8).default([]),
   seoStrategy: z.object({ focusTopics: z.array(txt(160)).max(10), keywordThemes: z.array(txt(160)).max(10), contentGaps: z.array(txt(300)).max(8), notes: txt(1200) }).default({ focusTopics: [], keywordThemes: [], contentGaps: [], notes: '' }),
   reasoning: txt(3000).default(''),
+  // Strategise: a strategy is a coordinated direction with prioritised initiatives, not a list of tips.
+  priority: z.enum(STRATEGY_PRIORITIES).default('MEDIUM'),
+  initiatives: z
+    .array(
+      z.object({
+        id: txt(200),
+        title: txt(160),
+        objective: txt(400),
+        priority: z.enum(STRATEGY_PRIORITIES),
+        rationale: txt(600),
+        channels: z.array(txt(80)).max(6),
+        kpis: z.array(txt(160)).max(5),
+        dependencies: z.array(txt(200)).max(5),
+        phase: txt(80),
+        evidenceIds: z.array(z.string().max(100)).max(8),
+        recommendationRefIds: z.array(z.string().max(24)).max(8),
+      }),
+    )
+    .max(8)
+    .default([]),
+  roadmap: z.array(z.object({ phase: txt(80), timeframe: txt(80), focus: txt(400), initiativeIds: z.array(txt(24)).max(8) })).max(6).default([]),
+  keyInsights: z.array(z.object({ text: txt(500), layer: z.enum(STRATEGY_INSIGHT_LAYERS), evidenceIds: z.array(z.string().max(100)).max(6) })).max(12).default([]),
+  confidence: z.object({ level: z.enum(CONFIDENCE_LEVELS), rationale: txt(600) }).default({ level: 'LOW', rationale: '' }),
+  limitations: z.array(txt(400)).max(8).default([]),
+  /** Revisions only: what changed against the previous version and the evidence for each change. */
+  changeSummary: z.object({ changes: z.array(txt(300)).max(10), reasons: z.array(txt(300)).max(10), evidenceIds: z.array(z.string().max(100)).max(10) }).default({ changes: [], reasons: [], evidenceIds: [] }),
+  /** Revisions only: which assumptions of the previous version the new evidence supports or contradicts. */
+  assumptionChecks: z.array(z.object({ assumption: txt(300), status: z.enum(ASSUMPTION_STATES), note: txt(400), evidenceIds: z.array(z.string().max(100)).max(6) })).max(10).default([]),
 });
 type StrategyOutput = z.output<typeof strategyOutputSchema>;
 
-export const strategyRevisionInputSchema = z.object({ strategyId: objectIdSchema, instructions: z.string().min(3).max(2000) }).strict();
+export const strategyRevisionInputSchema = z.object({ strategyId: objectIdSchema, instructions: z.string().min(3).max(2000), origin: z.enum(['AUTO', 'MANUAL']).optional(), assessmentId: objectIdSchema.optional(), limitations: z.array(z.string().max(300)).max(8).optional() }).strict();
 
 /** Keeps only citations that exist and stores the cited evidence (values come from data). */
-export function finalizeStrategy(out: StrategyOutput, evidence: EvidenceItem[]) {
+export interface FinalizeOptions {
+  /** Evidence id (P…) to the stored approved recommendation it stands for. */
+  recommendationRefs?: Record<string, string>;
+  /** True when the strategy revises an earlier one (change summary and assumption checks are kept). */
+  revision?: boolean;
+  /** Limits the evidence assessment found; they are always disclosed in the strategy. */
+  limitations?: string[];
+  /** The evidence assessment found only thin evidence, so confidence cannot be high. */
+  limited?: boolean;
+}
+
+const CONFIDENCE_RANK: Record<ConfidenceLevel, number> = { LOW: 0, MEDIUM: 1, HIGH: 2 };
+/** Your own data, analysis and research can support a claim; competitor or trend evidence alone cannot make a strategy high confidence. */
+const DATA_BACKED = /^(E|F|N|R)\d+$/;
+
+export function finalizeStrategy(out: StrategyOutput, evidence: EvidenceItem[], opts: FinalizeOptions = {}) {
   const known = new Map(evidence.map((e) => [e.id, e]));
   const cited = new Set<string>();
   const keep = (ids: string[]) => ids.filter((id) => known.has(id) && cited.add(id));
@@ -81,8 +126,44 @@ export function finalizeStrategy(out: StrategyOutput, evidence: EvidenceItem[]) 
     seoStrategy: out.seoStrategy,
     reasoning: out.reasoning,
   };
+  // Initiatives: citations must exist, recommendation links must point to stored approved recommendations.
+  const refs = opts.recommendationRefs ?? {};
+  const seen = new Set<string>();
+  const initiatives = out.initiatives.map((i, n) => {
+    let id = i.id && !seen.has(i.id) ? i.id : `I${n + 1}`;
+    while (seen.has(id)) id = `${id}x`;
+    seen.add(id);
+    const recommendationIds = [...new Set(i.recommendationRefIds.map((r) => refs[r]).filter((x): x is string => Boolean(x)))];
+    return { id, title: i.title, objective: i.objective, priority: i.priority, rationale: i.rationale, channels: i.channels, kpis: i.kpis, dependencies: i.dependencies, phase: i.phase, evidenceIds: keep(i.evidenceIds), recommendationIds };
+  });
+  const roadmap = out.roadmap.map((r) => ({ ...r, initiativeIds: r.initiativeIds.filter((id) => seen.has(id)) }));
+  // A statement may be called verified only when it cites real evidence; otherwise it is downgraded, never kept.
+  const keyInsights = out.keyInsights.map((k) => {
+    const evidenceIds = keep(k.evidenceIds);
+    const layer = k.layer === 'VERIFIED' && evidenceIds.length === 0 ? ('HYPOTHESIS' as const) : k.layer;
+    return { text: k.text, layer, evidenceIds };
+  });
+  const assumptionChecks = opts.revision ? out.assumptionChecks.map((a) => ({ ...a, evidenceIds: keep(a.evidenceIds), status: a.status !== 'UNCERTAIN' && keep(a.evidenceIds).length === 0 ? ('UNCERTAIN' as const) : a.status })) : [];
+  const changeSummary = opts.revision ? { ...out.changeSummary, evidenceIds: keep(out.changeSummary.evidenceIds) } : { changes: [], reasons: [], evidenceIds: [] };
+
   // Collected after every section's citations were checked.
-  return { ...result, evidence: [...cited].map((id) => known.get(id)!) };
+  const citedEvidence = [...cited].map((id) => known.get(id)!);
+  const dataBacked = citedEvidence.filter((e) => DATA_BACKED.test(e.id)).length;
+  const cap: ConfidenceLevel = citedEvidence.length >= 6 && dataBacked >= 3 && !opts.limited ? 'HIGH' : citedEvidence.length >= 3 && dataBacked >= 1 ? 'MEDIUM' : 'LOW';
+  const level = CONFIDENCE_RANK[out.confidence.level] <= CONFIDENCE_RANK[cap] ? out.confidence.level : cap;
+  const limitations = [...new Set([...(opts.limitations ?? []), ...out.limitations])].slice(0, 12);
+  return {
+    ...result,
+    evidence: citedEvidence,
+    priority: out.priority,
+    initiatives,
+    roadmap,
+    keyInsights,
+    confidence: { level, rationale: out.confidence.rationale },
+    limitations,
+    changeSummary,
+    assumptionChecks,
+  };
 }
 
 /**
@@ -100,7 +181,7 @@ export const strategyAgent: AgentDefinition = {
     STRATEGY: { permissions: [PERMISSIONS.AI_USE, PERMISSIONS.AI_STRATEGY_MANAGE], usesModel: true, inputSchema: strategyCreateSchema },
     STRATEGY_REVISION: { permissions: [PERMISSIONS.AI_USE, PERMISSIONS.AI_STRATEGY_MANAGE], usesModel: true, inputSchema: strategyRevisionInputSchema },
   },
-  allowedTools: ['get_marketing_brain', 'get_performance_summary', 'get_campaign_performance', 'get_crm_summary', 'get_pipeline_summary', 'get_revenue_attribution', 'search_research', 'get_approved_strategies'],
+  allowedTools: ['get_marketing_brain', 'get_performance_summary', 'get_campaign_performance', 'get_crm_summary', 'get_pipeline_summary', 'get_revenue_attribution', 'search_research', 'get_approved_strategies', 'get_competitor_intelligence'],
   outputSchemas: ['strategy'],
   limits: { maxOutputTokens: 8_000, maxToolRounds: 2, estimatedCalls: 4, estimatedInputTokens: 20_000 },
 
@@ -125,7 +206,7 @@ async function runStrategy(ctx: AppContext | null, run: AgentRun, kind: AiTaskKi
     if (!previous) throw new AiProviderError('PERMISSION', 'The strategy to revise was not found');
     const prev = previous.inputs as Record<string, unknown>;
     const pick = (k: string) => (prev[k] === null || prev[k] === undefined ? {} : { [k]: prev[k] });
-    input = strategyCreateSchema.parse({ title: previous.title, ...pick('objective'), ...pick('audience'), ...pick('channels'), ...pick('horizonMonths'), ...pick('budgetNote'), ...pick('researchIds') });
+    input = strategyCreateSchema.parse({ title: previous.title, ...pick('objective'), ...pick('audience'), ...pick('channels'), ...pick('horizonMonths'), ...pick('budgetNote'), ...pick('researchIds'), ...(r.origin && { origin: r.origin }), ...(r.assessmentId && { assessmentId: r.assessmentId }), ...(r.limitations?.length && { limitations: r.limitations }) });
     instructions = r.instructions;
   } else input = strategyCreateSchema.parse(rawInput);
 
@@ -141,7 +222,7 @@ async function runStrategy(ctx: AppContext | null, run: AgentRun, kind: AiTaskKi
       evidence.push({ id: `R${evidence.filter((e) => e.id.startsWith('R')).length + 1}`, label: `Research: ${r.topic}`, value: f.claim, source: src ? `${src.domain} (${src.url})` : 'Organization profile' });
     }
   }
-  const intel = ctx ? await intelligenceEvidence(ctx, run.actor) : { evidence: [], notes: [] };
+  const intel = ctx ? await intelligenceEvidence(ctx, run.actor) : { evidence: [], notes: [], refs: {} as Record<string, string> };
   evidence.push(...intel.evidence);
   const brain = await brainForPrompt(run);
   const evidenceBlock = evidence.length ? evidence.map((e) => `${e.id}: ${e.label} = ${e.value} [${e.source}]`).join('\n') : 'No performance or CRM evidence is available.';
@@ -155,6 +236,7 @@ async function runStrategy(ctx: AppContext | null, run: AgentRun, kind: AiTaskKi
     input.budgetNote ? `Budget note: ${fenceUntrusted('budget', input.budgetNote, run.boundary, 500).text}` : '',
     `Marketing Brain:\n${brain.text}`,
     `Evidence (cite ids; values are from the organization's data):\n${fenceUntrusted('evidence', evidenceBlock, run.boundary, 20_000).text}`,
+    input.limitations?.length ? `Evidence limits you must disclose in the strategy (limitations) and respect in every claim:${NL}${fenceUntrusted('limits', input.limitations.map((l) => `- ${l}`).join(NL), run.boundary, 2500).text}` : '',
     ...context.notes.map((n) => `Note: ${n}`),
     ...intel.notes.map((n) => `Note: ${n}`),
   ]
@@ -179,12 +261,20 @@ async function runStrategy(ctx: AppContext | null, run: AgentRun, kind: AiTaskKi
       '- historicalPerformance must use F/E evidence; competitorAnalysis only K evidence (say so when there is none); industryOpportunities cite T or R evidence.',
       '- contentPillars, video, social and SEO recommendations must follow from the positioning, audiences and opportunities, and explain why. Never guarantee outcomes; do not invent search volumes or rankings.',
       '- reasoning: explain in plain business language why this strategy fits the evidence, and what remains uncertain.',
+      '- Evidence prefixes also include N = what the Analyse stage observed (computed from your own data) and P = recommendations a member already approved.',
+      '- A strategy is a coordinated direction, not a list of tips. Write 3 to 6 initiatives, each with a priority (HIGH/MEDIUM/LOW), the objective it serves, rationale, channels, KPIs it should move, dependencies and a phase. Cite evidence ids on every initiative. Use short ids I1, I2… and reference them in the roadmap, which orders initiatives into phases.',
+      '- Group approved recommendations (P ids) under the initiative they belong to using recommendationRefIds. Do not turn each recommendation into its own initiative. Leave recommendationRefIds empty when none fits.',
+      '- keyInsights: each statement is labelled VERIFIED (computed from cited data), INTERPRETATION (your reading of cited data), HYPOTHESIS (a possible cause or opportunity to test) or ASSUMPTION (something you rely on without evidence). Only VERIFIED statements may be stated as fact, and they must cite evidence. Never present correlation as proven cause.',
+      '- If there is no paid advertising history, do not invent performance, benchmarks or budgets: base channel and message direction on research, competitors, trends and the business context, and say so in limitations.',
+      '- Competitor ads show what competitors say, not what works. Never call a competitor message effective or successful, and never infer their spend, reach or results. Use competitor evidence only for differentiation, and never to copy.',
+      '- Give an overall priority, a confidence level with a rationale that names what limits it, and limitations that state what the strategy could not use. Expected outcomes are hypotheses or estimates, never guarantees.',
+      previous ? '- This is a revision. Fill changeSummary (what changed against the previous version and why, citing evidence) and assumptionChecks (for each assumption of the previous version, VALIDATED or INVALIDATED only when new cited evidence supports it, otherwise UNCERTAIN). Do not silently drop approved direction: say what you changed and why.' : '- This is a first version: leave changeSummary and assumptionChecks empty.',
     ].join('\n'),
   ]
     .filter(Boolean)
     .join('\n\n');
   const output = await run.structured(system, prompt, strategyOutputSchema, 'strategy');
-  const content = finalizeStrategy(output, evidence);
+  const content = finalizeStrategy(output, evidence, { recommendationRefs: intel.refs, revision: Boolean(previous), ...(input.limitations?.length && { limitations: input.limitations, limited: true }) });
 
   await run.progress('saving', 90);
   const _id = new Types.ObjectId();
@@ -193,7 +283,8 @@ async function runStrategy(ctx: AppContext | null, run: AgentRun, kind: AiTaskKi
     {
       _id,
       organizationId: org,
-      status: 'DRAFT',
+      // Automatically generated strategies go straight to review; a member's draft starts as a draft.
+      status: input.origin === 'AUTO' ? ('PENDING_REVIEW' as const) : autoStatus(meta.requestedBy),
       crmScope: previous && previous.crmScope === 'ORG' ? 'ORG' : crmScope,
       createdBy: meta.requestedBy,
       taskId: meta.taskId,
@@ -206,6 +297,8 @@ async function runStrategy(ctx: AppContext | null, run: AgentRun, kind: AiTaskKi
       content,
     },
   ]);
+  // Link and release the assessment that started this generation, so the next one may begin.
+  if (input.assessmentId) await StrategyAssessmentModel.updateOne({ _id: new Types.ObjectId(input.assessmentId), organizationId: org }, { $set: { strategyId: _id, activeKey: null } });
   return { ref: { type: 'Strategy', id: _id }, crmScope };
 }
 

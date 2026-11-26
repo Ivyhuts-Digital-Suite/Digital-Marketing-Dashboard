@@ -60,6 +60,15 @@ export async function runServiceTest(svc: ServiceConfigService, cfg: ResolvedSer
       const body = (await res.json().catch(() => ({}))) as { error?: { code?: number } };
       return fail(body.error?.code === 190 || res.status === 401 ? 'AUTH' : http(res.status), body.error?.code === 190 ? 'The token is invalid or expired.' : 'The Ad Library rejected the request (identity verification may be required).');
     }
+    case 'ivyhutsInsight': {
+      await assertPublicHttpUrl(cfg.values.baseUrl!, svc.deps.config.isProduction);
+      const res = await fetchImpl(new URL('/api/search-data', cfg.values.baseUrl!).toString(), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000), redirect: 'error' }).catch(() => null);
+      if (!res) return fail('UNAVAILABLE', 'The Ivyhuts website could not be reached.');
+      if (!res.ok) return fail(http(res.status), 'The website answered, but not with the location data (check the address).');
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { countries?: unknown[]; cities?: unknown[]; universities?: unknown[] } } | null;
+      if (body?.ok && Array.isArray(body.data?.countries)) return { ok: true, message: `The website answered with ${body.data!.countries!.length} countries, ${body.data!.cities?.length ?? 0} cities and ${body.data!.universities?.length ?? 0} universities.`, category: null };
+      return fail('INVALID_REQUEST', 'The address responded, but not with the Ivyhuts location data.');
+    }
     case 'image': {
       const key = cfg.secrets.apiKey ?? (await svc.resolve(cfg.organizationId, 'ai.openai'))?.secrets.apiKey;
       if (!key) return fail('NOT_CONFIGURED', 'No API key: save an image key or the OpenAI key.');

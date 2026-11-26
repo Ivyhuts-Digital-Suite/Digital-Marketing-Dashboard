@@ -1,9 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, LineChart, Lightbulb } from 'lucide-react';
+import { ArrowLeft, LineChart } from 'lucide-react';
 import { useState } from 'react';
-import { DOCUMENT_STATUS_LABELS, RECOMMENDATION_CATEGORY_LABELS, type DocumentStatus } from '@mp/shared';
 import type { AiPage, AnalysisReportDto, RecommendationDto } from '@mp/types';
 import { useWorkspace } from '@/lib/session';
 import { PageContainer, PageHeader } from '@/components/layout/page';
@@ -13,7 +12,7 @@ import { Alert, Badge, Card, CardHeader } from '@/components/ui/primitives';
 import { EmptyState, ErrorState, LoadingState, TableSkeleton } from '@/components/ui/states';
 import { dateTimeShort, errorMessage, todayIso } from '@/features/crm/presentation';
 import { useAi, useAiMutation } from './api';
-import { AiNoAccess, AiTabs, ConfidenceBadge, GenerationMeta, ProviderNotice, SectionList, StatusBadge, TaskProgress, useAgentAvailable } from './shared';
+import { AiNoAccess, AiTabs, ConfidenceBadge, GenerationMeta, ProviderNotice, RecommendationStatusBadge, SectionList, TaskProgress, useAgentAvailable } from './shared';
 
 const shift = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -121,84 +120,9 @@ export function AnalysisDetailPage({ id }: { id: string }) {
       {recs.data?.items.length ? (
         <Card className="mt-5">
           <CardHeader title="Recommendations from this analysis" action={<Link href="/intelligence/recommendations" className="text-sm text-primary hover:underline">Review all</Link>} />
-          <ul className="divide-y divide-border">{recs.data.items.map((r) => <li key={r.id} className="flex items-center justify-between gap-2 px-5 py-2 text-sm"><span>{r.title}</span><StatusBadge status={r.status} /></li>)}</ul>
+          <ul className="divide-y divide-border">{recs.data.items.map((r) => <li key={r.id} className="flex items-center justify-between gap-2 px-5 py-2 text-sm"><span>{r.title}</span><RecommendationStatusBadge status={r.status} /></li>)}</ul>
         </Card>
       ) : null}
-    </PageContainer>
-  );
-}
-
-const ACTIONS: Record<DocumentStatus, Array<{ action: string; label: string; review?: boolean }>> = {
-  DRAFT: [{ action: 'submit', label: 'Submit for review' }, { action: 'archive', label: 'Archive' }],
-  PENDING_REVIEW: [{ action: 'accept', label: 'Accept', review: true }, { action: 'reject', label: 'Reject', review: true }, { action: 'archive', label: 'Archive' }],
-  ACCEPTED: [{ action: 'archive', label: 'Archive' }],
-  REJECTED: [{ action: 'reopen', label: 'Reopen' }, { action: 'archive', label: 'Archive' }],
-  ARCHIVED: [],
-};
-
-function RecommendationCard({ r }: { r: RecommendationDto }) {
-  const { can } = useWorkspace();
-  const [note, setNote] = useState('');
-  const decide = useAiMutation((b: { action: string }) => ({ path: `/ai/recommendations/${r.id}/decision`, method: 'POST', body: { action: b.action, version: r.version, ...(note.trim() && { note: note.trim() }) } }));
-  const actions = ACTIONS[r.status].filter((a) => (a.review ? can('ai:recommendations_review') : can('ai:use')));
-  return (
-    <Card>
-      <CardHeader
-        title={<span className="flex flex-wrap items-center gap-2">{r.title}<StatusBadge status={r.status} /></span>}
-        description={`${RECOMMENDATION_CATEGORY_LABELS[r.category]} · ${r.priority.toLowerCase()} priority · ${r.source.label ?? 'Manual'}`}
-        action={<ConfidenceBadge level={r.confidence} />}
-      />
-      <div className="grid gap-4 px-5 py-4 lg:grid-cols-2">
-        <div className="space-y-3 text-sm">
-          <p className="whitespace-pre-wrap">{r.description}</p>
-          <div><h3 className="text-sm font-semibold">Expected benefit</h3><p>{r.expectedBenefit || 'Not stated.'}</p></div>
-          <SectionList title="Assumptions" items={r.assumptions} />
-          <SectionList title="Risks" items={r.risks} />
-        </div>
-        <div className="space-y-3">
-          <div>
-            <h3 className="text-sm font-semibold">Evidence (from your data)</h3>
-            <ul className="mt-1 space-y-1 text-sm">{r.evidence.map((e) => <li key={e.id}><span className="text-muted">{e.label}:</span> <strong className="tabular-nums">{e.value}</strong></li>)}</ul>
-          </div>
-          {r.history.length > 0 && <ol className="space-y-0.5 text-xs text-muted">{r.history.map((h, i) => <li key={i}>{dateTimeShort(h.at)} · {h.by?.name ?? 'System'}: {DOCUMENT_STATUS_LABELS[h.from]} → {DOCUMENT_STATUS_LABELS[h.to]}{h.note ? ` — “${h.note}”` : ''}</li>)}</ol>}
-          {actions.length > 0 && (
-            <div className="space-y-2 border-t border-border pt-3">
-              <Input aria-label="Review note (optional)" placeholder="Note (optional)" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
-              <div className="flex flex-wrap gap-2">{actions.map((a) => <Button key={a.action} size="sm" variant={a.action === 'accept' ? 'primary' : 'secondary'} loading={decide.isPending && decide.variables?.action === a.action} onClick={() => decide.mutate({ action: a.action })}>{a.label}</Button>)}</div>
-              <p className="text-xs text-muted">Accepting approves the proposal. It does not change campaigns, budgets, leads or deals.</p>
-              {decide.isError && <Alert tone="danger">{errorMessage(decide.error)}</Alert>}
-            </div>
-          )}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-export function RecommendationsPage() {
-  const { can } = useWorkspace();
-  const [status, setStatus] = useState<string>('PENDING_REVIEW');
-  const list = useAi<AiPage<RecommendationDto>>(`/ai/recommendations?limit=50${status ? `&status=${status}` : ''}`, 'ai:read', { keepPrevious: true });
-  if (!can('ai:read')) return <AiNoAccess title="Recommendations" />;
-  const tab = (value: string, label: string) => (
-    <button type="button" role="tab" aria-selected={status === value} onClick={() => setStatus(value)} className={`rounded-md px-3 py-1.5 text-sm font-medium ${status === value ? 'bg-surface text-foreground shadow-xs' : 'text-muted hover:text-foreground'}`}>{label}</button>
-  );
-  return (
-    <PageContainer className="max-w-350">
-      <PageHeader title="Recommendations" description="Proposals from AI agents with their evidence. Review them here; accepting never executes changes." />
-      <AiTabs />
-      <div role="tablist" aria-label="Status" className="mb-4 inline-flex flex-wrap gap-1 rounded-lg bg-surface-muted p-1">
-        {tab('PENDING_REVIEW', 'Pending review')}
-        {tab('DRAFT', 'Drafts')}
-        {tab('ACCEPTED', 'Accepted')}
-        {tab('REJECTED', 'Rejected')}
-        {tab('ARCHIVED', 'Archived')}
-      </div>
-      {list.isPending ? <Card><TableSkeleton rows={3} /></Card> : list.isError ? <Card><ErrorState error={list.error} /></Card> : !list.data.items.length ? (
-        <Card><EmptyState icon={Lightbulb} title="Nothing here" description="Recommendations appear after Analytics Intelligence runs; drafts must be submitted before review." /></Card>
-      ) : (
-        <div className="space-y-4">{list.data.items.map((r) => <RecommendationCard key={r.id} r={r} />)}</div>
-      )}
     </PageContainer>
   );
 }

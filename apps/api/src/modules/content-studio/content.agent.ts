@@ -1,4 +1,11 @@
+import { runUgcBrief, runUgcStrategy } from '../remotion/ugc-agent';
+import { runVideoScene, runVideoScript, runVideoScriptEdit, runVideoStrategy, videoStrategyInputSchema, videoSuggestionInputSchema } from '../remotion/agent';
+import { blogEditInputSchema, blogStrategyInputSchema, runBlogEdit, runBlogStrategy } from '../blogs/agent';
+import { linkedinEditInputSchema, linkedinStrategyInputSchema, runLinkedInEdit, runLinkedInStrategy } from '../linkedin/agent';
+import { metaStrategyInputSchema, runMetaStrategy } from '../meta-campaigns/agent';
+import { googleProposalInputSchema, googleStrategyInputSchema, runGoogleProposal, runGoogleStrategy } from '../google-campaigns/agent';
 import { Types } from 'mongoose';
+import { withTransaction } from '../../lib/database';
 import { z } from 'zod';
 import {
   CONTENT_FORMAT_LABELS,
@@ -99,6 +106,7 @@ const RULES = [
   'Keep platform-reported campaign metrics, CRM outcomes and external research distinct. Never claim content caused results.',
   'Respect the brand voice, messaging rules, banned phrases and audience in the context. Unverified facts must not be stated as certain.',
   'Image and video items are prompts and briefs for a designer or generator — never describe them as finished media.',
+  'Competitor intelligence items (kind COMPETITORS) are for differentiation and inspiration only: never reproduce competitor ad copy, headlines, offers, creatives, logos or claims as our own, and never present them as our facts.',
   'Label every important claim: FACT (stated in a context item), RESEARCH (sourced external research item), ANALYSIS (your reasoning from cited items), HYPOTHESIS (anything else).',
 ].join('\n');
 
@@ -134,6 +142,7 @@ function contextRequest(item: ContentItem): ContextRequest {
     strategyId: i.strategyId ?? (item.strategyId ? String(item.strategyId) : undefined),
     brief: i.brief,
     researchIds: i.researchIds,
+    researchSessionIds: (i as { researchSessionIds?: string[] }).researchSessionIds,
     reference: i.reference,
     referenceUrls: i.referenceUrls,
   };
@@ -292,13 +301,26 @@ export function contentAgentFor(ctx: AppContext): AgentDefinition {
     description: 'Writes social posts, carousels, reel scripts, stories and blog articles from the organization’s marketing intelligence.',
     purpose: 'Intelligence-grounded content drafts for human review. Never publishes, never changes campaigns or CRM records.',
     version: '1.0.0',
-    operations: { CONTENT_GENERATE: ops, CONTENT_REGENERATE: ops, CONTENT_VARIATIONS: ops, VIDEO_PLAN: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE, PERMISSIONS.MEDIA_GENERATE], usesModel: true, inputSchema: videoPlanInputSchema } },
+    operations: { GOOGLE_STRATEGY: { permissions: [PERMISSIONS.CAMPAIGNS_UPDATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: googleStrategyInputSchema }, GOOGLE_PROPOSAL: { permissions: [PERMISSIONS.CAMPAIGNS_UPDATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: googleProposalInputSchema }, META_STRATEGY: { permissions: [PERMISSIONS.CAMPAIGNS_UPDATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: metaStrategyInputSchema }, LINKEDIN_STRATEGY: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: linkedinStrategyInputSchema }, LINKEDIN_EDIT: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: linkedinEditInputSchema }, UGC_STRATEGY: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: videoStrategyInputSchema }, UGC_BRIEF: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: videoSuggestionInputSchema }, VIDEO_STRATEGY: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: videoStrategyInputSchema }, VIDEO_SCRIPT: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: videoSuggestionInputSchema }, VIDEO_SCRIPT_EDIT: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: videoSuggestionInputSchema }, VIDEO_SCENE: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: videoSuggestionInputSchema }, BLOG_STRATEGY: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: blogStrategyInputSchema }, BLOG_EDIT: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE], usesModel: true, inputSchema: blogEditInputSchema }, CONTENT_GENERATE: ops, CONTENT_REGENERATE: ops, CONTENT_VARIATIONS: ops, VIDEO_PLAN: { permissions: [PERMISSIONS.CONTENT_GENERATE, PERMISSIONS.AI_USE, PERMISSIONS.MEDIA_GENERATE], usesModel: true, inputSchema: videoPlanInputSchema } },
     allowedTools: [],
-    outputSchemas: ['content_social', 'content_blog', 'content_section', 'content_variations', 'video_plan'],
+    outputSchemas: ['google_strategy', 'google_keywords', 'google_negatives', 'google_ad', 'meta_strategy', 'linkedin_strategy', 'linkedin_edit', 'ugc_strategy', 'ugc_brief', 'video_strategy', 'video_script', 'video_script_edit', 'video_scene', 'blog_strategy', 'blog_edit', 'content_social', 'content_blog', 'content_section', 'content_variations', 'video_plan'],
     limits: { maxOutputTokens: 8_000, maxToolRounds: 0, estimatedCalls: 2, estimatedInputTokens: 14_000 },
 
-    async run(run: AgentRun, kind, rawInput) {
+    async run(run: AgentRun, kind, rawInput, _services, meta) {
       if (kind === 'VIDEO_PLAN') return runVideoPlan(ctx, run, rawInput);
+      if (kind === 'GOOGLE_STRATEGY') return runGoogleStrategy(ctx, run, rawInput, meta);
+      if (kind === 'GOOGLE_PROPOSAL') return runGoogleProposal(ctx, run, rawInput);
+      if (kind === 'META_STRATEGY') return runMetaStrategy(ctx, run, rawInput, meta);
+      if (kind === 'LINKEDIN_STRATEGY') return runLinkedInStrategy(ctx, run, rawInput, meta);
+      if (kind === 'LINKEDIN_EDIT') return runLinkedInEdit(ctx, run, rawInput);
+      if (kind === 'UGC_STRATEGY') return runUgcStrategy(ctx, run, rawInput, meta);
+      if (kind === 'UGC_BRIEF') return runUgcBrief(ctx, run, rawInput);
+      if (kind === 'VIDEO_STRATEGY') return runVideoStrategy(ctx, run, rawInput, meta);
+      if (kind === 'VIDEO_SCRIPT') return runVideoScript(ctx, run, rawInput);
+      if (kind === 'VIDEO_SCRIPT_EDIT') return runVideoScriptEdit(ctx, run, rawInput);
+      if (kind === 'VIDEO_SCENE') return runVideoScene(ctx, run, rawInput);
+      if (kind === 'BLOG_STRATEGY') return runBlogStrategy(ctx, run, rawInput, meta);
+      if (kind === 'BLOG_EDIT') return runBlogEdit(ctx, run, rawInput);
       const input = contentTaskInputSchema.parse(rawInput);
       const org = run.organizationId;
       const item = await ContentItemModel.findOne({ _id: new Types.ObjectId(input.contentId), organizationId: org }).lean<ContentItem>();
@@ -356,6 +378,9 @@ export function contentAgentFor(ctx: AppContext): AgentDefinition {
       const now = new Date();
       const previousSources = kind === 'CONTENT_GENERATE' ? [] : (item.generation?.sources ?? []);
       const mergedSources = [...previousSources.filter((p) => !sources.some((s) => s.ref === p.ref && s.label === p.label)), ...sources];
+      // One transaction: a reader polling the item must never see the generation as finished before its version
+      // and run record exist (they used to be written one after another, so a fast poll saw a half-saved result).
+      await withTransaction(async (session) => {
       const updated = await ContentItemModel.findOneAndUpdate(
         { _id: item._id, organizationId: org },
         {
@@ -368,10 +393,11 @@ export function contentAgentFor(ctx: AppContext): AgentDefinition {
           },
           $inc: { version: 1 },
         },
-        { returnDocument: 'after' },
+        { returnDocument: 'after', session },
       ).lean<ContentItem>();
-      await ContentVersionModel.create([{ organizationId: org, contentId: item._id, version: updated!.version, reason, title, body, createdBy: run.actor.userId }]);
-      await ContentGenerationRunModel.updateOne({ _id: new Types.ObjectId(input.runId), organizationId: org }, { $set: { status: 'SUCCEEDED', contextVersion: context.contextVersion, sourceKinds: [...new Set(context.items.map((c) => c.kind))] } });
+      await ContentVersionModel.create([{ organizationId: org, contentId: item._id, version: updated!.version, reason, title, body, createdBy: run.actor.userId }], { session });
+      await ContentGenerationRunModel.updateOne({ _id: new Types.ObjectId(input.runId), organizationId: org }, { $set: { status: 'SUCCEEDED', contextVersion: context.contextVersion, sourceKinds: [...new Set(context.items.map((c) => c.kind))] } }, { session });
+      });
       return { ref: { type: 'ContentItem', id: item._id }, crmScope: context.crmScope };
     },
   };

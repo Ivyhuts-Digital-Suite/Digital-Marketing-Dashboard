@@ -44,6 +44,7 @@ function ContentTable({ data, collections }: { data: Page; collections: ContentC
               <td className="max-w-sm px-4 py-2.5">
                 <Link href={`/content-studio/${i.id}`} className="block truncate font-medium text-foreground hover:text-primary hover:underline">{i.title}</Link>
                 {i.objective && <span className="block truncate text-xs text-muted">{i.objective}</span>}
+                {i.objectiveId && <Link href={`/objectives/blogs/${i.objectiveId}`} className="mt-0.5 inline-block text-xs font-medium text-primary hover:underline">Part of an objective</Link>}
                 {(i.tags.length > 0 || i.collectionIds.length > 0) && (
                   <span className="mt-1 flex flex-wrap gap-1">
                     {i.collectionIds.map((c) => collections.find((x) => x.id === c)).filter(Boolean).map((c) => <Badge key={c!.id} tone="primary">{c!.name}</Badge>)}
@@ -73,7 +74,8 @@ export function LibraryPage({ review = false }: { review?: boolean }) {
   const { can } = useWorkspace();
   const params = useSearchParams();
   const initialStatus = (CONTENT_STATUSES as readonly string[]).includes(params.get('status') ?? '') ? (params.get('status') as ContentStatus) : '';
-  const [f, setF] = useState({ q: '', status: review ? 'PENDING_REVIEW' : initialStatus, platform: '', type: '', collectionId: params.get('collectionId') ?? '', ownerId: '', tag: '', archived: 'false', sort: 'updated', page: 1 });
+  const initialPlatform = (CONTENT_PLATFORMS as readonly string[]).includes(params.get('platform') ?? '') ? (params.get('platform') as string) : '';
+  const [f, setF] = useState({ q: '', status: review ? 'PENDING_REVIEW' : initialStatus, platform: initialPlatform, type: '', collectionId: params.get('collectionId') ?? '', ownerId: '', tag: '', archived: 'false', sort: 'updated', page: 1 });
   const [manage, setManage] = useState(false);
   const collections = useCollections();
   const qs = new URLSearchParams(Object.entries({ ...f, page: String(f.page), limit: '25' }).filter(([, v]) => v !== '') as Array<[string, string]>).toString();

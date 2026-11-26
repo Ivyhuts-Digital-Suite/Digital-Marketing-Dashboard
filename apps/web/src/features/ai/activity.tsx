@@ -2,7 +2,7 @@
 
 import { Activity, Eye } from 'lucide-react';
 import { useState } from 'react';
-import { AI_AGENT_IDS, AI_AGENT_LABELS, AI_PROVIDER_LABELS, type AiAgentId } from '@mp/shared';
+import { AI_AGENT_IDS, AI_AGENT_LABELS, AI_PROVIDER_LABELS, AUTOPILOT_CADENCE_RANGE, AUTOPILOT_JOB_LABELS, AUTOPILOT_JOBS, type AiAgentId } from '@mp/shared';
 import type { AiExecutionDto, AiExecutionTraceDto, AiSettingsDto, AiUsageDto } from '@mp/types';
 import { cn } from '@/lib/cn';
 import { useWorkspace } from '@/lib/session';
@@ -198,6 +198,21 @@ function SettingsCard() {
           </table>
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.brainAutoRefresh} onChange={(e) => setDraft({ ...s, brainAutoRefresh: e.target.checked })} /> Refresh the Marketing Brain automatically</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.autopilot} onChange={(e) => setDraft({ ...s, autopilot: e.target.checked })} /> Autopilot: research, analyse and recommend automatically, then wait for my approval</label>
+        {s.autopilot && (
+          <fieldset className="rounded-lg border border-border p-3">
+            <legend className="px-1 text-sm font-medium">How often Autopilot repeats each job (hours)</legend>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {AUTOPILOT_JOBS.map((job) => (
+                <label key={job} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-muted">{AUTOPILOT_JOB_LABELS[job]}</span>
+                  <input type="number" min={AUTOPILOT_CADENCE_RANGE.min} max={AUTOPILOT_CADENCE_RANGE.max} aria-label={`${AUTOPILOT_JOB_LABELS[job]} interval in hours`} className="w-24 rounded-md border border-border bg-surface px-2 py-1 text-right tabular-nums" value={s.autopilotCadenceHours[job]} onChange={(e) => { const n = Math.round(Number(e.target.value)); if (Number.isFinite(n)) setDraft({ ...s, autopilotCadenceHours: { ...s.autopilotCadenceHours, [job]: Math.min(AUTOPILOT_CADENCE_RANGE.max, Math.max(AUTOPILOT_CADENCE_RANGE.min, n)) } }); }} />
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-muted">Defaults: analysis and optimization daily, research every 12 h, scans weekly, strategy review monthly. Evidence-based recommendations are re-checked every hour regardless.</p>
+          </fieldset>
+        )}
         <p className="text-xs text-muted">Limits: {s.limits.maxConcurrent} concurrent runs, {s.limits.maxRunsPerHour} runs/hour, {s.limits.maxOutputTokens.toLocaleString()} output tokens per response (server configuration).</p>
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
         <div className="flex justify-end gap-2">
@@ -205,7 +220,7 @@ function SettingsCard() {
           <Button loading={save.isPending} disabled={!draft} onClick={async () => {
             setMessage(null);
             try {
-              await save.mutateAsync({ budgets: s.budgets, agents: Object.fromEntries(AI_AGENT_IDS.map((id) => [id, { enabled: s.agents[id].enabled, provider: null, model: s.agents[id].model, monthlyTokens: s.agents[id].monthlyTokens }])), brainAutoRefresh: s.brainAutoRefresh, version: s.version });
+              await save.mutateAsync({ budgets: s.budgets, agents: Object.fromEntries(AI_AGENT_IDS.map((id) => [id, { enabled: s.agents[id].enabled, provider: null, model: s.agents[id].model, monthlyTokens: s.agents[id].monthlyTokens }])), brainAutoRefresh: s.brainAutoRefresh, autopilot: s.autopilot, autopilotCadenceHours: s.autopilotCadenceHours, version: s.version });
               setDraft(null);
               setMessage({ tone: 'success', text: 'AI settings saved.' });
             } catch (e) {

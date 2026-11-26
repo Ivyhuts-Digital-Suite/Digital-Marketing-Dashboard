@@ -114,7 +114,7 @@ export function toRenderProps(plan: VideoPlan, sop: Sop) {
       data: s.data,
       source: s.source,
       caption: s.caption,
-      imageSrc: null,
+      imageSrc: null as string | null,
     })),
   };
 }

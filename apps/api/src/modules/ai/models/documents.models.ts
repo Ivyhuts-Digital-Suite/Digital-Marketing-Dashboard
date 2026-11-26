@@ -5,6 +5,10 @@ import {
   CRM_SCOPES,
   DOCUMENT_STATUSES,
   PRIORITIES,
+  FINDING_CLASSES,
+  RECOMMENDATION_STATUSES,
+  type FindingClass,
+  type RecommendationStatus,
   RECOMMENDATION_CATEGORIES,
   RESEARCH_MODES,
   RESEARCH_TYPES,
@@ -34,8 +38,8 @@ const metaSchema = new Schema<GenerationMeta>(
 );
 
 export interface ReviewEntry {
-  from: DocumentStatus;
-  to: DocumentStatus;
+  from: RecommendationStatus;
+  to: RecommendationStatus;
   by: Types.ObjectId | null;
   at: Date;
   note: string | null;
@@ -126,6 +130,8 @@ export interface Strategy extends DocBase {
   content: Record<string, unknown>;
   /** Set when intelligence it was built on changed (M13). The strategy itself is never rewritten. */
   outdated: OutdatedMarker | null;
+  /** The approved revision that replaced this one. The superseded strategy and its approval record are kept. */
+  supersededById?: Types.ObjectId | null;
 }
 
 export interface OutdatedMarker {
@@ -143,6 +149,7 @@ const strategySchema = createSchema<Strategy>({
   inputs: { type: Schema.Types.Mixed, default: () => ({}) },
   content: { type: Schema.Types.Mixed, required: true },
   outdated: { type: outdatedSchema, default: null },
+  supersededById: { type: Schema.Types.ObjectId, default: null },
 });
 strategySchema.plugin(tenantGuardPlugin);
 strategySchema.index({ organizationId: 1, status: 1, createdAt: -1 });
@@ -177,11 +184,27 @@ export interface Recommendation {
   _id: Types.ObjectId;
   organizationId: Types.ObjectId;
   agentId: AiAgentId;
-  source: { type: 'ANALYSIS' | 'STRATEGY' | 'MANUAL'; id: Types.ObjectId | null; label: string | null };
+  source: { type: 'ANALYSIS' | 'STRATEGY' | 'MANUAL' | 'INTELLIGENCE'; id: Types.ObjectId | null; label: string | null };
   crmScope: CrmScope;
   createdBy: Types.ObjectId | null;
   title: string;
   description: string;
+  /** The specific thing to do (imperative, one sentence). */
+  proposedAction: string;
+  /** The business objective it serves. */
+  businessObjective: string;
+  /** Where in the product the person acts on it (existing workflows only). */
+  nextAction: { label: string; href: string } | null;
+  /** How to carry it out, in a few plain sentences. Empty for older recommendations. */
+  approach?: string;
+  /** Campaigns, competitors, trends or content the recommendation is about. */
+  related: Array<{ type: 'CAMPAIGN' | 'COMPETITOR' | 'TREND' | 'CONTENT' | 'AUDIENCE'; id: string | null; name: string }>;
+  /** How the underlying finding is supported (your data / sourced / interpretation / hypothesis). */
+  findingClass: FindingClass;
+  /** Stable identity of the finding; one active recommendation per key (null for manual / AI-analysis ones). */
+  dedupeKey: string | null;
+  /** When the system last re-confirmed the evidence. */
+  evidenceCheckedAt: Date | null;
   category: RecommendationCategory;
   priority: RecommendationPriority;
   evidence: Array<{ id: string; label: string; value: string; source: string }>;
@@ -189,7 +212,7 @@ export interface Recommendation {
   assumptions: string[];
   risks: string[];
   confidence: ConfidenceLevel;
-  status: DocumentStatus;
+  status: RecommendationStatus;
   reviewBy: Date | null;
   history: ReviewEntry[];
   version: number;
@@ -200,11 +223,19 @@ export interface Recommendation {
 const recommendationSchema = createSchema<Recommendation>({
   organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true },
   agentId: { type: String, enum: AI_AGENT_IDS, required: true },
-  source: { type: new Schema({ type: { type: String, enum: ['ANALYSIS', 'STRATEGY', 'MANUAL'] }, id: { type: Schema.Types.ObjectId, default: null }, label: { type: String, default: null } }, { _id: false }), required: true },
+  source: { type: new Schema({ type: { type: String, enum: ['ANALYSIS', 'STRATEGY', 'MANUAL', 'INTELLIGENCE'] }, id: { type: Schema.Types.ObjectId, default: null }, label: { type: String, default: null } }, { _id: false }), required: true },
   crmScope: { type: String, enum: CRM_SCOPES, default: 'NONE' as const },
   createdBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   title: { type: String, required: true, maxlength: 200 },
   description: { type: String, required: true, maxlength: 4000 },
+  proposedAction: { type: String, default: '', maxlength: 600 },
+  businessObjective: { type: String, default: '', maxlength: 600 },
+  nextAction: { type: new Schema({ label: String, href: String }, { _id: false }), default: null },
+  approach: { type: String, default: '', maxlength: 1500 },
+  related: { type: Schema.Types.Mixed, default: () => [] },
+  findingClass: { type: String, enum: FINDING_CLASSES, default: 'INTERPRETATION' as const },
+  dedupeKey: { type: String, default: null, maxlength: 300 },
+  evidenceCheckedAt: { type: Date, default: null },
   category: { type: String, enum: RECOMMENDATION_CATEGORIES, required: true },
   priority: { type: String, enum: PRIORITIES, required: true },
   evidence: { type: Schema.Types.Mixed, default: () => [] },
@@ -212,7 +243,7 @@ const recommendationSchema = createSchema<Recommendation>({
   assumptions: { type: [String], default: [] },
   risks: { type: [String], default: [] },
   confidence: { type: String, enum: CONFIDENCE_LEVELS, required: true },
-  status: { type: String, enum: DOCUMENT_STATUSES, default: 'DRAFT' as const },
+  status: { type: String, enum: RECOMMENDATION_STATUSES, default: 'DRAFT' as const },
   reviewBy: { type: Date, default: null },
   history: { type: [reviewSchema], default: [] },
   version: { type: Number, default: 0 },
@@ -220,4 +251,5 @@ const recommendationSchema = createSchema<Recommendation>({
 recommendationSchema.plugin(tenantGuardPlugin);
 recommendationSchema.index({ organizationId: 1, status: 1, createdAt: -1 });
 recommendationSchema.index({ organizationId: 1, 'source.id': 1 });
+recommendationSchema.index({ organizationId: 1, dedupeKey: 1, status: 1 });
 export const RecommendationModel = model<Recommendation>('Recommendation', recommendationSchema);

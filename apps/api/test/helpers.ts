@@ -85,7 +85,7 @@ export function buildIntegrationContext(
 
 /** Large limits so suites are not throttled; rate-limit tests build their own app. */
 export const RELAXED_LIMITS: AppOptions = {
-  rateLimits: { globalPerMinute: 100_000, authPer15Minutes: 100_000, refreshPer15Minutes: 100_000 },
+  rateLimits: { globalPerMinute: 100_000, authPer15Minutes: 100_000, refreshPer15Minutes: 100_000, researchRunsPerMinute: 100_000, blogAiPerMinute: 100_000, remotionRenderPerMinute: 100_000, ugcUploadPerMinute: 100_000, linkedinExportPerMinute: 100_000, metaApprovalPerMinute: 100_000 },
 };
 
 export function buildApp(ctx: AppContext = buildContext(), options: AppOptions = RELAXED_LIMITS): Express {

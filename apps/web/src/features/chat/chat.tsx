@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Bot, LoaderCircle, MessageSquare, Send, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { CHAT_CLAIM_LABELS, CHAT_LIMITS, type ChatClaimKind } from '@mp/shared';
@@ -70,7 +71,9 @@ function Answer({ m, onFollowUp }: { m: ChatMessageDto; onFollowUp: (q: string) 
 export function ChatPage() {
   const { can } = useWorkspace();
   const [selected, setSelected] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  // A page can hand over a question (?ask=). It only fills the box: the person reads it and chooses to send.
+  const asked = useSearchParams().get('ask');
+  const [draft, setDraft] = useState(() => (asked ? asked.slice(0, CHAT_LIMITS.maxMessageChars) : ''));
   const bottom = useRef<HTMLDivElement>(null);
   const status = useAi<AiStatusDto>('/ai/status', 'ai:read');
   const list = useAi<{ items: ChatConversationListItemDto[] }>('/chat/conversations', ['ai:read', 'ai:use']);

@@ -8,56 +8,71 @@
  * so light/dark are a token swap, never a per-component concern.
  */
 :root {
-  --background: oklch(0.985 0.002 250);
+  /* Cool, slightly teal neutrals; one calm "pulse" teal for action; a warm coral accent used sparingly for highlights. */
+  --background: oklch(0.985 0.004 200);
   --surface: oklch(1 0 0);
-  --surface-muted: oklch(0.967 0.004 250);
-  --surface-hover: oklch(0.945 0.006 250);
-  --foreground: oklch(0.21 0.02 260);
-  --muted: oklch(0.5 0.02 260);
-  --subtle: oklch(0.62 0.015 260);
-  --border: oklch(0.91 0.006 250);
-  --border-strong: oklch(0.84 0.01 250);
-  --primary: oklch(0.52 0.19 265);
-  --primary-hover: oklch(0.46 0.19 265);
+  --surface-muted: oklch(0.967 0.004 200);
+  --surface-hover: oklch(0.945 0.006 200);
+  --foreground: oklch(0.21 0.02 230);
+  --muted: oklch(0.5 0.02 230);
+  --subtle: oklch(0.54 0.015 230);
+  --border: oklch(0.91 0.006 210);
+  --border-strong: oklch(0.84 0.01 210);
+  --primary: oklch(0.5 0.12 195);
+  --primary-hover: oklch(0.44 0.12 195);
   --primary-foreground: oklch(0.99 0 0);
-  --primary-soft: oklch(0.95 0.035 265);
-  --success: oklch(0.56 0.14 155);
+  --primary-soft: oklch(0.955 0.03 195);
+  --accent: oklch(0.56 0.17 40);
+  --accent-soft: oklch(0.96 0.04 50);
+  --success: oklch(0.5 0.14 155);
   --success-soft: oklch(0.95 0.04 155);
-  --warning: oklch(0.62 0.15 70);
+  --warning: oklch(0.52 0.14 65);
   --warning-soft: oklch(0.96 0.05 85);
-  --danger: oklch(0.56 0.2 25);
+  --danger: oklch(0.52 0.2 25);
   --danger-soft: oklch(0.95 0.03 25);
-  --ring: oklch(0.6 0.17 265);
-  --chart-1: oklch(0.55 0.19 265);
+  --ring: oklch(0.58 0.12 195);
+  --chart-1: oklch(0.5 0.12 195);
   /* Platform identity (validated categorical pair: blue / orange, CVD-safe on both surfaces). */
   --chart-google: #2a78d6;
   --chart-meta: #eb6834;
+  /* Shape, depth and motion: one set, used everywhere. */
+  --radius-card: 1rem;
+  --radius-control: 0.625rem;
+  --shadow-card: 0 1px 2px oklch(0.25 0.03 230 / 0.05), 0 1px 1px oklch(0.25 0.03 230 / 0.03);
+  --shadow-raised: 0 6px 18px -6px oklch(0.25 0.04 230 / 0.16), 0 2px 4px oklch(0.25 0.03 230 / 0.05);
+  --gradient-hero: radial-gradient(120% 140% at 0% 0%, oklch(0.95 0.045 195) 0%, oklch(0.985 0.01 200) 55%, oklch(0.97 0.03 50 / 0.6) 100%);
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 .dark {
-  --background: oklch(0.16 0.01 260);
-  --surface: oklch(0.2 0.012 260);
-  --surface-muted: oklch(0.235 0.013 260);
-  --surface-hover: oklch(0.27 0.014 260);
-  --foreground: oklch(0.96 0.005 250);
-  --muted: oklch(0.72 0.015 255);
-  --subtle: oklch(0.6 0.015 255);
-  --border: oklch(0.3 0.014 260);
-  --border-strong: oklch(0.38 0.016 260);
-  --primary: oklch(0.66 0.17 265);
-  --primary-hover: oklch(0.72 0.15 265);
-  --primary-foreground: oklch(0.16 0.01 260);
-  --primary-soft: oklch(0.3 0.07 265);
-  --success: oklch(0.72 0.14 155);
+  --background: oklch(0.17 0.012 230);
+  --surface: oklch(0.21 0.014 230);
+  --surface-muted: oklch(0.245 0.014 230);
+  --surface-hover: oklch(0.28 0.016 230);
+  --foreground: oklch(0.96 0.005 220);
+  --muted: oklch(0.74 0.015 225);
+  --subtle: oklch(0.64 0.015 225);
+  --border: oklch(0.31 0.015 230);
+  --border-strong: oklch(0.39 0.017 230);
+  --primary: oklch(0.76 0.12 190);
+  --primary-hover: oklch(0.82 0.11 190);
+  --primary-foreground: oklch(0.17 0.012 230);
+  --primary-soft: oklch(0.31 0.05 195);
+  --accent: oklch(0.76 0.14 45);
+  --accent-soft: oklch(0.33 0.05 45);
+  --success: oklch(0.74 0.14 155);
   --success-soft: oklch(0.3 0.05 155);
   --warning: oklch(0.8 0.14 80);
   --warning-soft: oklch(0.32 0.05 80);
-  --danger: oklch(0.7 0.17 25);
+  --danger: oklch(0.74 0.17 25);
   --danger-soft: oklch(0.32 0.06 25);
-  --ring: oklch(0.7 0.15 265);
-  --chart-1: oklch(0.7 0.15 265);
+  --ring: oklch(0.76 0.12 190);
+  --chart-1: oklch(0.76 0.12 190);
   --chart-google: #3987e5;
   --chart-meta: #d95926;
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3);
+  --shadow-raised: 0 8px 22px -8px oklch(0 0 0 / 0.55), 0 2px 4px oklch(0 0 0 / 0.3);
+  --gradient-hero: radial-gradient(120% 140% at 0% 0%, oklch(0.3 0.06 195) 0%, oklch(0.21 0.014 230) 60%, oklch(0.27 0.05 45 / 0.5) 100%);
 }
 
 @theme inline {
@@ -74,6 +89,8 @@
   --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-soft: var(--primary-soft);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
@@ -84,6 +101,9 @@
   --color-chart-1: var(--chart-1);
   --color-chart-google: var(--chart-google);
   --color-chart-meta: var(--chart-meta);
+  --radius-card: var(--radius-card);
+  --shadow-card: var(--shadow-card);
+  --shadow-raised: var(--shadow-raised);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -118,4 +138,21 @@
   .content-prose a { color: var(--primary); text-decoration: underline; }
   .content-prose strong { font-weight: 600; }
   .content-prose em { font-style: italic; }
+}
+
+/* Shared motion and surface utilities. Motion is subtle, purposeful, and removed for people who ask for less. */
+@layer utilities {
+  .pg-hero { background: var(--gradient-hero); }
+  .pg-rise { animation: pg-rise 0.32s var(--ease) both; }
+  .pg-lift { transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease); }
+  .pg-lift:hover { transform: translateY(-1px); box-shadow: var(--shadow-raised); }
+  .pg-draw { transition: stroke-dashoffset 0.7s var(--ease), width 0.6s var(--ease); }
+}
+@keyframes pg-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .pg-lift:hover { transform: none; }
 }

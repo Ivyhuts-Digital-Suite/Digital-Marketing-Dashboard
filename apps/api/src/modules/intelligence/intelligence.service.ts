@@ -5,16 +5,15 @@ import type { CompetitorDetailDto, CompetitorDto, CompetitorSnapshotDto, Finding
 import type { CompetitorCreateInput, CompetitorUpdateInput, TrendScanCreateInput } from '@mp/validators';
 import type { AppContext } from '../../app-context';
 import { adLibraryFor, searchFor } from '../settings/runtime';
+import { adStatsByCompetitor } from './competitor-intel.service';
+import type { AdCollectionService } from './ad-collection.service';
 import { AppError, Errors } from '../../lib/errors';
 import type { AiModule } from '../ai/ai.routes';
 import { BrainItemModel } from '../ai/models/brain.models';
 import { StrategyModel } from '../ai/models/documents.models';
 import { has, type AiActor } from '../ai/runtime/tenant';
 import { ContentBriefModel } from '../content-studio/models';
-import { MetaAdLibraryClient } from './ad-library';
-import { emitIntelligenceEvent } from './events';
 import { CompetitorModel, CompetitorSnapshotModel, IntelligenceEventModel, MarketTrendModel, TrendScanModel, type Competitor, type CompetitorSnapshot, type MarketTrend, type Provenance, type TrendScan } from './models';
-import { diffSnapshots } from './scans';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -39,6 +38,7 @@ export class IntelligenceService {
     private readonly ctx: AppContext,
     private readonly ai: AiModule,
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
+    private readonly collection?: AdCollectionService,
   ) {}
 
   async status(actor: AiActor): Promise<IntelligenceStatusDto> {
@@ -57,7 +57,7 @@ export class IntelligenceService {
     return new Map(rows.map((r) => [String(r.competitorId), r]));
   }
 
-  private dto(c: Competitor, latest: CompetitorSnapshot | undefined): CompetitorDto {
+  private dto(c: Competitor, latest: CompetitorSnapshot | undefined, adStats?: CompetitorDto['adStats']): CompetitorDto {
     return {
       id: String(c._id),
       name: c.name,
@@ -70,10 +70,17 @@ export class IntelligenceService {
       markets: c.markets,
       notes: c.notes,
       status: c.status,
+      discoveryStatus: c.discoveryStatus ?? 'CONFIRMED',
+      classification: c.classification ?? 'DIRECT',
+      origin: c.origin ?? 'MANUAL',
+      discoveryReason: c.discoveryReason ?? null,
+      discoveryEvidence: c.discoveryEvidence ?? [],
+      positioning: c.positioning ?? null,
+      adStats: adStats ?? { total: 0, active: 0, newLast7Days: 0, lastCollectedAt: null },
       fromBrain: Boolean(c.brainItemId),
       lastScannedAt: iso(c.lastScannedAt),
       lastAdSyncAt: iso(c.lastAdSyncAt),
-      latest: latest ? { summary: latest.summary, capturedAt: latest.capturedAt.toISOString(), observations: latest.observations.length, ads: latest.ads.length, changes: latest.changes } : null,
+      latest: latest ? { summary: latest.summary, capturedAt: latest.capturedAt.toISOString(), observations: latest.observations.length, ads: adStats?.total ?? latest.ads.length, changes: latest.changes } : null,
       version: c.version,
       createdAt: c.createdAt.toISOString(),
     };
@@ -92,10 +99,10 @@ export class IntelligenceService {
 
   async competitors(actor: AiActor, includeArchived = false) {
     const org = actor.tenant.organizationId;
-    const rows = await CompetitorModel.find({ organizationId: org, ...(!includeArchived && { status: 'TRACKED' }) }).sort({ name: 1 }).limit(100).lean<Competitor[]>();
-    const latest = await this.latest(org, rows.map((r) => r._id));
+    const rows = await CompetitorModel.find({ organizationId: org, ...(!includeArchived && { status: 'TRACKED', discoveryStatus: { $ne: 'REJECTED' } }) }).sort({ name: 1 }).limit(100).lean<Competitor[]>();
+    const [latest, stats] = await Promise.all([this.latest(org, rows.map((r) => r._id)), adStatsByCompetitor(org, rows.map((r) => r._id))]);
     const untracked = has(actor.tenant, P.AI_READ) ? await BrainItemModel.countDocuments({ organizationId: org, kind: 'COMPETITOR', archivedAt: null, _id: { $nin: rows.map((r) => r.brainItemId).filter(Boolean) as Types.ObjectId[] } }) : 0;
-    return { items: rows.map((r) => this.dto(r, latest.get(String(r._id)))), brainCompetitorsNotTracked: untracked };
+    return { items: rows.map((r) => this.dto(r, latest.get(String(r._id)), stats.get(String(r._id)))), brainCompetitorsNotTracked: untracked };
   }
 
   async competitor(actor: AiActor, id: string): Promise<CompetitorDetailDto> {
@@ -103,7 +110,7 @@ export class IntelligenceService {
     const snaps = await CompetitorSnapshotModel.find({ organizationId: c.organizationId, competitorId: c._id }).sort({ capturedAt: -1 }).limit(20).lean<CompetitorSnapshot[]>();
     const status = await this.status(actor);
     return {
-      competitor: this.dto(c, snaps[0]),
+      competitor: this.dto(c, snaps[0], (await adStatsByCompetitor(c.organizationId, [c._id])).get(String(c._id))),
       snapshots: snaps.map((s) => this.snapshotDto(s)),
       capabilities: { webScan: status.scans, adLibrary: !status.adLibrary.available ? status.adLibrary : c.adLibraryPageIds.length ? status.adLibrary : { available: false, reason: 'Add the competitor’s Facebook page id to search the Ad Library.' } },
     };
@@ -112,11 +119,14 @@ export class IntelligenceService {
   async createCompetitor(req: Request, actor: AiActor, input: CompetitorCreateInput, brainItemId: Types.ObjectId | null = null) {
     if (!has(actor.tenant, P.INTELLIGENCE_MANAGE)) throw Errors.forbidden('You cannot manage competitors');
     const org = actor.tenant.organizationId;
-    if ((await CompetitorModel.countDocuments({ organizationId: org, status: 'TRACKED' })) >= INTELLIGENCE_LIMITS.maxCompetitors) throw Errors.conflict(`At most ${INTELLIGENCE_LIMITS.maxCompetitors} tracked competitors.`);
+    if ((await CompetitorModel.countDocuments({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED' })) >= INTELLIGENCE_LIMITS.maxCompetitors) throw Errors.conflict(`At most ${INTELLIGENCE_LIMITS.maxCompetitors} tracked competitors.`);
     const domains = [...new Set([...input.domains.map((d) => d.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')), domainOf(input.website)].filter((d): d is string => Boolean(d)))];
+    // Never create a second profile for the same business: a matching domain counts as a duplicate even under another name.
+    if (domains.length && (await CompetitorModel.exists({ organizationId: org, domains: { $in: domains } }))) throw Errors.conflict('A competitor with this website is already in your list.');
     try {
-      const [c] = await CompetitorModel.create([{ organizationId: org, ...input, website: input.website ?? null, notes: input.notes ?? null, domains, normalizedName: normalize(input.name), brainItemId, createdBy: actor.userId! }]);
+      const [c] = await CompetitorModel.create([{ organizationId: org, ...input, website: input.website ?? null, notes: input.notes ?? null, domains, normalizedName: normalize(input.name), brainItemId, origin: brainItemId ? 'BRAIN' : 'MANUAL', discoveryStatus: 'CONFIRMED', confirmedAt: new Date(), createdBy: actor.userId! }]);
       await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.INTEL_COMPETITOR_CREATE, resourceType: 'Competitor', resourceId: c!._id, metadata: { fromBrain: Boolean(brainItemId) } });
+      if (this.collection && c!.adLibraryPageIds.length && (await adLibraryFor(this.ctx, org))) await this.collection.create(c!.toObject(), 'CONFIRMATION', actor.userId ?? null).catch(() => undefined);
       return this.dto(c!.toObject(), undefined);
     } catch (error) {
       if ((error as { code?: number }).code === 11000) throw Errors.conflict('This competitor is already tracked.');
@@ -129,13 +139,23 @@ export class IntelligenceService {
     const c = await this.find(actor, id);
     const { version, ...fields } = input;
     const set: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    // Confirming or rejecting a discovered competitor also moves it in or out of the tracked list.
+    if (fields.discoveryStatus === 'CONFIRMED') Object.assign(set, { status: 'TRACKED', confirmedAt: new Date() });
+    if (fields.discoveryStatus === 'REJECTED') Object.assign(set, { status: 'ARCHIVED' });
+    if (fields.discoveryStatus === 'CONFIRMED' && c.discoveryStatus !== 'CONFIRMED' && (await CompetitorModel.countDocuments({ organizationId: c.organizationId, status: 'TRACKED', discoveryStatus: 'CONFIRMED' })) >= INTELLIGENCE_LIMITS.maxCompetitors) throw Errors.conflict(`At most ${INTELLIGENCE_LIMITS.maxCompetitors} tracked competitors.`);
+    if (fields.domains || fields.website !== undefined) {
+      const nextDomains = [...new Set([...(fields.domains ?? c.domains), domainOf(fields.website ?? c.website)].filter((d): d is string => Boolean(d)))];
+      if (nextDomains.length && (await CompetitorModel.exists({ organizationId: c.organizationId, _id: { $ne: c._id }, domains: { $in: nextDomains } }))) throw Errors.conflict('Another competitor already uses this website.');
+    }
     if (fields.name) set.normalizedName = normalize(fields.name);
     if (fields.website !== undefined || fields.domains) set.domains = [...new Set([...(fields.domains ?? c.domains), domainOf(fields.website ?? c.website)].filter((d): d is string => Boolean(d)))];
     try {
       const updated = await CompetitorModel.findOneAndUpdate({ _id: c._id, organizationId: c.organizationId, version }, { $set: set, $inc: { version: 1 } }, { returnDocument: 'after' }).lean<Competitor>();
       if (!updated) throw Errors.conflict('The competitor changed. Reload and try again.');
-      await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.INTEL_COMPETITOR_UPDATE, resourceType: 'Competitor', resourceId: c._id, metadata: { fields: Object.keys(set) } });
-      return this.dto(updated, (await this.latest(c.organizationId, [c._id])).get(String(c._id)));
+      await this.ctx.audit.recordFromRequest(req, { action: fields.discoveryStatus ? AUDIT_ACTIONS.INTEL_COMPETITOR_REVIEW : AUDIT_ACTIONS.INTEL_COMPETITOR_UPDATE, resourceType: 'Competitor', resourceId: c._id, metadata: { fields: Object.keys(set), ...(fields.discoveryStatus && { decision: fields.discoveryStatus }) } });
+      // A newly confirmed competitor is researched right away when the Ad Library is configured and a page is known.
+      if (this.collection && fields.discoveryStatus === 'CONFIRMED' && updated.adLibraryPageIds.length && (await adLibraryFor(this.ctx, c.organizationId))) await this.collection.create(updated, 'CONFIRMATION', actor.userId ?? null).catch(() => undefined);
+      return this.dto(updated, (await this.latest(c.organizationId, [c._id])).get(String(c._id)), (await adStatsByCompetitor(c.organizationId, [c._id])).get(String(c._id)));
     } catch (error) {
       if ((error as { code?: number }).code === 11000) throw Errors.conflict('Another tracked competitor has this name.');
       throw error;
@@ -155,7 +175,7 @@ export class IntelligenceService {
         continue;
       }
       const website = i.sourceUrl && /^https?:\/\//.test(i.sourceUrl) ? i.sourceUrl : undefined;
-      created.push(await this.createCompetitor(req, actor, { name: i.title.slice(0, 120), ...(website && { website }), domains: [], socialHandles: {}, adLibraryPageIds: [], adCountries: [], products: [], markets: [], ...(i.description && { notes: i.description.slice(0, 2000) }) }, i._id));
+      created.push(await this.createCompetitor(req, actor, { classification: 'DIRECT' as const, name: i.title.slice(0, 120), ...(website && { website }), domains: [], socialHandles: {}, adLibraryPageIds: [], adCountries: [], products: [], markets: [], ...(i.description && { notes: i.description.slice(0, 2000) }) }, i._id));
     }
     return { created, skipped };
   }
@@ -168,6 +188,7 @@ export class IntelligenceService {
   async scanCompetitor(req: Request, actor: AiActor, id: string) {
     const c = await this.find(actor, id);
     if (c.status !== 'TRACKED') throw Errors.conflict('Track the competitor again before scanning it.');
+    if (c.discoveryStatus === 'SUGGESTED') throw Errors.conflict('Confirm the suggested competitor before scanning it.');
     const status = await this.status(actor);
     if (!status.scans.available) throw new AppError(409, 'CONFLICT', status.scans.reason ?? 'Scans are unavailable.');
     const recent = await CompetitorSnapshotModel.findOne({ organizationId: c.organizationId, competitorId: c._id, kind: 'WEB_SCAN', capturedAt: { $gte: new Date(Date.now() - INTELLIGENCE_LIMITS.scanCacheHours * 3_600_000) } }, { _id: 1 }).lean();
@@ -180,39 +201,10 @@ export class IntelligenceService {
     return { taskId: String(task._id) };
   }
 
-  /** Meta Ad Library snapshot (deterministic; public creative text only). */
-  async syncAds(req: Request, actor: AiActor, id: string) {
-    if (!has(actor.tenant, P.INTELLIGENCE_MANAGE)) throw Errors.forbidden('You cannot sync competitor ads');
-    const c = await this.find(actor, id);
-    const cfg = await adLibraryFor(this.ctx, actor.tenant.organizationId);
-    if (!cfg) throw new AppError(409, 'CONFLICT', 'The Meta Ad Library is not configured (Settings → Integrations → Meta Ad Library).');
-    if (!c.adLibraryPageIds.length) throw Errors.badRequest('Add the competitor’s Facebook page id first.');
-    await this.assertScanQuota(actor, c._id, 'AD_LIBRARY');
-    const ads = await new MetaAdLibraryClient(cfg, this.fetchImpl).ads({ pageIds: c.adLibraryPageIds, countries: c.adCountries });
-    const capturedAt = new Date();
-    const previous = await CompetitorSnapshotModel.findOne({ organizationId: c.organizationId, competitorId: c._id, kind: 'AD_LIBRARY' }).sort({ capturedAt: -1 }).lean<CompetitorSnapshot>();
-    const changes = diffSnapshots(previous, { observations: [], sources: [], ads });
-    const active = ads.filter((a) => !a.stoppedAt).length;
-    const [snap] = await CompetitorSnapshotModel.create([
-      {
-        organizationId: c.organizationId,
-        competitorId: c._id,
-        kind: 'AD_LIBRARY' as const,
-        capturedAt,
-        summary: `${ads.length} ad(s) found in the Meta Ad Library (${active} running).`,
-        observations: [],
-        opportunities: [],
-        ads,
-        sources: [],
-        limitations: ['Meta decides Ad Library coverage: outside the EU/UK it mainly includes social-issue, electoral and political ads, so missing ads do not prove a competitor is not advertising.', 'The Ad Library does not show spend, reach or performance for commercial ads.'],
-        changes,
-        createdBy: actor.userId,
-      },
-    ]);
-    await CompetitorModel.updateOne({ _id: c._id, organizationId: c.organizationId }, { $set: { lastAdSyncAt: capturedAt } });
-    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.INTEL_AD_LIBRARY_SYNC, resourceType: 'Competitor', resourceId: c._id, metadata: { ads: ads.length } });
-    if (ads.length) await emitIntelligenceEvent(c.organizationId, 'competitor.updated', `${ads.length} ad(s) observed for ${c.name}`, { type: 'Competitor', id: String(c._id) }).catch(() => undefined);
-    return this.snapshotDto(snap!.toObject());
+  /** Starts (or resumes) a Meta Ad Library collection run. The run is queued; progress is read from the run. */
+  async syncAds(req: Request, actor: AiActor, id: string, resume = false) {
+    if (!this.collection) throw new AppError(503, 'SERVICE_UNAVAILABLE', 'Ad collection is not available.');
+    return this.collection.start(req, actor, id, { resume });
   }
 
   // ── Trends ─────────────────────────────────────────────────────────────

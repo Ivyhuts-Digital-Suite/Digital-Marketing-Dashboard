@@ -159,24 +159,38 @@ describe('competitors', () => {
     expect((await as(viewer).post(`/outdated/strategy/${sid}/clear`)).status).toBe(403);
   });
 
-  it('syncs Meta Ad Library ads deterministically without leaking the token', async () => {
+  it('collects Meta Ad Library ads in the background without leaking the token', async () => {
     const c = (await as(manager).get('/competitors')).body.data.items[0];
+    const waitRun = async (runId: string) => {
+      const until = Date.now() + 10_000;
+      for (;;) {
+        const run = (await as(manager).get(`/competitor-intel/runs?competitorId=${c.id}`)).body.data.items.find((r: { id: string }) => r.id === runId);
+        if (run && !['QUEUED', 'RUNNING'].includes(run.status)) return run;
+        if (Date.now() > until) throw new Error('run still active');
+        await new Promise((r) => setTimeout(r, 30));
+      }
+    };
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ data: [{ id: 'ad1', page_name: 'Rival', ad_creative_bodies: ['Switch to Rival today'], ad_creative_link_titles: ['Free trial'], publisher_platforms: ['facebook', 'instagram'], ad_delivery_start_time: '2026-10-20', ad_snapshot_url: 'https://www.facebook.com/ads/archive/render_ad/?id=ad1' }] }), { status: 200 }),
+      new Response(JSON.stringify({ data: [{ id: 'ad1', page_id: '1234567890', page_name: 'Rival', ad_creative_bodies: ['Switch to Rival today'], ad_creative_link_titles: ['Free trial'], publisher_platforms: ['facebook', 'instagram'], ad_delivery_start_time: '2026-10-20', ad_snapshot_url: 'https://www.facebook.com/ads/archive/render_ad/?id=ad1' }] }), { status: 200 }),
     );
     const res = await as(manager).post(`/competitors/${c.id}/ads`);
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(202);
+    const run = await waitRun(res.body.data.runId);
+    expect(run).toMatchObject({ status: 'SUCCEEDED', adsFetched: 1, adsNew: 1, pagesFetched: 1 });
     const url = String(fetchSpy.mock.calls[0]![0]);
     expect(url).toContain('/ads_archive?');
     expect(url).toContain('search_page_ids=1234567890');
     expect(decodeURIComponent(url)).toContain('ad_reached_countries=["GB"]');
-    expect(res.body.data.snapshot).toMatchObject({ kind: 'AD_LIBRARY', ads: [{ externalId: 'ad1', bodies: ['Switch to Rival today'], platforms: ['facebook', 'instagram'] }] });
-    expect(res.body.data.snapshot.limitations.join(' ')).toMatch(/does not show spend/);
+    const ads = (await as(manager).get('/competitor-intel/ads')).body.data;
+    expect(ads.items[0]).toMatchObject({ externalId: 'ad1', bodies: ['Switch to Rival today'], platforms: ['facebook', 'instagram'], format: 'UNKNOWN', callToAction: null });
+    expect(ads.items[0].unavailable).toContain('Call to action');
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: 'Invalid OAuth access token', code: 190 } }), { status: 400 }));
     const err = await as(manager).post(`/competitors/${c.id}/ads`);
-    expect(err.status).toBe(409);
-    expect(JSON.stringify(err.body)).not.toContain('secret-adlib-token');
-    expect(err.body.error.message).toMatch(/Meta Ad Library: Invalid OAuth/);
+    expect(err.status).toBe(202);
+    const failed = await waitRun(err.body.data.runId);
+    expect(failed.status).toBe('FAILED');
+    expect(JSON.stringify(failed)).not.toContain('secret-adlib-token');
+    expect(failed.error).toMatch(/Meta Ad Library: Invalid OAuth/);
   });
 });
 

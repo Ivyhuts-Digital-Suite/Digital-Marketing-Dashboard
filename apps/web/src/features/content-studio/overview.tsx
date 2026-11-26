@@ -2,14 +2,17 @@
 
 import Link from 'next/link';
 import { ArrowRight, CalendarDays, ClipboardList, FilePlus2, Sparkles } from 'lucide-react';
-import { CONTENT_PLATFORM_LABELS, CONTENT_STATUS_LABELS, type ContentStatus } from '@mp/shared';
+import { CONTENT_PLATFORM_LABELS, type ContentStatus } from '@mp/shared';
 import type { ContentListItemDto } from '@mp/types';
 import { useWorkspace } from '@/lib/session';
 import { PageContainer, PageHeader } from '@/components/layout/page';
 import { ButtonLink } from '@/components/ui/button';
 import { Alert, Skeleton } from '@/components/ui/primitives';
 import { EmptyState, ErrorState } from '@/components/ui/states';
+import { Disclosure } from '@/components/ui/disclosure';
+import { InsightCard } from '@/components/ui/insight-card';
 import { useOverview } from './api';
+import { PipelineBar, UpcomingStrip } from './visuals';
 import { AvailabilityList, ContentNoAccess, ContentStatusBadge, ContentTabs, dateShort, FormatLabel, GeneratorNotice, Section } from './shared';
 
 const PIPELINE: ContentStatus[] = ['DRAFT', 'CHANGES_REQUESTED', 'PENDING_REVIEW', 'APPROVED', 'SCHEDULED', 'PUBLISHED'];
@@ -91,17 +94,8 @@ export function ContentOverviewPage() {
               />
             </Section>
           ) : (
-            <Section title="Production pipeline" description="Counts of your organization's content by status (archived excluded).">
-              <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                {PIPELINE.map((s) => (
-                  <li key={s}>
-                    <Link href={`/content-studio/library?status=${s}`} className="block rounded-lg border border-border p-3 hover:border-primary/40 hover:bg-surface-hover">
-                      <span className="block text-2xl font-semibold tabular-nums text-foreground">{o.totals.byStatus[s] ?? 0}</span>
-                      <span className="text-xs text-muted">{CONTENT_STATUS_LABELS[s]}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ol>
+            <Section title="Where your content stands" description="Every piece of content by status. Select a status to open it in the library.">
+              <PipelineBar order={PIPELINE} counts={o.totals.byStatus} />
               <p className="mt-3 text-xs text-muted">
                 Briefs: {o.briefs.draft} draft · {o.briefs.ready} ready ·{' '}
                 <Link href="/content-studio/briefs" className="text-primary hover:underline">
@@ -123,9 +117,10 @@ export function ContentOverviewPage() {
 
           <div className="grid gap-5 lg:grid-cols-2">
             <Section title="Next 14 days" description="Internal calendar only — nothing is posted automatically." action={<Link href="/content-studio/calendar" className="text-xs font-medium text-primary hover:underline">Calendar</Link>}>
+              <UpcomingStrip events={o.upcoming.map((e) => ({ id: e.id, title: e.title, date: e.date }))} />
               {o.upcoming.length ? (
-                <ul className="divide-y divide-border">
-                  {o.upcoming.map((e) => (
+                <ul className="mt-3 divide-y divide-border">
+                  {o.upcoming.slice(0, 3).map((e) => (
                     <li key={e.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                       <span className="min-w-0">
                         <span className="block truncate font-medium text-foreground">{e.content ? <Link href={`/content-studio/${e.content.id}`} className="hover:text-primary hover:underline">{e.title}</Link> : e.title}</span>
@@ -139,28 +134,33 @@ export function ContentOverviewPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-muted">Nothing scheduled in the next two weeks.</p>
+                <p className="mt-3 text-sm text-muted">Nothing is scheduled in the next two weeks. Approved content can be placed on the calendar.</p>
               )}
             </Section>
-            <Section title="Intelligence available to content" description="Sources the studio can use as evidence right now.">
-              <AvailabilityList items={o.intelligence.filter((a) => !['BRIEF', 'REFERENCE', 'CONTENT_HISTORY'].includes(a.kind))} />
+            <Section title="What the studio knows" description="The marketing intelligence content is grounded in.">
+              <Disclosure summary="Show the sources available right now">
+                <AvailabilityList items={o.intelligence.filter((a) => !['BRIEF', 'REFERENCE', 'CONTENT_HISTORY'].includes(a.kind))} />
+              </Disclosure>
             </Section>
           </div>
 
           {o.opportunities.length > 0 && (
-            <Section title="Content opportunities" description="Derived from your accepted strategy, sourced research and Marketing Brain — each says why it is suggested.">
-              <ul className="divide-y divide-border">
-                {o.opportunities.map((op) => (
-                  <li key={op.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-foreground">{op.title}</span>
-                      <span className="text-xs text-muted">{op.reason}</span>
-                    </span>
-                    {can('content:create') && (
-                      <ButtonLink href={`/content-studio/briefs/new?topic=${encodeURIComponent(op.topic)}${op.platform ? `&platform=${op.platform}` : ''}${op.format ? `&format=${op.format}` : ''}${op.purpose ? `&purpose=${op.purpose}` : ''}`} variant="secondary" size="sm">
-                        Brief this <ArrowRight className="size-3.5" aria-hidden />
-                      </ButtonLink>
-                    )}
+            <Section title="Content worth making" description="Suggested from your approved strategy, research and Marketing Brain.">
+              <ul className="grid gap-3 lg:grid-cols-2">
+                {o.opportunities.slice(0, 4).map((op) => (
+                  <li key={op.id}>
+                    <InsightCard
+                      kind="opportunity"
+                      title={op.title}
+                      why={op.reason}
+                      action={
+                        can('content:create') ? (
+                          <ButtonLink size="sm" variant="secondary" href={`/content-studio/briefs/new?topic=${encodeURIComponent(op.topic)}${op.platform ? `&platform=${op.platform}` : ''}${op.format ? `&format=${op.format}` : ''}${op.purpose ? `&purpose=${op.purpose}` : ''}`}>
+                            Start a brief <ArrowRight className="size-3.5" aria-hidden />
+                          </ButtonLink>
+                        ) : undefined
+                      }
+                    />
                   </li>
                 ))}
               </ul>

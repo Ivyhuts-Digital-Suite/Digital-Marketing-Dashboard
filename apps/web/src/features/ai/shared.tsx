@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bot, FlaskConical, LoaderCircle, Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { AI_PROVIDER_LABELS, CLAIM_KINDS, DOCUMENT_STATUS_LABELS, FACT_ORIGIN_LABELS, type ClaimKind, type ConfidenceLevel, type DocumentStatus, type FactOrigin, type Permission, type VerificationState } from '@mp/shared';
+import { AI_PROVIDER_LABELS, CLAIM_KINDS, DOCUMENT_STATUS_LABELS, FACT_ORIGIN_LABELS, FINDING_CLASS_LABELS, FINDING_CLASSES, RECOMMENDATION_STATUS_LABELS, type ClaimKind, type ConfidenceLevel, type DocumentStatus, type FactOrigin, type FindingClass, type Permission, type RecommendationPriority, type RecommendationStatus, type VerificationState } from '@mp/shared';
 import type { AiTaskDto, GenerationMetaDto } from '@mp/types';
 import { cn } from '@/lib/cn';
 import { useWorkspace } from '@/lib/session';
@@ -120,6 +120,20 @@ export function VerificationBadge({ state }: { state: VerificationState }) {
 const STATUS_TONES: Record<DocumentStatus, BadgeTone> = { DRAFT: 'neutral', PENDING_REVIEW: 'warning', ACCEPTED: 'success', REJECTED: 'danger', ARCHIVED: 'neutral' };
 export function StatusBadge({ status, labels }: { status: DocumentStatus; labels?: Partial<Record<DocumentStatus, string>> }) {
   return <Badge tone={STATUS_TONES[status]}>{labels?.[status] ?? DOCUMENT_STATUS_LABELS[status]}</Badge>;
+}
+const REC_STATUS_TONES: Record<RecommendationStatus, BadgeTone> = { DRAFT: 'primary', PENDING_REVIEW: 'warning', ACCEPTED: 'success', IN_PROGRESS: 'primary', COMPLETED: 'success', REJECTED: 'danger', EXPIRED: 'neutral', ARCHIVED: 'neutral' };
+export function RecommendationStatusBadge({ status }: { status: RecommendationStatus }) {
+  return <Badge tone={REC_STATUS_TONES[status]}>{RECOMMENDATION_STATUS_LABELS[status]}</Badge>;
+}
+const PRIORITY_TONES: Record<RecommendationPriority, BadgeTone> = { CRITICAL: 'danger', HIGH: 'warning', MEDIUM: 'primary', LOW: 'neutral' };
+export function PriorityBadge({ priority }: { priority: RecommendationPriority }) {
+  return <Badge tone={PRIORITY_TONES[priority]}>{priority.charAt(0) + priority.slice(1).toLowerCase()}</Badge>;
+}
+const FINDING_TONES: Record<FindingClass, BadgeTone> = { YOUR_DATA: 'primary', SOURCED: 'success', INTERPRETATION: 'neutral', HYPOTHESIS: 'warning' };
+/** How a finding is supported: your own data, a retrieved source, an interpretation, or an unverified hypothesis. */
+export function FindingClassBadge({ value }: { value: string }) {
+  const key = (FINDING_CLASSES as readonly string[]).includes(value) ? (value as FindingClass) : 'INTERPRETATION';
+  return <Badge tone={FINDING_TONES[key]}>{FINDING_CLASS_LABELS[key]}</Badge>;
 }
 export function ConfidenceBadge({ level }: { level: ConfidenceLevel }) {
   return <Badge tone={level === 'HIGH' ? 'success' : level === 'MEDIUM' ? 'primary' : 'neutral'}>{level.charAt(0) + level.slice(1).toLowerCase()} confidence</Badge>;

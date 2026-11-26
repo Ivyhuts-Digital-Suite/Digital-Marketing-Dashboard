@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
 import { addDays, ORGANIZATION_HEADER, todayIn } from '@mp/shared';
 import { BrainItemModel, BrainProfileModel } from '../src/modules/ai/models/brain.models';
@@ -7,13 +7,13 @@ import { AiProviderRegistry } from '../src/modules/ai/providers/registry';
 import { TestAiProvider } from '../src/modules/ai/providers/test.provider';
 import type { AiGenerateRequest, AiGenerateResult } from '../src/modules/ai/providers/types';
 import { AuditLogModel } from '../src/modules/audit/audit-log.model';
-import { ContentCalendarEntryModel, ContentItemModel, ContentVersionModel } from '../src/modules/content-studio/models';
+import { ContentCalendarEntryModel, ContentGenerationRunModel, ContentItemModel, ContentVersionModel } from '../src/modules/content-studio/models';
 import { markdownToHtml, safeHref, sanitizeHtml } from '../src/modules/content-studio/sanitize';
 import { seedAccount, seedCampaign, seedMetric } from './fakes/seed-performance';
 import { addMember, buildApp, buildContext, createOrganization, registerUser, testConfig, useTestDatabase, type TestUser } from './helpers';
 
 useTestDatabase();
-const config = testConfig({ AI_TEST_PROVIDER_ENABLED: 'true' });
+const config = testConfig({ AI_TEST_PROVIDER_ENABLED: 'true', AI_MAX_RUNS_PER_HOUR_PER_ORG: '1000' });
 const provider = new TestAiProvider();
 const ctx = buildContext(config);
 ctx.ai = { providers: new AiProviderRegistry(config.ai, { test: provider }), search: null };
@@ -216,6 +216,34 @@ describe('Content Studio — generation', () => {
     expect(await ContentVersionModel.countDocuments({ organizationId: oid(), contentId: new Types.ObjectId(item.id), reason: 'GENERATION' })).toBe(1);
     expect(item.allowed).toMatchObject({ edit: true, submit: true, review: false });
     expect(await AuditLogModel.countDocuments({ organizationId: oid(), action: 'content.generate' })).toBeGreaterThan(0);
+  });
+
+  it('never shows a generation as finished before its version record exists (the completion is written atomically)', async () => {
+    // Root cause of an intermittent failure: the item was flipped to SUCCEEDED first and its GENERATION version and run
+    // record were written afterwards, so a client polling quickly could see a finished generation with no version yet.
+    // The version write is slowed here so the old ordering fails every time; the completion is now one transaction.
+    const original = ContentVersionModel.create.bind(ContentVersionModel) as (...a: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(ContentVersionModel, 'create').mockImplementation(((...args: unknown[]) => new Promise((r) => setTimeout(r, 250)).then(() => original(...args))) as never);
+    try {
+      const res = await as(owner).post('/generate/social', { platform: 'INSTAGRAM', format: 'FEED_POST', purpose: 'EDUCATIONAL', topic: 'Atomic completion' });
+      expect(res.status, JSON.stringify(res.body)).toBe(202);
+      const id = res.body.data.item.id as string;
+      const seen: Array<{ status: string; versions: number; runs: number }> = [];
+      const deadline = Date.now() + 20_000;
+      for (;;) {
+        const item = (await as(owner).get(`/items/${id}`)).body.data.item;
+        const status = item.generation?.status ?? 'NONE';
+        if (status !== 'PENDING') {
+          seen.push({ status, versions: await ContentVersionModel.countDocuments({ organizationId: oid(), contentId: new Types.ObjectId(id), reason: 'GENERATION' }), runs: await ContentGenerationRunModel.countDocuments({ organizationId: oid(), contentId: new Types.ObjectId(id), status: 'SUCCEEDED' }) });
+          break;
+        }
+        if (Date.now() > deadline) throw new Error('generation still pending');
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      expect(seen[0]).toEqual({ status: 'SUCCEEDED', versions: 1, runs: 1 });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('generates a blog article without invented statistics or references and with sanitized HTML', async () => {

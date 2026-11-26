@@ -10,7 +10,7 @@ const webServerEnvSchema = z.object({
 
 /** Only NEXT_PUBLIC_* values may be read by browser code. Never place secrets here. */
 const webPublicEnvSchema = z.object({
-  NEXT_PUBLIC_APP_NAME: z.string().min(1).default('Marketing Platform'),
+  NEXT_PUBLIC_APP_NAME: z.string().min(1).default('Pulse Grow'),
 });
 
 export type WebServerEnv = z.infer<typeof webServerEnvSchema>;

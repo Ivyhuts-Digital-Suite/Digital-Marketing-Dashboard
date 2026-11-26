@@ -19,6 +19,10 @@ export interface ServiceConfig {
   masks: Record<string, string>;
   state: ServiceState;
   lastTest: { at: Date; ok: boolean; message: string; category: string | null } | null;
+  /** Newest successful test, kept when later tests fail. */
+  lastSuccessAt?: Date | null;
+  /** Newest failed test (a generic category and message, never provider payloads). */
+  lastError?: { at: Date; category: string | null; message: string } | null;
   version: number;
   updatedBy: Types.ObjectId | null;
   createdAt: Date;
@@ -33,6 +37,8 @@ const schema = createSchema<ServiceConfig>({
   masks: { type: Schema.Types.Mixed, default: {} },
   state: { type: String, enum: SERVICE_STATES, default: 'CONFIGURED' },
   lastTest: { type: new Schema({ at: Date, ok: Boolean, message: String, category: { type: String, default: null } }, { _id: false }), default: null },
+  lastSuccessAt: { type: Date, default: null },
+  lastError: { type: Schema.Types.Mixed, default: null },
   version: { type: Number, default: 1 },
   updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
 }, { minimize: false });

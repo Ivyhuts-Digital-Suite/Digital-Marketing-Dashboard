@@ -196,6 +196,7 @@ export const contentLibraryQuerySchema = z
     collectionId: objectIdSchema.optional(),
     briefId: objectIdSchema.optional(),
     strategyId: objectIdSchema.optional(),
+    objectiveId: objectIdSchema.optional(),
     archived: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
     sort: z.enum(['updated', 'created', 'title']).default('updated'),
     page: z.coerce.number().int().min(1).default(1),

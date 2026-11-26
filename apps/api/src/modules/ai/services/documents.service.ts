@@ -1,8 +1,8 @@
 import type { Request } from 'express';
 import { Types } from 'mongoose';
-import { AUDIT_ACTIONS, canTransitionDocument, DOCUMENT_STATUS_LABELS, PERMISSIONS, type DocumentStatus } from '@mp/shared';
+import { AUDIT_ACTIONS, canTransitionDocument, canTransitionRecommendation, DOCUMENT_STATUS_LABELS, PERMISSIONS, RECOMMENDATION_STATUS_LABELS, type DocumentStatus, type RecommendationStatus } from '@mp/shared';
 import type { AiPage, AnalysisReportDto, GenerationMetaDto, RecommendationDto, ResearchReportDto, ReviewEntryDto, StrategyContentDto, StrategyDto } from '@mp/types';
-import type { DocumentDecisionInput, RecommendationsQuery } from '@mp/validators';
+import type { DocumentDecisionInput, RecommendationDecisionInput, RecommendationsQuery } from '@mp/validators';
 import type { AppContext } from '../../../app-context';
 import { AppError, Errors } from '../../../lib/errors';
 import { RefResolver } from '../../crm/references';
@@ -13,6 +13,7 @@ import { emitIntelligenceEvent } from '../../intelligence/events';
 type DocKind = 'research' | 'strategy' | 'analysis';
 const MODELS = { research: ResearchReportModel, strategy: StrategyModel, analysis: AnalysisReportModel } as const;
 const AUDIT_TYPE = { research: 'ResearchReport', strategy: 'Strategy', analysis: 'AnalysisReport' } as const;
+const REC_ACTION_TARGET: Record<RecommendationDecisionInput['action'], RecommendationStatus> = { submit: 'PENDING_REVIEW', accept: 'ACCEPTED', reject: 'REJECTED', archive: 'ARCHIVED', reopen: 'PENDING_REVIEW', start: 'IN_PROGRESS', complete: 'COMPLETED' };
 const ACTION_TARGET: Record<DocumentDecisionInput['action'], DocumentStatus> = { submit: 'PENDING_REVIEW', accept: 'ACCEPTED', reject: 'REJECTED', archive: 'ARCHIVED', reopen: 'PENDING_REVIEW' };
 
 const meta = (m: GenerationMeta): GenerationMetaDto => ({ provider: m.provider as GenerationMetaDto['provider'], model: m.model, executionId: m.executionId ? String(m.executionId) : null, contextVersion: m.contextVersion, generatedAt: new Date(m.generatedAt).toISOString(), fallbackFrom: m.fallbackFrom });
@@ -82,6 +83,8 @@ export class AiDocumentsService {
       revision: s.revision,
       rootId: String(s.rootId),
       previousId: s.previousId ? String(s.previousId) : null,
+      supersededById: s.supersededById ? String(s.supersededById) : null,
+      origin: inputs.origin === 'AUTO' ? ('AUTO' as const) : ('MANUAL' as const),
       inputs: { objective: String(inputs.objective ?? ''), audience: (inputs.audience as string) ?? null, channels: (inputs.channels as string[]) ?? [], horizonMonths: Number(inputs.horizonMonths ?? 3), budgetNote: (inputs.budgetNote as string) ?? null, researchIds: (inputs.researchIds as string[]) ?? [], revisionInstructions: (inputs.revisionInstructions as string) ?? null },
       content: s.content as unknown as StrategyContentDto,
       outdated: s.outdated ? { since: s.outdated.since.toISOString(), reasons: s.outdated.reasons.map((r) => ({ type: r.type, summary: r.summary, at: r.at.toISOString() })) } : null,
@@ -174,8 +177,26 @@ export class AiDocumentsService {
     const r = await model.updateOne({ _id: doc._id, organizationId: actor.tenant.organizationId, version: body.version, status: doc.status }, { $set: { status: to }, $push: { reviewHistory: entry }, $inc: { version: 1 } });
     if (r.matchedCount !== 1) throw Errors.conflict('The document was changed by someone else. Reload and try again.');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.AI_DOCUMENT_DECISION, resourceType: AUDIT_TYPE[kind], resourceId: doc._id, metadata: { from: doc.status, to, hasNote: Boolean(body.note) } });
+    if (kind === 'strategy' && to === 'ACCEPTED') await this.supersedeEarlier(req, actor, doc._id);
     if (kind === 'strategy' && to === 'ACCEPTED') await emitIntelligenceEvent(actor.tenant.organizationId, 'strategy.accepted', 'A strategy was accepted', { type: 'Strategy', id: String(doc._id) }).catch(() => undefined);
     if (kind === 'research' && to === 'ACCEPTED') await emitIntelligenceEvent(actor.tenant.organizationId, 'research.updated', 'Research was accepted', { type: 'ResearchReport', id: String(doc._id) }).catch(() => undefined);
+  }
+
+  /**
+   * An approved revision replaces the approved revisions before it. The earlier ones are archived,
+   * pointed at their replacement, and keep their approval record: approved direction is never
+   * overwritten or deleted.
+   */
+  private async supersedeEarlier(req: Request, actor: AiActor, id: Types.ObjectId) {
+    const org = actor.tenant.organizationId;
+    const accepted = await StrategyModel.findOne({ _id: id, organizationId: org }, { rootId: 1, previousId: 1, revision: 1 }).lean<Pick<Strategy, '_id' | 'rootId' | 'previousId' | 'revision'>>();
+    if (!accepted || !accepted.previousId) return;
+    const earlier = await StrategyModel.find({ organizationId: org, rootId: accepted.rootId, status: 'ACCEPTED', _id: { $ne: id }, revision: { $lt: accepted.revision } }, { _id: 1, version: 1 }).lean();
+    for (const e of earlier) {
+      const entry: ReviewEntry = { from: 'ACCEPTED', to: 'ARCHIVED', by: actor.userId, at: new Date(), note: `Superseded by revision ${accepted.revision}` };
+      const r = await StrategyModel.updateOne({ _id: e._id, organizationId: org, status: 'ACCEPTED' }, { $set: { status: 'ARCHIVED', supersededById: id }, $push: { reviewHistory: entry }, $inc: { version: 1 } });
+      if (r.matchedCount === 1) await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.STRATEGY_SUPERSEDED, resourceType: 'Strategy', resourceId: e._id, metadata: { supersededBy: String(id), revision: accepted.revision } });
+    }
   }
 
   // ── Recommendations ────────────────────────────────────────────────────────
@@ -187,6 +208,13 @@ export class AiDocumentsService {
       source: { type: r.source.type, id: r.source.id ? String(r.source.id) : null, label: r.source.label },
       title: r.title,
       description: r.description,
+      proposedAction: r.proposedAction ?? '',
+      businessObjective: r.businessObjective ?? '',
+      nextAction: r.nextAction ?? null,
+      related: r.related ?? [],
+      findingClass: r.findingClass ?? 'INTERPRETATION',
+      evidenceCheckedAt: r.evidenceCheckedAt ? r.evidenceCheckedAt.toISOString() : null,
+      updatedAt: r.updatedAt.toISOString(),
       category: r.category,
       priority: r.priority,
       evidence: r.evidence,
@@ -209,12 +237,12 @@ export class AiDocumentsService {
     return page(rows.map((r) => this.recommendationDto(r, refs)), q.page, q.limit, total);
   }
 
-  async decideRecommendation(req: Request, actor: AiActor, id: string, body: DocumentDecisionInput) {
+  async decideRecommendation(req: Request, actor: AiActor, id: string, body: RecommendationDecisionInput) {
     const rec = await RecommendationModel.findOne(this.filter(actor, { _id: new Types.ObjectId(id) })).lean<Recommendation>();
     if (!rec) throw Errors.notFound('Recommendation');
-    const to = ACTION_TARGET[body.action];
-    if (body.action === 'reopen' && rec.status !== 'REJECTED') throw new AppError(409, 'CONFLICT', 'Only rejected recommendations can be reopened');
-    if (!canTransitionDocument(rec.status, to)) throw new AppError(409, 'CONFLICT', `A ${DOCUMENT_STATUS_LABELS[rec.status].toLowerCase()} recommendation cannot be moved to ${DOCUMENT_STATUS_LABELS[to].toLowerCase()}`);
+    const to = REC_ACTION_TARGET[body.action];
+    if (body.action === 'reopen' && rec.status !== 'REJECTED' && rec.status !== 'EXPIRED') throw new AppError(409, 'CONFLICT', 'Only rejected or expired recommendations can be reopened');
+    if (!canTransitionRecommendation(rec.status, to)) throw new AppError(409, 'CONFLICT', `A ${RECOMMENDATION_STATUS_LABELS[rec.status].toLowerCase()} recommendation cannot be moved to ${RECOMMENDATION_STATUS_LABELS[to].toLowerCase()}`);
     if ((to === 'ACCEPTED' || to === 'REJECTED') && !has(actor.tenant, PERMISSIONS.AI_RECOMMENDATIONS_REVIEW)) throw Errors.forbidden('Accepting or rejecting recommendations requires the review permission');
     const entry: ReviewEntry = { from: rec.status, to, by: actor.userId, at: new Date(), note: body.note ?? null };
     const r = await RecommendationModel.updateOne({ _id: rec._id, organizationId: rec.organizationId, version: body.version, status: rec.status }, { $set: { status: to }, $push: { history: entry }, $inc: { version: 1 } });

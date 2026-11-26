@@ -8,7 +8,10 @@ import {
   BRAIN_ITEM_KINDS,
   BRAIN_PROFILE_FIELDS,
   DOCUMENT_STATUSES,
+  AUTOPILOT_CADENCE_RANGE,
+  AUTOPILOT_JOBS,
   RECOMMENDATION_CATEGORIES,
+  RECOMMENDATION_STATUSES,
   RESEARCH_TYPES,
   VERIFICATION_STATES,
   INTEGRATION_PROVIDERS,
@@ -63,11 +66,19 @@ export const strategyCreateSchema = z
     horizonMonths: z.number().int().min(1).max(24).default(3),
     budgetNote: optionalText(500),
     researchIds: z.array(objectIdSchema).max(5).optional(),
+    /** Set by the system when a strategy is generated automatically. Members do not send these. */
+    origin: z.enum(['AUTO', 'MANUAL']).optional(),
+    assessmentId: objectIdSchema.optional(),
+    limitations: shortList(8, 300).optional(),
   })
   .strict();
 export const strategyReviseSchema = z.object({ instructions: text(2000).min(3, 'Say what to change'), version }).strict();
 
 /** Review decisions. Acceptance approves a proposal; nothing is executed. */
+/** Recommendation decisions: the document actions plus "start" and "complete" to track the work. */
+export const recommendationDecisionSchema = z
+  .object({ action: z.enum(['submit', 'accept', 'reject', 'archive', 'reopen', 'start', 'complete']), note: optionalText(1000), version })
+  .strict();
 export const documentDecisionSchema = z
   .object({ action: z.enum(['submit', 'accept', 'reject', 'archive', 'reopen']), note: optionalText(1000), version })
   .strict();
@@ -92,7 +103,7 @@ export const analysisCreateSchema = z
 
 export const aiDocumentsQuerySchema = z.object({ status: z.enum(DOCUMENT_STATUSES).optional(), page, limit }).strict();
 export const recommendationsQuerySchema = z
-  .object({ status: z.enum(DOCUMENT_STATUSES).optional(), category: z.enum(RECOMMENDATION_CATEGORIES).optional(), sourceId: objectIdSchema.optional(), page, limit })
+  .object({ status: z.enum(RECOMMENDATION_STATUSES).optional(), category: z.enum(RECOMMENDATION_CATEGORIES).optional(), sourceId: objectIdSchema.optional(), page, limit })
   .strict();
 export const aiTasksQuerySchema = z.object({ kind: z.enum(AI_TASK_KINDS).optional(), status: z.enum(AI_TASK_STATUSES).optional(), limit: z.coerce.number().int().min(1).max(50).default(20) }).strict();
 export const aiExecutionsQuerySchema = z
@@ -122,6 +133,9 @@ export const aiSettingsSchema = z
     // The optimization agent (M7) is optional so settings saved by M6 clients stay valid.
     agents: z.object(Object.fromEntries(AI_AGENT_IDS.map((a) => [a, a === 'optimization' || a === 'chat' || a === 'content' ? agentSetting.optional() : agentSetting])) as Record<(typeof AI_AGENT_IDS)[number], typeof agentSetting>).strict(),
     brainAutoRefresh: z.boolean(),
+    // Optional so settings saved by earlier clients stay valid.
+    autopilot: z.boolean().optional(),
+    autopilotCadenceHours: z.object(Object.fromEntries(AUTOPILOT_JOBS.map((j) => [j, z.number().int().min(AUTOPILOT_CADENCE_RANGE.min).max(AUTOPILOT_CADENCE_RANGE.max).optional()])) as Record<(typeof AUTOPILOT_JOBS)[number], z.ZodOptional<z.ZodNumber>>).strict().optional(),
     version,
   })
   .strict();
@@ -132,6 +146,7 @@ export type BrainItemUpdateInput = z.output<typeof brainItemUpdateSchema>;
 export type ResearchCreateInput = z.output<typeof researchCreateSchema>;
 export type StrategyCreateInput = z.output<typeof strategyCreateSchema>;
 export type StrategyReviseInput = z.output<typeof strategyReviseSchema>;
+export type RecommendationDecisionInput = z.output<typeof recommendationDecisionSchema>;
 export type DocumentDecisionInput = z.output<typeof documentDecisionSchema>;
 export type AnalysisCreateInput = z.output<typeof analysisCreateSchema>;
 export type AiSettingsInput = z.output<typeof aiSettingsSchema>;

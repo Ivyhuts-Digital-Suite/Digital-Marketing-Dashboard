@@ -16,6 +16,7 @@ import { EmptyState, ErrorState, LoadingState, TableSkeleton } from '@/component
 import { dateTimeShort, errorMessage } from '@/features/crm/presentation';
 import { downloadText, useAi, useAiMutation } from './api';
 import { useApiMutation } from '@/features/intelligence/api';
+import { EvidenceRef, PlanOverview, StrategyContextCards } from '@/features/strategise/detail-sections';
 import { AiNoAccess, AiTabs, GenerationMeta, ProviderNotice, SectionList, StatusBadge, TaskProgress, useAgentAvailable } from './shared';
 
 const textarea = 'block w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30';
@@ -189,7 +190,7 @@ export function StrategyDetailPage({ id }: { id: string }) {
       <PageHeader
         title={s.title}
         badge={<StatusBadge status={s.status} />}
-        description={<><span>Revision {s.revision}{s.inputs.revisionInstructions ? ` · revised: “${s.inputs.revisionInstructions}”` : ''}</span><GenerationMeta meta={s.meta} /></>}
+        description={<><span>Revision {s.revision}{s.origin === 'AUTO' ? ' · generated automatically from your evidence' : ''}{s.inputs.revisionInstructions ? ` · revised: “${s.inputs.revisionInstructions.slice(0, 160)}”` : ''}</span><GenerationMeta meta={s.meta} /></>}
         actions={
           <>
             <Button size="sm" variant="secondary" onClick={() => downloadText(organization.id, `/ai/strategies/${s.id}/export`, 'strategy.md')}>
@@ -229,6 +230,7 @@ export function StrategyDetailPage({ id }: { id: string }) {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Card className="space-y-5 px-5 py-5">
           <Section title="Executive summary"><p className="whitespace-pre-wrap">{c.executiveSummary}</p></Section>
+          <PlanOverview c={c} />
           <Section title="Business objective"><p>{c.businessObjective}</p></Section>
           <Section title="Current situation"><p className="whitespace-pre-wrap">{c.currentSituation}</p></Section>
           <Section title="Target audience"><p>{c.targetAudience}</p></Section>
@@ -283,7 +285,7 @@ export function StrategyDetailPage({ id }: { id: string }) {
             <CardHeader title="Review" description="Approval records a decision on the proposal only." />
             <div className="space-y-3 px-5 py-4">
               {(can('ai:recommendations_review') || can('ai:strategy_manage')) && s.status !== 'ARCHIVED' && (
-                <Field label="Note (optional)">{(p) => <Input {...p} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+                <Field label="Note or feedback (a rejection note is given to the next proposal)">{(p) => <Input {...p} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
               )}
               <div className="flex flex-wrap gap-2">
                 {can('ai:strategy_manage') && s.status === 'DRAFT' && <Button size="sm" loading={decide.isPending} onClick={() => act('submit')}>Submit for review</Button>}
@@ -299,13 +301,14 @@ export function StrategyDetailPage({ id }: { id: string }) {
               )}
             </div>
           </Card>
+          <StrategyContextCards id={s.id} />
           <Card>
             <CardHeader title="Evidence" description="Values come from your data or research, not from the AI." />
             {c.evidence.length ? (
               <ul className="divide-y divide-border">
                 {c.evidence.map((e) => (
                   <li key={e.id} className="px-5 py-2 text-sm">
-                    <span className="font-mono text-xs text-muted">{e.id}</span> {e.label}: <strong>{e.value}</strong>
+                    <EvidenceRef id={e.id} /> {e.label}: <strong>{e.value}</strong>
                     <span className="block text-xs text-muted">{e.source}</span>
                   </li>
                 ))}

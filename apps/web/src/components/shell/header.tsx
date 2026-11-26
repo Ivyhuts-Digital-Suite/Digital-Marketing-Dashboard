@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Bell, ChevronRight, LogOut, Menu, Settings } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import { matchNavItem } from "@/lib/navigation";
+import { STAGE_BY_ID, stageForPath } from "@/lib/workflow";
 import { useWorkspace } from "@/lib/session";
 import { Avatar } from "@/components/ui/primitives";
 import { MenuItem, MenuSeparator, PopoverMenu } from "@/components/ui/menu";
@@ -15,21 +16,27 @@ import {
   useOpenAlertCount,
 } from "@/features/analytics/alerts";
 import { ThemeToggle } from "./theme";
+import { ContextActionButton } from "./context-action";
+import { GlobalSearch } from "./global-search";
+import { OrganizationSwitcher } from "./organization-switcher";
 import { TaskReminders, useReminderCount } from "@/features/crm/reminders";
 
 function Breadcrumbs() {
   const pathname = usePathname();
-  const { organization } = useWorkspace();
   const match = matchNavItem(pathname);
-  const crumbs = [organization.name, match?.section, match?.item.title].filter(
-    Boolean,
-  ) as string[];
+  const stage = stageForPath(pathname);
+  const crumbs = [
+    stage ? "Marketing Workflow" : match?.section,
+    stage && match?.item.href !== "/approvals" ? STAGE_BY_ID[stage].title : undefined,
+    match?.item.href === "/workflow" ? undefined : match?.item.title,
+  ].filter(Boolean) as string[];
+  const stageCrumbs = pathname.startsWith("/workflow/") && stage ? ["Marketing Workflow", STAGE_BY_ID[stage].title] : crumbs;
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
       <ol className="flex min-w-0 items-center gap-1.5 text-sm">
-        {crumbs.map((crumb, index) => {
-          const last = index === crumbs.length - 1;
+        {stageCrumbs.map((crumb, index) => {
+          const last = index === stageCrumbs.length - 1;
           return (
             <li
               key={`${crumb}-${index}`}
@@ -186,10 +193,13 @@ export function Header({ onOpenNavigation }: { onOpenNavigation: () => void }) {
       >
         <Menu className="size-5" />
       </button>
+      <OrganizationSwitcher />
       <div className="min-w-0 flex-1">
         <Breadcrumbs />
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
+        <GlobalSearch />
+        <ContextActionButton />
         <ThemeToggle />
         <Notifications />
         <UserMenu />

@@ -126,7 +126,9 @@ export function normalizeProviderError(error: unknown, provider: AiProviderKey):
   else if (name === 'AbortError') category = 'TIMEOUT';
   const retryAfter = headerValue(e?.headers, 'retry-after');
   const retryAfterMs = retryAfter && /^\d+(\.\d+)?$/.test(retryAfter) ? Math.min(Number(retryAfter) * 1000, 60_000) : null;
-  return new AiProviderError(category, SAFE_MESSAGES[category], provider, status, retryAfterMs);
+  // A 404 means the model name is unknown or retired (providers do retire models): say so instead of "invalid parameters".
+  const message = category === 'INVALID_REQUEST' && status === 404 ? 'The AI model was not found or is no longer offered by the provider. Choose a current model in AI settings.' : SAFE_MESSAGES[category];
+  return new AiProviderError(category, message, provider, status, retryAfterMs);
 }
 
 export function parseJsonArguments(value: unknown): unknown {
