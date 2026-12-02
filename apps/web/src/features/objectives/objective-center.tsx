@@ -25,6 +25,7 @@ import { nextHint, ObjectiveStatusBadge, ProgressBar } from './instances/visuals
 import { ObjectiveCard } from './objective-card';
 import { count, inProgressWork, objectiveStatus, recommendedObjectives, upcomingWork } from './status';
 import { ACCENT } from './visuals';
+import { RecommendationsPanel } from '@/features/insight/recommendations';
 
 /** Card proportions on the 12-column desktop grid: uneven on purpose, so the six read as six different things. */
 const SPAN: Record<ObjectiveSlug, string> = {
@@ -144,7 +145,7 @@ function Resume({ summary }: { summary: ReturnType<typeof useObjectiveSummary> }
                         <span className="text-xs text-muted">{nextHint(o)} · {ago(o.updatedAt, now)}</span>
                       </span>
                     </span>
-                    <ObjectiveStatusBadge status={o.status} />
+                    <ObjectiveStatusBadge status={o.status} type={o.type} />
                   </span>
                   <ProgressBar percent={o.progress.percent} className="mt-2 h-1" />
                 </Link>
@@ -313,6 +314,8 @@ export function ObjectiveCenter() {
           <ObjectiveCard key={o.slug} objective={o} instances={instances.data?.types.find((t) => t.type === objectiveTypeForSlug(o.slug))} size={o.slug === 'remotion-videos' || o.slug === 'google-ads' ? 'lg' : 'md'} status={d || catalog.data || !catalog.isPending ? objectiveStatus(o.slug, d, catalog.data) : undefined} className={SPAN[o.slug]} />
         ))}
       </section>
+
+      <RecommendationsPanel />
 
       <PerformanceStrip d={d} />
 

@@ -11,6 +11,7 @@ import { useConnect, useDisconnect, useIntegrationStatus, useProviderAccounts, u
 import {
   CALLBACK_ERRORS,
   CONNECTION_STATE_UI,
+  ConnectionHealth,
   ConnectionStateBadge,
   formatRelative,
   PROVIDER_ICONS,
@@ -206,6 +207,7 @@ function ConnectionPanel({ integration, entry, accounts }: { integration: Integr
         }
         description={CONNECTION_STATE_UI[integration.connectionState].help}
       />
+      {(integration.health.issue || integration.health.stale) && <div className="px-5 pt-3"><ConnectionHealth health={integration.health} /></div>}
       <dl className="grid grid-cols-1 gap-4 px-5 py-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <dt className="text-xs text-subtle">Authorized as</dt>
@@ -224,6 +226,12 @@ function ConnectionPanel({ integration, entry, accounts }: { integration: Integr
             {integration.accounts.selected} selected of {integration.accounts.discovered}
           </dd>
         </div>
+        {integration.provider === 'GOOGLE_ADS' && (
+          <div className="sm:col-span-2 lg:col-span-4">
+            <dt className="text-xs text-subtle">Selected customer ID</dt>
+            <dd className="mt-0.5 font-mono text-foreground">{accounts.filter((a) => a.selected).map((a) => formatExternalId(a.provider, a.externalId)).join(', ') || 'None selected yet'}</dd>
+          </div>
+        )}
         <div>
           <dt className="text-xs text-subtle">Last synchronization</dt>
           <dd className="mt-0.5 text-foreground">{formatRelative(integration.lastSyncedAt)}</dd>
@@ -343,6 +351,12 @@ function ProviderView({ slug }: { slug: ProviderSlug }) {
         }
       />
       <CallbackBanner />
+      {provider === 'GOOGLE_ADS' && entry?.availability === 'AVAILABLE' && (
+        <Alert tone="info" className="mb-6" title="Signing in does not by itself grant API access">
+          Google decides which accounts can be read from the access level of the Google Cloud project that owns your OAuth client. Test access reads test accounts only; live accounts need Explorer, Basic or Standard access.{' '}
+          <a href="https://console.cloud.google.com/google/ads-apis/overview" target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">Check the access level</a>
+        </Alert>
+      )}
       {status.isPending || accounts.isPending ? (
         <LoadingState />
       ) : status.error ? (

@@ -16,6 +16,7 @@ import { ServiceConfigService } from './modules/settings/service-config.service'
 import { createSearchProvider, type SearchProvider } from './modules/ai/search/search';
 import { createImageProvider, type ImageProvider } from './modules/content-studio/image-providers';
 import { createStorage, type ObjectStorage } from './lib/storage';
+import type { FetchLike } from './modules/integrations/providers/provider-error';
 
 /** Advertising-integration runtime shared by the API and the worker. */
 export interface IntegrationsRuntime {
@@ -51,6 +52,8 @@ export interface AppContext {
   media: { image: ImageProvider | null; storage: ObjectStorage };
   /** How the server requests a landing page a member typed in. Public addresses only; there is no setting to widen it. */
   pageCheck: { transport: PageTransport; anyPort?: (url: URL) => boolean };
+  /** Outbound requests to Google Drive and its OAuth endpoints. */
+  driveFetch: FetchLike;
 }
 
 export function createAppContext(options: {
@@ -72,6 +75,8 @@ export function createAppContext(options: {
   aiFactory?: ProviderFactory;
   /** Tests inject a synthetic site here. */
   pageCheck?: AppContext['pageCheck'];
+  /** Tests inject a synthetic Google Drive here. */
+  driveFetch?: FetchLike;
 }): AppContext {
   const { config, logger, redis, queues } = options;
   const audit = new AuditService(logger);
@@ -106,5 +111,6 @@ export function createAppContext(options: {
       storage: options.storage ?? createStorage(config.storage),
     },
     pageCheck: options.pageCheck ?? { transport: pageTransport() },
+    driveFetch: options.driveFetch ?? ((url, init) => fetch(url, init)),
   };
 }

@@ -5,6 +5,7 @@ import {
   googleAdProposeSchema,
   googleAdsSaveSchema,
   googleAttachSchema,
+  googleCreatedSchema,
   googleAudienceSaveSchema,
   googleBudgetAcknowledgeSchema,
   googleBudgetSaveSchema,
@@ -111,6 +112,7 @@ export function createGoogleCampaignRouter(ctx: AppContext, ai: AiModule, option
     const b = input.body(req, googleBudgetSaveSchema);
     sendSuccess(res, await service.saveBudget(req, actorOf(req), id(req), b.budget, b.version));
   });
+  router.get('/:id/recommendations', async (req, res) => sendSuccess(res, await service.recommendations(actorOf(req), id(req))));
   router.get('/:id/content', async (req, res) => sendSuccess(res, await service.content(actorOf(req), id(req))));
   router.put('/:id/landing', async (req, res) => {
     const b = input.body(req, googleLandingSaveSchema);
@@ -140,6 +142,8 @@ export function createGoogleCampaignRouter(ctx: AppContext, ai: AiModule, option
     const b = input.body(req, googlePreparationSchema);
     sendSuccess(res, await service.recordPreparation(req, actorOf(req), id(req), b.confirmations, b.note), { status: 201 });
   });
+  router.post('/:id/launch/created', async (req, res) => sendSuccess(res, await service.markCreated(req, actorOf(req), id(req), input.body(req, googleCreatedSchema).campaignName), { status: 201 }));
+  router.delete('/:id/launch/created', async (req, res) => sendSuccess(res, await service.unmarkCreated(req, actorOf(req), id(req))));
   router.get('/:id/export', async (req, res) => {
     const f = await service.export(req, actorOf(req), id(req), input.query(req, googleExportQuerySchema).kind);
     res.setHeader('Content-Type', `${f.contentType}; charset=utf-8`);

@@ -12,12 +12,15 @@ import { AnalyticsService } from '../../performance/analytics/analytics.service'
 import { PerformanceMetricModel } from '../../performance/models/performance-metric.model';
 import { BrainProfileModel, ContextSnapshotModel, type ContextSnapshot } from '../models/brain.models';
 import { crmScopeOf, formatMicros, has, systemActor, type AiActor } from '../runtime/tenant';
+import type { InsightProvenance } from '@mp/shared';
 
 export interface EvidenceItem {
   id: string;
   label: string;
   value: string;
   source: string;
+  /** For Ivyhuts Insight figures: where and when the figure was captured. */
+  provenance?: InsightProvenance;
 }
 
 const RANGE_DAYS = 90;

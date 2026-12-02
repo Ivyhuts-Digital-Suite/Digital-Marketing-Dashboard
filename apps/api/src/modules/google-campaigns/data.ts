@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { GOOGLE_LIMITS, isDay, type ContentStatus, type GoogleHistory, type GoogleLandingPage } from '@mp/shared';
 import { ContentItemModel, type ContentItem } from '../content-studio/models';
+import { sourceAuthorizations } from '../objectives/content-eligibility';
 import { PerformanceMetricModel } from '../performance/models/performance-metric.model';
 import { VideoProjectModel, type VideoProject } from '../video/models';
 
@@ -53,12 +54,16 @@ export async function pastTerms(org: Types.ObjectId, level: 'KEYWORD' | 'SEARCH_
 /** Approved content and videos a landing page can be planned with (existing records; nothing is copied). */
 export async function availableContent(org: Types.ObjectId) {
   const [items, projects] = await Promise.all([
-    ContentItemModel.find({ organizationId: org, archivedAt: null, status: { $in: APPROVED_CONTENT } }, { title: 1, status: 1, platform: 1, format: 1, publication: 1 }).sort({ updatedAt: -1 }).limit(80).lean<ContentItem[]>(),
-    VideoProjectModel.find({ organizationId: org, status: 'APPROVED', 'renders.status': 'SUCCEEDED' }, { title: 1, ugc: 1 }).sort({ updatedAt: -1 }).limit(60).lean<VideoProject[]>(),
+    ContentItemModel.find({ organizationId: org, archivedAt: null, status: { $in: APPROVED_CONTENT } }, { title: 1, status: 1, platform: 1, format: 1, publication: 1, objectiveLink: 1 }).sort({ updatedAt: -1 }).limit(80).lean<ContentItem[]>(),
+    VideoProjectModel.find({ organizationId: org, status: 'APPROVED', 'renders.status': 'SUCCEEDED' }, { title: 1, ugc: 1, objectiveLink: 1 }).sort({ updatedAt: -1 }).limit(60).lean<VideoProject[]>(),
   ]);
+  const source = await sourceAuthorizations(org, [...items, ...projects]);
+  const allowed = (r: { _id: Types.ObjectId }) => source.get(String(r._id))?.eligible !== false;
   return {
-    content: items.map((i) => ({ id: String(i._id), title: i.title, platform: i.platform, format: i.format, publishedUrl: ((i as unknown as { publication?: { url?: string | null } | null }).publication?.url ?? null) as string | null })),
-    videos: projects.map((p) => ({ id: String(p._id), title: p.title, kind: p.ugc ? ('UGC' as const) : ('REMOTION' as const) })),
+    // Approved in a studio, but not selectable: the reason is shown instead of leaving it silently missing.
+    blocked: [...source].filter(([, s]) => !s.eligible).map(([id, s]) => ({ id, reason: s.reason!, objective: s.objective })),
+    content: items.filter(allowed).map((i) => ({ id: String(i._id), title: i.title, platform: i.platform, format: i.format, publishedUrl: ((i as unknown as { publication?: { url?: string | null } | null }).publication?.url ?? null) as string | null })),
+    videos: projects.filter(allowed).map((p) => ({ id: String(p._id), title: p.title, kind: p.ugc ? ('UGC' as const) : ('REMOTION' as const) })),
   };
 }
 
@@ -72,18 +77,23 @@ export async function linkedContent(org: Types.ObjectId, pages: GoogleLandingPag
   const itemIds = ids('CONTENT_ITEM');
   const projectIds = ids('VIDEO_PROJECT');
   const [items, projects] = await Promise.all([
-    itemIds.length ? ContentItemModel.find({ organizationId: org, _id: { $in: itemIds } }, { title: 1, status: 1, body: 1, archivedAt: 1 }).sort({ _id: 1 }).lean<ContentItem[]>() : [],
-    projectIds.length ? VideoProjectModel.find({ organizationId: org, _id: { $in: projectIds } }, { title: 1, status: 1, renders: 1 }).sort({ _id: 1 }).lean<VideoProject[]>() : [],
+    itemIds.length ? ContentItemModel.find({ organizationId: org, _id: { $in: itemIds } }, { title: 1, status: 1, body: 1, archivedAt: 1, objectiveLink: 1 }).sort({ _id: 1 }).lean<ContentItem[]>() : [],
+    projectIds.length ? VideoProjectModel.find({ organizationId: org, _id: { $in: projectIds } }, { title: 1, status: 1, renders: 1, objectiveLink: 1 }).sort({ _id: 1 }).lean<VideoProject[]>() : [],
   ]);
   const missing = refs.filter((r) => !(r.kind === 'CONTENT_ITEM' ? items : projects).some((x) => String(x._id) === r.refId));
+  const source = await sourceAuthorizations(org, [...items, ...projects]);
+  const allowed = (id: Types.ObjectId) => source.get(String(id))?.eligible !== false;
+  // Only records that pass their studio check are reported for their objective, so each record has one reason.
+  const studioOk = new Set([...items.filter((i) => APPROVED_CONTENT.includes(i.status) && !i.archivedAt), ...projects.filter((p) => p.status === 'APPROVED' && p.renders.some((r) => r.status === 'SUCCEEDED'))].map((r) => String(r._id)));
   const problems = [
+    ...[...source].filter(([id, s]) => !s.eligible && studioOk.has(id)).map(([, s]) => s.reason!),
     ...items.filter((i) => !APPROVED_CONTENT.includes(i.status) || i.archivedAt).map((i) => `“${i.title}” is not approved.`),
     ...projects.filter((p) => p.status !== 'APPROVED' || !p.renders.some((r) => r.status === 'SUCCEEDED')).map((p) => `“${p.title}” is not an approved, rendered video.`),
     ...(missing.length ? [`${missing.length} linked record(s) no longer exist.`] : []),
   ];
   const print = {
-    content: items.map((i) => ({ id: String(i._id), usable: APPROVED_CONTENT.includes(i.status) && !i.archivedAt, title: i.title, body: JSON.parse(JSON.stringify(i.body ?? null)) as unknown })),
-    videos: projects.map((p) => ({ id: String(p._id), usable: p.status === 'APPROVED', renders: p.renders.filter((r) => r.status === 'SUCCEEDED').map((r) => `${r.storageKey ?? ''}@${r.finishedAt ? new Date(r.finishedAt).toISOString() : ''}`) })),
+    content: items.map((i) => ({ id: String(i._id), usable: APPROVED_CONTENT.includes(i.status) && !i.archivedAt && allowed(i._id), title: i.title, body: JSON.parse(JSON.stringify(i.body ?? null)) as unknown })),
+    videos: projects.map((p) => ({ id: String(p._id), usable: p.status === 'APPROVED' && allowed(p._id), renders: p.renders.filter((r) => r.status === 'SUCCEEDED').map((r) => `${r.storageKey ?? ''}@${r.finishedAt ? new Date(r.finishedAt).toISOString() : ''}`) })),
   };
   return { missing, problems, print };
 }

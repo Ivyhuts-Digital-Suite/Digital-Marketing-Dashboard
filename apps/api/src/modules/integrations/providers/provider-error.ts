@@ -5,7 +5,7 @@ import type { IntegrationProvider } from '@mp/shared';
  * - AUTH:        credentials revoked/expired → mark REAUTH_REQUIRED, do not retry.
  * - RATE_LIMIT:  delay the job by `retryAfterMs` without consuming an attempt.
  * - TRANSIENT:   network/5xx → retry with exponential backoff.
- * - PERMISSION:  missing access, unapproved developer token, disabled account → no retry.
+ * - PERMISSION:  missing access, insufficient API access level, disabled account → no retry.
  * - INVALID:     malformed request (a bug or an API change) → no retry.
  */
 export type ProviderErrorKind = 'AUTH' | 'RATE_LIMIT' | 'TRANSIENT' | 'PERMISSION' | 'INVALID';

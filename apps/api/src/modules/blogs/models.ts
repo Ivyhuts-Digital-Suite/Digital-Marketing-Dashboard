@@ -2,9 +2,13 @@ import { model, Schema, type Types } from 'mongoose';
 import { BLOG_AI_ACTIONS, LINKEDIN_AI_ACTIONS, BLOG_AI_SUGGESTION_STATUSES, BLOG_OPPORTUNITY_STATUSES, CONFIDENCE, type BlogAiAction, type LinkedInAiAction, type BlogAiSuggestionStatus, type BlogOpportunityStatus, type Confidence } from '@mp/shared';
 import { createSchema } from '../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../lib/mongoose/tenant-guard.plugin';
+import type { RunLocation } from '@mp/shared';
+import type { InsightProvenance } from '@mp/shared';
 
 /** The market a batch of opportunities was generated for. */
 export interface OpportunityTarget {
+  runLocations?: string[];
+  aboutLocations?: string[];
   countries: string[];
   cities: string[];
   universities: string[];
@@ -13,6 +17,8 @@ export interface OpportunityTarget {
 }
 
 export interface OpportunityEvidence {
+  /** For figures from Ivyhuts Insight: where and when each was captured, and whether it was stale then. */
+  provenance?: InsightProvenance[];
   label: string;
   /** Where it came from: INTAKE, IVYHUTS, COMPETITOR, LIBRARY, RESEARCH. */
   kind: 'INTAKE' | 'IVYHUTS' | 'COMPETITOR' | 'LIBRARY' | 'RESEARCH';
@@ -38,6 +44,10 @@ export interface BlogOpportunity {
   country: string | null;
   city: string | null;
   university: string | null;
+  /** Where the output runs. */
+  runIn?: RunLocation[];
+  /** No place was named for what it is about, so it is about every listing. */
+  allListings?: boolean;
   audience: string;
   segment: string;
   intake: { name: string; kindLabel: string; estimated: boolean; window: string; sourceUrl: string | null } | null;
@@ -76,6 +86,8 @@ const opportunitySchema = createSchema<BlogOpportunity>(
     country: { type: String, default: null },
     city: { type: String, default: null },
     university: { type: String, default: null },
+    runIn: { type: M, default: [] },
+    allListings: { type: Boolean, default: false },
     audience: { type: String, default: '' },
     segment: { type: String, default: '' },
     intake: { type: M, default: null },

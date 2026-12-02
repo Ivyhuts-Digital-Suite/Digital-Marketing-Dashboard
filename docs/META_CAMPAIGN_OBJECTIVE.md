@@ -26,11 +26,21 @@ Review → Budget approval → Launch preparation → Measurement *(optional)*. 
 
 ## What each part does
 
-- **Opportunities** – deterministic, from campaign templates matched to a place and recorded data: synchronized Meta results (per
+- **Opportunities** – discovery asks for two locations: where the ads run (required) and what they are about (countries,
+  cities or universities; empty means all Ivyhuts listings). The first is passed to the AI strategy, the audience research
+  and new audiences; the second drives matching, market research and campaign titles. Competitor ads collected from the Meta
+  Ad Library are shown with counts, how many mention the place, sample headlines, platforms, collection countries and a
+  library link. That text reaches the AI strategy as context and never counts as support for a figure in our own ad copy.
+  Ideas are deterministic, from campaign templates matched to a place and recorded data: synchronized Meta results (per
   campaign objective, account-wide), leads (only for roles that may read leads), intake records, Ivyhuts data, competitor website
   scans, public Meta Ad Library records, research sessions, earlier objectives and approved content. Each shows why it exists, the
   suggestion (kept apart from evidence), audience, what is missing and the limits. No demand, competitor spend, audience size,
   conversion rate or lead count is predicted. Filter, sort, dismiss, restore, create an objective or attach to one.
+- **Recommendations** – audience, budget, creative and campaign draft steps open on a prepared proposal with its reasons
+  and what is still needed; the long form opens only on Edit, and nothing is saved until accepted. Proposals are calculated
+  (no AI call) from the opportunity, the saved earlier steps, approved assets and synchronized Meta results. Daily budget:
+  average spend per day with spend, raised towards the learning-phase level (50 results a week at the past cost) by at most
+  half; fewer than 7 days of spend means no amount is proposed. Creative copy is shortened from the saved strategy.
 - **Research** – the Phase 3 service. Research that cannot run is reported with the reason.
 - **Strategy** – generated through the AI orchestrator (`META_STRATEGY`) or written by hand; editable, versioned, restorable, one part
   regenerated at a time, research attached as evidence. The destination address is never written by AI. Assumptions, risks and missing
@@ -53,7 +63,9 @@ Review → Budget approval → Launch preparation → Measurement *(optional)*. 
   claims and brand phrases. Blockers stop the request and the approval. The plan is locked while a review is pending.
 - **Launch preparation** – readiness list, exports (JSON configuration, CSV ad copy, Markdown brief, each stating it is not created in
   Meta and whether it is approved), and a record of manual preparation tied to the approved versions. It never records a launch.
-- **Measurement** – a person links synchronized Meta campaigns; spend, impressions, reach (sum of daily), clicks, CTR, CPC, CPM,
+- **Measurement** – shown only after a person marks the campaign as created (Launch preparation, once preparation is
+  recorded). Synchronized campaigns with the same name (ignoring case and spacing) are then shown by themselves, and others
+  can be linked by hand; spend, impressions, reach (sum of daily), clicks, CTR, CPC, CPM,
   leads, conversions and cost per lead come from the existing analytics service, with comparison, ad sets, ads, source and sync time,
   and a link to the full analytics page. Manual notes are stored and labelled separately.
 

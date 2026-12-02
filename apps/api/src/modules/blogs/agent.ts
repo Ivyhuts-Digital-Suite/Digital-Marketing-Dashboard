@@ -12,6 +12,7 @@ import { markdownToHtml } from '../content-studio/sanitize';
 import { ObjectiveService } from '../objectives/objective.service';
 import { BlogAiSuggestionModel, type BlogAiSuggestion } from './models';
 import { buildEvidencePack, evidenceCount, type EvidencePack } from './pack';
+import { TARGET_RULE, targetFacts } from '../objectives/targeting';
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i);
 /** requestId makes every request distinct, so retrying after a failure is never answered by the earlier failed task (tasks are de-duplicated for a minute). */
@@ -53,9 +54,10 @@ export async function runBlogStrategy(_ctx: AppContext, run: AgentRun, rawInput:
   const opp = pack.opportunity;
   const system = run.systemPreamble(`You are the blog strategist for a marketing team.\n${RULES}`);
   const prompt = [
-    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ title: opp.title, topic: opp.topic, country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, searchIntent: opp.searchIntent, angle: opp.angle, rationale: opp.rationale, competitorGap: opp.competitorGap, ivyhutsRelevance: opp.ivyhutsRelevance, libraryOverlap: opp.libraryOverlap, unavailable: opp.unavailable }), run.boundary, 6000).text}`,
+    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ title: opp.title, topic: opp.topic, ...targetFacts(opp), country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, searchIntent: opp.searchIntent, angle: opp.angle, rationale: opp.rationale, competitorGap: opp.competitorGap, ivyhutsRelevance: opp.ivyhutsRelevance, libraryOverlap: opp.libraryOverlap, unavailable: opp.unavailable }), run.boundary, 6000).text}`,
     packBlock(pack, run.boundary),
     `Organization profile (unverified items may be wrong):\n${brain.text}`,
+    TARGET_RULE,
     'Write the blog strategy. evidenceRefs lists the E/K ids that support it. missingInformation lists what is needed but not available. Choose a primary keyword from the topic and place only.',
   ].join('\n\n');
   await run.progress('strategy', 45, 'Writing the strategy');

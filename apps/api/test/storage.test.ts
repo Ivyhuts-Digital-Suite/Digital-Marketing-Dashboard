@@ -35,3 +35,34 @@ describe('local storage', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe('reading large files in pieces', () => {
+  it('reports size and returns exact ranges from local storage', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'mp-store-'));
+    const store = new LocalStorage(dir);
+    await store.put('org1/video.mp4', Buffer.from('0123456789'), 'video/mp4');
+    expect(await store.size('org1/video.mp4')).toBe(10);
+    expect(await store.size('org1/missing.mp4')).toBeNull();
+    expect((await store.readRange('org1/video.mp4', 3, 4)).toString()).toBe('3456');
+    await expect(store.readRange('org1/video.mp4', 8, 4)).rejects.toThrow('ended early');
+    await expect(store.readRange('../escape', 0, 1)).rejects.toThrow('Invalid storage key');
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('asks S3 for a signed range and refuses a whole object in its place', async () => {
+    const calls: Array<{ method: string | undefined; range: string | undefined }> = [];
+    let status = 206;
+    const fake = (async (_url: string, init: RequestInit) => {
+      const headers = init.headers as Record<string, string>;
+      calls.push({ method: init.method ?? 'GET', range: headers.range });
+      if (init.method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-length': '10' } });
+      return new Response('3456', { status });
+    }) as unknown as typeof fetch;
+    const s3 = new S3Storage({ accessKey: 'k', secretKey: 's', bucket: 'media', region: 'auto', endpoint: 'https://acct.r2.cloudflarestorage.com' }, fake);
+    expect(await s3.size('org/v.mp4')).toBe(10);
+    expect((await s3.readRange('org/v.mp4', 3, 4)).toString()).toBe('3456');
+    expect(calls).toEqual([{ method: 'HEAD', range: undefined }, { method: 'GET', range: 'bytes=3-6' }]);
+    status = 200;
+    await expect(s3.readRange('org/v.mp4', 3, 4)).rejects.toThrow('Storage download failed');
+  });
+});

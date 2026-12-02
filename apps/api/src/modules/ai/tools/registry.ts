@@ -21,6 +21,7 @@ import { AutopilotRunModel } from '../models/runtime.models';
 import { toProviderJsonSchema } from '../providers/json-schema';
 import type { AiToolSpec } from '../providers/types';
 import { documentAccess, formatMicros, has, type AiActor } from '../runtime/tenant';
+import { CONFIRMED_DISCOVERY } from '../../intelligence/confirmed';
 
 const day = z.string().refine(isValidDay, 'YYYY-MM-DD');
 const range = z
@@ -303,7 +304,7 @@ export const TOOLS = {
     async run(actor, input) {
       const org = actor.tenant.organizationId;
       const term = input.name?.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const competitors = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED', ...(term && { name: { $regex: term, $options: 'i' } }) }).limit(10).lean();
+      const competitors = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY, ...(term && { name: { $regex: term, $options: 'i' } }) }).limit(10).lean();
       const out = [];
       for (const c of competitors) {
         const [scan, ads] = await Promise.all([

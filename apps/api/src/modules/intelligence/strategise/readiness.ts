@@ -6,6 +6,7 @@ import { AnalysisReportModel, RecommendationModel, ResearchReportModel } from '.
 import { LeadModel } from '../../leads/models/lead.model';
 import { PerformanceMetricModel } from '../../performance/models/performance-metric.model';
 import { CompetitorAdModel, CompetitorAnalysisModel, CompetitorModel, MarketTrendModel } from '../models';
+import { CONFIRMED_DISCOVERY } from '../confirmed';
 
 const DAY = 86_400_000;
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -32,7 +33,7 @@ export async function gatherSignals(org: Types.ObjectId, now = new Date()): Prom
     BrainProfileModel.findOne({ organizationId: org }, { fields: 1, updatedAt: 1 }).lean<{ fields?: unknown; updatedAt?: Date }>(),
     BrainItemModel.find({ organizationId: org, kind: 'OBJECTIVE', archivedAt: null, verification: { $ne: 'REJECTED' } }, { title: 1, updatedAt: 1 }).sort({ createdAt: 1 }).limit(5).lean<Array<{ title: string; updatedAt: Date }>>(),
     ResearchReportModel.find({ organizationId: org, status: { $in: ['PENDING_REVIEW', 'ACCEPTED'] } }, { createdAt: 1 }).sort({ createdAt: -1 }).limit(20).lean<Array<{ _id: Types.ObjectId; createdAt: Date }>>(),
-    CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED' }, { _id: 1 }).lean<Array<{ _id: Types.ObjectId }>>(),
+    CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY }, { _id: 1 }).lean<Array<{ _id: Types.ObjectId }>>(),
     CompetitorAnalysisModel.findOne({ organizationId: org, competitorId: null }, { generatedAt: 1 }).sort({ generatedAt: -1 }).lean<{ _id: Types.ObjectId; generatedAt: Date }>(),
     MarketTrendModel.find({ organizationId: org, status: 'ACTIVE' }, { lastSeenAt: 1 }).sort({ lastSeenAt: -1 }).limit(50).lean<Array<{ lastSeenAt: Date }>>(),
     AnalysisReportModel.findOne({ organizationId: org }, { createdAt: 1 }).sort({ createdAt: -1 }).lean<{ _id: Types.ObjectId; createdAt: Date }>(),

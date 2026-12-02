@@ -104,7 +104,7 @@ describe('Google Ads campaign synchronization', () => {
     const stored = await AdAccountModel.findOne({ _id: account._id, organizationId: account.organizationId }).lean();
     expect(stored?.sync.campaigns).toMatchObject({ status: 'SUCCEEDED', itemsSynced: 4, lockToken: null, consecutiveFailures: 0 });
     expect(stored?.sync.campaigns?.cursor).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-    // Requests went through the manager with the developer token.
+    // Requests went through the manager account.
     expect(searchCalls().at(-1)!.headers.get('login-customer-id')).toBe('1111111111');
   });
 
@@ -241,14 +241,14 @@ describe('errors, retries and rate limits', () => {
     expect(stored?.sync.campaigns).toMatchObject({ status: 'SUCCEEDED', consecutiveFailures: 0, lastError: null });
   });
 
-  it('does not retry permission errors (e.g. unapproved developer token)', async () => {
+  it('does not retry permission errors (e.g. a Cloud project with test access only)', async () => {
     const { account, job } = await seed('GOOGLE_ADS');
-    fake.on((r) => r.url.pathname.endsWith('/googleAds:search'), () => googleAdsError(403, { authorizationError: 'DEVELOPER_TOKEN_NOT_APPROVED' }), 1);
+    fake.on((r) => r.url.pathname.endsWith('/googleAds:search'), () => googleAdsError(403, { authorizationError: 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION' }), 1);
     const error = await engine.run(job('campaigns'), { isFinal: false }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SyncPermanentError);
-    expect((error as Error).message).toContain('developer token is not approved');
+    expect((error as Error).message).toContain('Test access only');
     const stored = await AdAccountModel.findOne({ _id: account._id, organizationId: account.organizationId }).lean();
-    expect(stored?.sync.campaigns).toMatchObject({ status: 'FAILED', lastError: { code: 'PERMISSION:DEVELOPER_TOKEN_NOT_APPROVED' } });
+    expect(stored?.sync.campaigns).toMatchObject({ status: 'FAILED', lastError: { code: 'PERMISSION:CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION' } });
   });
 
   it('holds a lease: a concurrent run for the same resource is skipped', async () => {

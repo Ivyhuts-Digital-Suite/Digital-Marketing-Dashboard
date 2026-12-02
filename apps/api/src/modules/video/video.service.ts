@@ -36,6 +36,8 @@ export function setVideoRenderer(r: VideoRenderer | null) {
  * human review. Videos are never approved or published automatically.
  */
 export class VideoService {
+  /** Told after a review decision on a video. A listener that fails never undoes the decision. */
+  static readonly statusListeners: Array<(actor: AiActor, project: VideoProject) => Promise<void>> = [];
   readonly pending = new Set<Promise<void>>();
   constructor(
     private readonly ctx: AppContext,
@@ -335,12 +337,12 @@ export class VideoService {
       const ok = Boolean(storageKey);
       await opts.beforeSettled?.({ ok, index, meta: result.meta }).catch(() => undefined);
       await VideoProjectModel.updateOne(
-        { _id: p._id, organizationId: org },
+        { _id: p._id, organizationId: org, status: { $nin: ['IN_REVIEW', 'APPROVED'] } },
         { $set: { status: ok ? 'RENDERED' : 'RENDER_FAILED', [`renders.${index}.status`]: ok ? 'SUCCEEDED' : 'FAILED', [`renders.${index}.finishedAt`]: new Date(), [`renders.${index}.storageKey`]: storageKey, [`renders.${index}.meta`]: result.meta, [`renders.${index}.problems`]: result.problems, [`renders.${index}.error`]: ok ? null : (result.error ?? (result.problems.join(' ') || 'The rendered file did not match the plan.')) }, $inc: { version: 1 } },
       );
       await opts.onSettled?.({ ok, index }).catch(() => undefined);
     })().catch(async (error: unknown) => {
-      await VideoProjectModel.updateOne({ _id: p._id, organizationId: org }, { $set: { status: 'RENDER_FAILED', [`renders.${index}.status`]: 'FAILED', [`renders.${index}.error`]: error instanceof Error ? error.message.slice(0, 300) : 'Render failed' } }).catch(() => undefined);
+      await VideoProjectModel.updateOne({ _id: p._id, organizationId: org, status: { $nin: ['IN_REVIEW', 'APPROVED'] } }, { $set: { status: 'RENDER_FAILED', [`renders.${index}.status`]: 'FAILED', [`renders.${index}.error`]: error instanceof Error ? error.message.slice(0, 300) : 'Render failed' } }).catch(() => undefined);
       await opts.onSettled?.({ ok: false, index }).catch(() => undefined);
     });
     this.pending.add(job);
@@ -377,6 +379,9 @@ export class VideoService {
     const r = await VideoProjectModel.findOneAndUpdate({ _id: p._id, organizationId: p.organizationId, version: input.version, status: p.status }, { $set: { status: t.to }, $push: { review: entry }, $inc: { version: 1 } }, { returnDocument: 'after' }).lean<VideoProject>();
     if (!r) throw Errors.conflict('The project changed. Reload and try again.');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.VIDEO_PROJECT, resourceType: 'VideoProject', resourceId: p._id, metadata: { review: input.action } });
+    for (const l of VideoService.statusListeners) {
+      await l(actor, r).catch((err) => this.ctx.logger.warn({ err: { message: (err as Error).message }, projectId: id }, 'A video status listener failed'));
+    }
     return this.dto(actor, r);
   }
 

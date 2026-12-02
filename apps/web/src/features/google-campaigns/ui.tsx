@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { History, LoaderCircle, RotateCcw, Sparkles } from 'lucide-react';
-import type { GoogleCheck } from '@mp/shared';
+import type { GoogleCheck, GoogleRecommendations } from '@mp/shared';
 import { Button } from '@/components/ui/button';
 import { Alert, Badge } from '@/components/ui/primitives';
 import { ErrorState, friendlyError, LoadingState } from '@/components/ui/states';
@@ -44,6 +44,9 @@ export function useGoogleRun() {
   return { run, busy: mutate.isPending, toast };
 }
 
+export const useRecommendations = (objectiveId: string) => useGoogleQuery<GoogleRecommendations>(`/${objectiveId}/recommendations`);
+export { PlanCard } from '@/features/objectives/recommended';
+
 /** The two gates and what is still blocking, shown at the top of every campaign screen. */
 export function ApprovalStrip({ w }: { w: WorkspaceDto }) {
   return (
@@ -79,7 +82,11 @@ export function useDraft<T>(objectiveId: string, part: Part<T> | null, empty: T,
     if (draft === null) return;
     if (await run({ path: `/${objectiveId}/${path}`, method: 'PUT', body: { [bodyKey]: tidy(draft), version: part?.version ?? 0 } }, `${label} saved as a new version`)) setDraft(null);
   };
-  return { draft, value, setDraft, save, discard: () => setDraft(null), dirty: draft !== null, busy };
+  /** Saves a recommendation as it is. */
+  const accept = async (v: T) => {
+    await run({ path: `/${objectiveId}/${path}`, method: 'PUT', body: { [bodyKey]: tidy(v), version: part?.version ?? 0 } }, `${label} saved as a new version`);
+  };
+  return { draft, value, setDraft, save, accept, discard: () => setDraft(null), dirty: draft !== null, busy };
 }
 
 export const draftActions = (d: { dirty: boolean; busy: boolean; save: () => Promise<void>; discard: () => void }, canEdit: boolean) => <SaveActions dirty={d.dirty} busy={d.busy} canEdit={canEdit} onSave={() => void d.save()} onDiscard={d.discard} />;

@@ -6,6 +6,7 @@ import {
   INTEGRATION_PROVIDERS,
   PROVIDER_SLUGS,
   SYNC_RESOURCES,
+  type ConnectionIssue,
   type ConnectionState,
   type IntegrationProvider,
   type SyncResource,
@@ -18,6 +19,7 @@ import { TenantRepository, type TenantScope } from '../../lib/mongoose/tenant-re
 import type { AuthContext } from '../../middleware/authenticate';
 import type { TenantContext } from '../../middleware/organization-context';
 import type { FailedSyncJob } from '../../queues/integration-queues';
+import { loadSettings } from '../performance/settings.service';
 import { UserModel } from '../users/user.model';
 import { AdAccountModel, type AdAccount } from './models/ad-account.model';
 import { AdGroupModel, AdModel, CampaignModel } from './models/ad-entities.model';
@@ -61,6 +63,45 @@ function syncStates(account: AdAccount): Partial<Record<SyncResource, SyncState>
   return account.sync ?? {};
 }
 
+interface ObservedState {
+  status: string;
+  lastError?: SyncError | null | undefined;
+}
+/** Every sync state that currently says something about a connection: discovery, and each selected account's syncs. */
+function observed(integration: Integration, accounts: AdAccount[]): ObservedState[] {
+  const selected = accounts.filter((a) => a.selected && !a.archivedAt);
+  return [integration.accountSync, ...selected.flatMap((a) => [...Object.values(syncStates(a)), a.performanceSync])].filter(Boolean) as ObservedState[];
+}
+
+const ISSUE_ORDER: ConnectionIssue[] = ['REAUTH_REQUIRED', 'PERMISSION', 'RATE_LIMITED', 'PROVIDER_UNAVAILABLE', 'SYNC_ERROR'];
+/** Stored error codes are "KIND" or "KIND:providerCode" (see ProviderError). */
+const issueOf = (code: string): ConnectionIssue => {
+  const kind = code.split(':')[0];
+  return kind === 'AUTH' ? 'REAUTH_REQUIRED' : kind === 'PERMISSION' ? 'PERMISSION' : kind === 'RATE_LIMIT' ? 'RATE_LIMITED' : kind === 'TRANSIENT' ? 'PROVIDER_UNAVAILABLE' : 'SYNC_ERROR';
+};
+
+export function deriveHealth(integration: Integration, accounts: AdAccount[], staleAfterHours: number, now = new Date()): IntegrationDto['health'] {
+  if (integration.status === 'DISCONNECTED') return { issue: null, message: null, dataAsOf: null, stale: false };
+  const found: Array<{ issue: ConnectionIssue; message: string }> = observed(integration, accounts)
+    // An error is current while its sync has not succeeded since; a partial run keeps the error of the parts that failed.
+    .filter((s) => s.lastError && ['FAILED', 'RATE_LIMITED', 'QUEUED', 'PARTIAL'].includes(s.status))
+    .map((s) => ({ issue: issueOf(s.lastError!.code), message: s.lastError!.message }));
+  if (integration.status === 'REAUTH_REQUIRED' || (integration.status === 'ERROR' && integration.lastError)) {
+    found.push({ issue: integration.status === 'REAUTH_REQUIRED' ? 'REAUTH_REQUIRED' : issueOf(integration.lastError!.code), message: integration.lastError?.message ?? 'Access was revoked or has expired.' });
+  }
+  const worst = found.sort((a, b) => ISSUE_ORDER.indexOf(a.issue) - ISSUE_ORDER.indexOf(b.issue))[0];
+  const selected = accounts.filter((a) => a.selected && !a.archivedAt);
+  const times = selected.map((a) => a.performanceSync?.lastSuccessfulAt ?? null);
+  const limit = now.getTime() - staleAfterHours * 3_600_000;
+  // A newly selected account is not "stale" until it has had the time a sync is allowed to take.
+  const stale = selected.some((a) => {
+    const at = a.performanceSync?.lastSuccessfulAt ?? a.selectedAt ?? null;
+    return !at || new Date(at).getTime() < limit;
+  });
+  const dataAsOf = times.length && times.every(Boolean) ? iso(new Date(Math.min(...times.map((t) => new Date(t!).getTime())))) : null;
+  return { issue: worst?.issue ?? null, message: worst?.message.slice(0, 300) ?? null, dataAsOf, stale };
+}
+
 /**
  * Derives what the UI shows from the stored status and every sync state of the connection.
  * Order matters: terminal and credential problems outrank sync activity.
@@ -68,8 +109,7 @@ function syncStates(account: AdAccount): Partial<Record<SyncResource, SyncState>
 export function deriveConnectionState(integration: Integration, accounts: AdAccount[]): ConnectionState {
   if (integration.status === 'DISCONNECTED') return 'DISCONNECTED';
   if (integration.status === 'REAUTH_REQUIRED') return 'REAUTH_REQUIRED';
-  const selected = accounts.filter((a) => a.selected && !a.archivedAt);
-  const states = [integration.accountSync, ...selected.flatMap((a) => Object.values(syncStates(a)))].filter(Boolean) as SyncState[];
+  const states = observed(integration, accounts);
   if (states.some((s) => s.status === 'RUNNING' || s.status === 'QUEUED')) return 'SYNCHRONIZING';
   if (integration.status === 'PENDING') return 'AUTHORIZATION_PENDING';
   if (integration.status === 'ERROR' || states.some((s) => s.status === 'FAILED' || s.status === 'RATE_LIMITED')) return 'SYNC_FAILED';
@@ -330,7 +370,8 @@ export class IntegrationService {
   private async toDtos(scope: TenantScope, integrations: Integration[]): Promise<IntegrationDto[]> {
     if (integrations.length === 0) return [];
     const ids = integrations.map((i) => i._id);
-    const [accounts, users] = await Promise.all([
+    const [{ alertThresholds }, accounts, users] = await Promise.all([
+      loadSettings(scope),
       this.adAccounts.find(scope, { integrationId: { $in: ids }, archivedAt: null }).lean<AdAccount[]>(),
       UserModel.find({ _id: { $in: integrations.flatMap((i) => (i.connectedBy ? [i.connectedBy] : [])) } }, { name: 1 }).lean(),
     ]);
@@ -358,6 +399,7 @@ export class IntegrationService {
         accountSync: toSyncStateDto(integration.accountSync),
         accounts: { discovered: own.length, selected: own.filter((a) => a.selected).length },
         lastSyncedAt: iso(integration.lastSyncedAt),
+        health: deriveHealth(integration, own, alertThresholds.staleAfterHours),
         createdAt: integration.createdAt.toISOString(),
       };
     });

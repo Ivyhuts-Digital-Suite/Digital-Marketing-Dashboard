@@ -38,9 +38,13 @@ export { UgcFootageModel, VideoAiSuggestionModel, VideoOpportunityModel } from '
 export { ServiceConfigModel } from './modules/settings/models';
 export { MarketRecordModel, MarketWorkbookModel } from './modules/market-intelligence/models';
 export { ObjectiveActivityModel, ObjectiveInstanceModel, ObjectiveReviewModel } from './modules/objectives/models';
+export { ObjectiveSopModel } from './modules/objectives/sop';
+export { DriveConnectionModel, DriveFolderModel, DriveUploadModel } from './modules/drive/models';
 export { IntakeRecordModel, ResearchSessionModel, ResearchSettingsModel } from './modules/research/models';
 export { BlogAiSuggestionModel, BlogOpportunityModel } from './modules/blogs/models';
 export { LinkedInOpportunityModel } from './modules/linkedin/models';
 export { MetaApprovalModel, MetaCampaignPlanModel, MetaOpportunityModel } from './modules/meta-campaigns/models';
 export { CampaignApprovalModel } from './modules/approvals/ledger';
 export { GoogleCampaignPlanModel, GoogleOpportunityModel } from './modules/google-campaigns/models';
+export { InsightConnectionModel, InsightDatasetStateModel, InsightRecordModel, InsightSyncRunModel } from './modules/ivyhuts-insight/models';
+export { PublicIncomeModel, PublicStudentFlowModel } from './modules/market-flows/models';

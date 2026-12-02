@@ -2,7 +2,6 @@ import type { SecretValue } from '../../../../lib/vault/secret';
 import { providerFetch, ProviderError, readJson, retryAfterHeader, type FetchLike, type ProviderErrorKind } from '../provider-error';
 
 export interface GoogleAdsClientConfig {
-  developerToken: string;
   apiVersion: string;
 }
 
@@ -20,6 +19,8 @@ interface GoogleAdsErrorBody {
     details?: Array<{
       '@type'?: string;
       errors?: Array<{ errorCode?: Record<string, string>; message?: string }>;
+      /** google.rpc.ErrorInfo, sent by Google's API front end (for example when the API is not enabled). */
+      reason?: string;
       retryDelay?: string;
     }>;
   };
@@ -32,22 +33,35 @@ const MAX_PAGES = 500;
 const PERMISSION_CODES = new Set([
   'USER_PERMISSION_DENIED',
   'CUSTOMER_NOT_ENABLED',
-  'DEVELOPER_TOKEN_NOT_APPROVED',
-  'DEVELOPER_TOKEN_PROHIBITED',
-  'DEVELOPER_TOKEN_NOT_ON_ALLOWLIST',
+  // The access level of the Google Cloud project that owns the OAuth client.
+  'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION',
+  'CLOUD_PROJECT_NOT_UNDER_ORGANIZATION',
+  'PROJECT_DISABLED',
+  'SERVICE_DISABLED',
+  'ACCESS_TOKEN_SCOPE_INSUFFICIENT',
+  'AUTHORIZATION_ERROR',
+  'SERVICE_ACCESS_DENIED',
+  'METRIC_ACCESS_DENIED',
   'NOT_ADS_USER',
   'ACTION_NOT_PERMITTED',
   'CUSTOMER_NOT_FOUND',
   'MISSING_TOS',
   'TWO_STEP_VERIFICATION_NOT_ENROLLED',
-  'ORGANIZATION_NOT_ASSOCIATED_WITH_DEVELOPER_TOKEN',
 ]);
 const AUTH_CODES = new Set(['OAUTH_TOKEN_EXPIRED', 'OAUTH_TOKEN_INVALID', 'OAUTH_TOKEN_REVOKED', 'OAUTH_TOKEN_DISABLED']);
 const RATE_CODES = new Set(['RESOURCE_EXHAUSTED', 'RESOURCE_TEMPORARILY_EXHAUSTED']);
 
+const UPGRADE = 'in Google Cloud Console → Google Ads API → Overview (console.cloud.google.com/google/ads-apis/overview)';
 const FRIENDLY: Record<string, string> = {
-  DEVELOPER_TOKEN_NOT_APPROVED:
-    'The Google Ads developer token is not approved for production use; it can only access test accounts.',
+  CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION: `Your Google Cloud project has Test access only, so it cannot read live accounts. Apply for Explorer, Basic or Standard access ${UPGRADE}.`,
+  ACTION_NOT_PERMITTED: `Google does not permit this request. For a live account, check that the Cloud project of your OAuth client has more than Test access ${UPGRADE}.`,
+  AUTHORIZATION_ERROR: `Google could not authorize this request. Check the Cloud project’s Google Ads API access level ${UPGRADE}; Google has also reported this error shortly after an upgrade.`,
+  CLOUD_PROJECT_NOT_UNDER_ORGANIZATION: 'Google requires the Cloud project of your OAuth client to belong to an organization for this request.',
+  PROJECT_DISABLED: 'The Google Cloud project of your OAuth client is disabled.',
+  SERVICE_DISABLED: 'The Google Ads API is not enabled in the Google Cloud project of your OAuth client. Enable it under APIs & Services → Library, wait a few minutes, then retry.',
+  ACCESS_TOKEN_SCOPE_INSUFFICIENT: 'Google Ads permission was not granted. Reconnect and approve every permission.',
+  SERVICE_ACCESS_DENIED: `This Google Ads service is not available at your Cloud project’s access level. Apply for a higher level ${UPGRADE}.`,
+  MISSING_TOS: `The Google Ads API terms have not been accepted for your Cloud project. Accept them ${UPGRADE}.`,
   NOT_ADS_USER: 'The Google account that authorized the connection has no Google Ads access.',
   USER_PERMISSION_DENIED: 'The authorized Google user cannot access this account (check manager-account access).',
   CUSTOMER_NOT_ENABLED: 'This Google Ads account is not enabled (cancelled, suspended or not yet set up).',
@@ -61,7 +75,7 @@ function parseDelay(value: string | undefined): number | null {
 export function classifyGoogleAdsError(status: number, body: GoogleAdsErrorBody | null, retryAfter: number | null): ProviderError {
   const details = body?.error?.details ?? [];
   const failure = details.flatMap((d) => d.errors ?? [])[0];
-  const providerCode = failure?.errorCode ? Object.values(failure.errorCode)[0] ?? null : null;
+  const providerCode = (failure?.errorCode ? Object.values(failure.errorCode)[0] : details.find((d) => d.reason)?.reason) ?? null;
   const delay = retryAfter ?? details.map((d) => parseDelay(d.retryDelay)).find((d) => d !== null) ?? null;
 
   let kind: ProviderErrorKind;
@@ -87,8 +101,9 @@ export function classifyGoogleAdsError(status: number, body: GoogleAdsErrorBody 
 
 /**
  * Minimal Google Ads API REST client (read-only). Uses GoogleAdsService.Search with
- * page-token pagination; every request carries the developer token and, when going
- * through a manager account, the `login-customer-id` header.
+ * page-token pagination. Requests are authorized by the OAuth access token alone: Google assigns API access to the Cloud
+ * project that owns the OAuth client (developer tokens were sunset on 9 September 2026). A request going through a manager
+ * account also carries `login-customer-id`.
  */
 export class GoogleAdsClient {
   constructor(
@@ -103,7 +118,6 @@ export class GoogleAdsClient {
   private headers(options: SearchOptions): Record<string, string> {
     return {
       Authorization: `Bearer ${options.accessToken.reveal()}`,
-      'developer-token': this.config.developerToken,
       'Content-Type': 'application/json',
       ...(options.loginCustomerId && { 'login-customer-id': options.loginCustomerId }),
     };

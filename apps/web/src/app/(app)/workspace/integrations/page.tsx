@@ -5,7 +5,8 @@ import { ArrowRight, Plug, TriangleAlert } from 'lucide-react';
 import type { IntegrationCatalogEntryDto } from '@mp/types';
 import { useWorkspace } from '@/lib/session';
 import { useConnect, useIntegrationStatus } from '@/features/integrations/api';
-import { ConnectionStateBadge, formatRelative, PROVIDER_ICONS } from '@/features/integrations/presentation';
+import { DriveCard } from '@/features/drive/card';
+import { ConnectionHealth, ConnectionStateBadge, formatRelative, PROVIDER_ICONS } from '@/features/integrations/presentation';
 import { PageContainer, PageHeader } from '@/components/layout/page';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Alert, Badge, Card } from '@/components/ui/primitives';
@@ -52,6 +53,10 @@ function ProviderCard({ entry }: { entry: IntegrationCatalogEntryDto }) {
           </div>
         </dl>
       )}
+
+      {live.filter((c) => c.health.issue || c.health.stale).map((c) => (
+        <div key={c.id} className="border-t border-border px-5 py-3"><p className="mb-1 text-xs font-medium text-foreground">{c.displayName}</p><ConnectionHealth health={c.health} /></div>
+      ))}
 
       <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-border bg-surface-muted px-5 py-3">
         {!available ? (
@@ -117,10 +122,14 @@ export default function IntegrationsPage() {
           ))}
         </div>
       )}
+      <section aria-labelledby="file-storage" className="mt-8">
+        <h2 id="file-storage" className="mb-3 text-sm font-semibold text-foreground">File storage</h2>
+        <DriveCard />
+      </section>
       <div className="mt-6 flex gap-2 text-xs text-muted">
         <Plug className="mt-0.5 size-3.5 shrink-0" aria-hidden />
         <p>
-          Access is read-only: the platform never changes campaigns, budgets or ads. Only members who can manage integrations can
+          Advertising access is read-only: the platform never changes campaigns, budgets or ads. Only members who can manage integrations can
           connect, select accounts, sync or disconnect.{' '}
           <Link href="/workspace/settings#audit-log" className="text-primary hover:underline">
             Every change is audited.

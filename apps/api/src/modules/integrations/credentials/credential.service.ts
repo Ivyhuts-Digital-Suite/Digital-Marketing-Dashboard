@@ -1,5 +1,5 @@
 import type { ClientSession, Types } from 'mongoose';
-import type { IntegrationProvider } from '@mp/shared';
+import type { CredentialProvider } from '@mp/shared';
 import { Errors } from '../../../lib/errors';
 import type { TenantScope } from '../../../lib/mongoose/tenant-repository';
 import { SecretValue } from '../../../lib/vault/secret';
@@ -50,7 +50,7 @@ export class IntegrationCredentialService {
   async save(
     scope: TenantScope,
     integrationId: Types.ObjectId,
-    provider: IntegrationProvider,
+    provider: CredentialProvider,
     tokens: TokenSet,
     session?: ClientSession,
   ): Promise<void> {

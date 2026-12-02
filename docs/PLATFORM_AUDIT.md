@@ -53,7 +53,7 @@ Credentials are entered in **Workspace → Integration & AI settings** (no `.env
 | Meta Ad Library | An access token from a Meta developer account with identity verification |
 | Image generation | An OpenAI key with image access (organization verification may be required for `gpt-image-1`) |
 | Production file storage | S3-compatible bucket, region, keys (or the local directory on a single server) |
-| Google Ads / Meta | Your OAuth client + developer token / Meta app, with the redirect URIs and webhook URL shown on the page registered |
+| Google Ads / Meta | Your OAuth client (with Google Ads API access on its Cloud project) / Meta app, with the redirect URIs and webhook URL shown on the page registered |
 | Video rendering | `VIDEO_RENDER_ENABLED=true`, Chrome Headless Shell on the render host, Remotion company license if applicable |
 | IVYHUTS SOP | Attach `IVYHUTS_VIDEO_PRODUCTION_SOP_v2.0.pdf` to the SOP; supply the approved logo, fonts, footage and voice-over |
 | Market workbook | Upload the real `Brands to Ads.xlsx` and review the per-sheet import report |

@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { fenceUntrusted, META_STRATEGY_SECTIONS, type MetaStrategy } from '@mp/shared';
+import { fenceUntrusted, metaAboutLabel, META_STRATEGY_SECTIONS, type MetaRunLocation, type MetaStrategy } from '@mp/shared';
 import { metaStrategyOutputSchema } from '@mp/validators';
 import type { AppContext } from '../../app-context';
 import { brainForPrompt, type AgentOutput } from '../ai/agents/agent';
@@ -21,6 +21,8 @@ const META_RULES = [
   RULES,
   'This plans a Meta (Facebook and Instagram) campaign draft. You have no audience-size, cost, demand or conversion data from Meta: never state or estimate reach, impressions, CPM, CPC, CTR, cost per lead, leads, conversions or competitor spend.',
   'Never target or infer sensitive personal characteristics. Student accommodation advertising is normally housing advertising with restricted targeting; say so in risks.',
+  'adsRunIn is where the ads are shown; adsAbout is what they promote. Never confuse the two.',
+  'Competitor ads under AD_LIBRARY evidence show what others publish. Never copy their wording, and never treat their figures or claims as facts about this organization.',
   'Never promise guarantees, discounts or availability the material does not state. Put anything you assume in assumptions.',
 ].join('\n');
 
@@ -39,13 +41,15 @@ export async function runMetaStrategy(ctx: AppContext, run: AgentRun, rawInput: 
   await run.progress('context', 15, 'Collecting research and performance history');
   const brain = await brainForPrompt(run);
   const opp = pack.opportunity;
+  const adsRunIn = ((opp.runIn ?? []) as MetaRunLocation[]).map((r) => r.value);
+  const adsAbout = metaAboutLabel(opp as Parameters<typeof metaAboutLabel>[0]);
   const plan = await MetaCampaignPlanModel.findOne({ organizationId: org, objectiveId: new Types.ObjectId(objectiveId) }).lean<MetaCampaignPlan>();
   const current = plan?.strategy ?? null;
   const history = await metaHistory(org, new Date().toISOString().slice(0, 10));
   const historyText = history.map((h) => `${h.from} to ${h.to}, ${h.currency}: spend ${(h.spendMinor / 100).toFixed(2)}, ${h.impressions} impressions, ${h.clicks} clicks, ${h.leads} leads over ${h.days} days`).join('\n');
   const system = run.systemPreamble(`You are the paid social strategist for a marketing team.\n${META_RULES}`);
   const prompt = [
-    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ title: opp.title, topic: opp.topic, campaignType: opp.campaignType, objective: opp.objective, funnel: opp.funnel, country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, suggestion: opp.suggestion, evidence: opp.evidence, missing: opp.missing }), run.boundary, 6000).text}`,
+    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ adsRunIn, adsAbout, title: opp.title, topic: opp.topic, campaignType: opp.campaignType, objective: opp.objective, funnel: opp.funnel, country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, suggestion: opp.suggestion, evidence: opp.evidence, missing: opp.missing }), run.boundary, 8000).text}`,
     `The organization's own synchronized Meta history (recorded, account-wide; not a forecast):\n${historyText || '(none)'}`,
     packBlock(pack, run.boundary),
     `Organization profile (unverified items may be wrong):\n${brain.text}`,
@@ -63,7 +67,7 @@ export async function runMetaStrategy(ctx: AppContext, run: AgentRun, rawInput: 
   const missing = [...out.missingInformation];
   if (evidenceCount(pack) < 2) missing.unshift('There is not enough sourced research linked to this objective. Run research before relying on this strategy.');
   if (!history.length) missing.push('No synchronized Meta performance exists, so nothing about expected results is known.');
-  const place = [opp.university, opp.city, opp.country].filter(Boolean).join(', ');
+  const place = adsRunIn.length ? `Ads run in ${adsRunIn.join(', ')}; about ${adsAbout}`.slice(0, 300) : adsAbout;
   const { evidenceRefs: _refs, ...fields } = out;
   const generated: MetaStrategy = {
     ...fields, market: place || 'Not specified', audience: String(opp.audience ?? ''), segment: String(opp.segment ?? ''), destinationUrl: current?.value.destinationUrl ?? '',

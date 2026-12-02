@@ -12,6 +12,7 @@ import { useMediaUrl } from '@/features/intelligence/media';
 import { cn } from '@/lib/cn';
 import { useRemotionQuery, type PlanScene, type SuggestionDto, type VideoProjectView } from './api';
 import { Panel, TEXTAREA, useRefreshWhenDone, useVideoRun } from './ui';
+import { CopyButton, DownloadFile, DownloadText } from '@/components/ui/outputs';
 
 const sceneInput = (s: PlanScene) => ({ id: s.id, section: s.section, kind: s.kind, durationSec: s.durationSec, heading: s.heading, body: s.body, items: s.items, data: s.data, caption: s.caption, visual: s.visual, narration: s.narration, sourceIds: s.sourceIds, framing: s.framing, camera: s.camera, background: s.background, grade: s.grade, graphic: s.graphic, sound: s.sound, transition: s.transition, claim: s.claim, typography: s.typography ?? '', motion: s.motion ?? '', cta: s.cta ?? '', imageAssetId: s.imageAssetId ?? null });
 
@@ -60,6 +61,11 @@ function AssetImage({ url, children }: { url: string | null; children: (u: strin
   const m = useMediaUrl(url);
   return <>{children(m.url)}</>;
 }
+
+const scenesText = (scenes: PlanScene[]) => scenes.map((s, i) => [
+  `Scene ${i + 1}: ${s.section} (${s.durationSec} s)`, s.heading && `Heading: ${s.heading}`, s.body && `On-screen text: ${s.body}`, s.items.length > 0 && `Items: ${s.items.join('; ')}`,
+  s.caption && `Caption: ${s.caption}`, s.narration && `Voice-over: ${s.narration}`, s.visual && `Visual: ${s.visual}`,
+].filter(Boolean).join('\n')).join('\n\n');
 
 export function ScenesSurface({ objective, editable }: StepSurfaceProps) {
   const { run, busy, toast } = useVideoRun();
@@ -209,11 +215,19 @@ export function ScenesSurface({ objective, editable }: StepSurfaceProps) {
         </Panel>
       )}
 
+      <Panel title="Scene text" description="Headings, on-screen text, captions and voice-over of every scene.">
+        <div className="flex flex-wrap gap-1">
+          <CopyButton text={scenesText(scenes)} label="Copy all scenes" what="Scene text" />
+          <DownloadText text={scenesText(scenes)} name="video-scenes.txt" />
+        </div>
+      </Panel>
+
       <Panel title="Images" description="PNG, JPEG or WebP up to 5 MB. Only your own images can be used in scenes. Record the licence for anything you did not create.">
         {p.assets.length === 0 ? <p className="text-sm text-muted">No images yet.</p> : (
           <ul className="grid gap-2 sm:grid-cols-2">
             {p.assets.map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2 text-sm"><span className="min-w-0"><span className="block truncate font-medium">{a.fileName}</span><span className="text-xs text-muted">{Math.round(a.sizeBytes / 1024)} KB · {a.license || 'no licence note'}</span></span>
+                <DownloadFile iconOnly path={a.fileUrl} name={a.fileName} />
                 {canEdit && <Button size="icon" variant="ghost" aria-label={`Remove ${a.fileName}`} onClick={() => void run({ path: `/${objective.id}/assets/${a.id}`, method: 'DELETE' }, 'Image removed')}><Trash2 className="size-3.5" aria-hidden /></Button>}
               </li>
             ))}

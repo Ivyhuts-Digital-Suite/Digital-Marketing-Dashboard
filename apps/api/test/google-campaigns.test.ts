@@ -17,7 +17,9 @@ import type { SearchProvider, SearchResult } from '../src/modules/ai/search/sear
 import { AdAccountModel, AuditLogModel, CampaignApprovalModel, CampaignModel, ContentItemModel, GoogleCampaignPlanModel, LeadModel, PerformanceMetricModel } from '../src/models';
 import { failObjectiveWrite } from './fakes/hold-write';
 import { FakeFetch, json } from './fakes/fake-fetch';
+import { sourceArticle } from './fakes/source-objective';
 import { TEST_TOKEN_KEY, addMember, buildApp, createOrganization, registerUser, testConfig, useTestDatabase, type TestUser } from './helpers';
+import { sendToDrive } from './fakes/drive-eligibility';
 
 /**
  * Phase 9: the Google Ads / SEM objective. All data is synthetic and the database is isolated. External services are mocked
@@ -65,6 +67,7 @@ const as = (u: TestUser, org = orgId) => ({
   post: (p: string, b?: unknown) => u.agent.post(`/api/v1${p}`).set(ORGANIZATION_HEADER, org).send(b as object),
   patch: (p: string, b?: unknown) => u.agent.patch(`/api/v1${p}`).set(ORGANIZATION_HEADER, org).send(b as object),
   put: (p: string, b?: unknown) => u.agent.put(`/api/v1${p}`).set(ORGANIZATION_HEADER, org).send(b as object),
+  delete: (p: string) => u.agent.delete(`/api/v1${p}`).set(ORGANIZATION_HEADER, org),
 });
 
 // ── Fakes ────────────────────────────────────────────────────────────────────
@@ -108,7 +111,7 @@ const ok = async (p: PromiseLike<{ status: number; body: any }>, status = 200) =
   expect(r.status, JSON.stringify(r.body)).toBe(status);
   return r.body.data;
 };
-const TARGET = { countries: ['Germany'], cities: ['Berlin'], universities: [], intake: 'September' };
+const TARGET = { runLocations: ['India'], aboutLocations: ['Germany', 'Berlin'], intake: 'September' };
 const obj = async (id: string, user = manager) => (await as(user).get(`/objectives/${id}`)).body.data.objective;
 const step = (o: any, id: string) => o.steps.find((s: any) => s.id === id);
 const plan = async (id: string, user = manager) => (await as(user).get(`/google-campaigns/${id}/plan`)).body.data;
@@ -206,7 +209,7 @@ describe('workflow and opportunities', () => {
   });
 
   it('states what is unknown and never estimates demand, volume, cost or conversions', async () => {
-    const res = await ok(as(manager).post('/google-campaigns/opportunities/generate', { countries: ['Ireland'], cities: [], universities: [] }), 201);
+    const res = await ok(as(manager).post('/google-campaigns/opportunities/generate', { runLocations: ['India'], aboutLocations: ['Ireland'] }), 201);
     expect(res.items.length).toBeGreaterThan(3);
     for (const o of res.items) {
       expect(o).toMatchObject({ status: 'NEW', campaignType: 'SEARCH', intent: expect.any(String), goal: expect.any(String), suggestion: expect.any(String), hasPerformanceEvidence: false });
@@ -698,14 +701,61 @@ describe('launch preparation, export and content links', () => {
   });
 });
 
+describe('content that belongs to a content objective', () => {
+  const link = (itemId: string) => [pageBody({ content: [{ kind: 'CONTENT_ITEM', refId: itemId }] })];
+
+  it('needs that objective’s approval, says why when it is missing, and outdates the review when it is withdrawn', async () => {
+    const source = await sourceArticle(orgId);
+    const o = await drafted();
+    const offered = await ok(as(manager).get(`/google-campaigns/${o.id}/content`));
+    expect(offered.content.some((c: any) => c.id === source.itemId)).toBe(false);
+    expect(offered.blocked.find((b: any) => b.id === source.itemId)).toMatchObject({ reason: expect.stringContaining('has not been approved in that objective') });
+    await ok(put(o.id, 'landing', link(source.itemId)));
+    expect((await plan(o.id)).contentProblems.join(' ')).toMatch(/has not been approved in that objective/);
+
+    await source.approve();
+    expect((await ok(as(manager).get(`/google-campaigns/${o.id}/content`))).content.some((c: any) => c.id === source.itemId)).toBe(true);
+    expect((await plan(o.id)).contentProblems).toEqual([]);
+    await ok(as(manager).post(`/google-campaigns/${o.id}/review/request`, {}));
+    await ok(decide(o.id, owner));
+    expect(await obj(o.id)).toMatchObject({ status: 'IN_PROGRESS', readiness: { approved: false, requirements: [{ key: 'campaign', state: 'APPROVED' }, { key: 'budget', state: 'NOT_APPROVED' }] } });
+
+    await source.withdraw();
+    expect((await obj(o.id)).readiness.requirements[0]).toMatchObject({ state: 'OUTDATED' });
+    expect((await plan(o.id)).approvals.campaign.status).toBe('STALE');
+    expect((await as(manager).post(`/objectives/${o.id}/steps/review/complete`, {})).status).toBe(409);
+  });
+
+  it('never uses another organization’s objective content', async () => {
+    const foreign = await sourceArticle(otherOrg);
+    await foreign.approve();
+    const o = await drafted();
+    expect((await put(o.id, 'landing', link(foreign.itemId))).status).toBe(400);
+    expect(JSON.stringify(await ok(as(manager).get(`/google-campaigns/${o.id}/content`)))).not.toContain(foreign.itemId);
+  });
+});
+
 describe('measurement', () => {
   it('shows synchronized results with keywords, search terms, source and sync time, and labelled manual notes', async () => {
-    const o = await newObjective();
+    const o = await budgetApproved();
+    const mark = (u = manager, name = ' synthetic PAST  search campaign ') => as(u).post(`/google-campaigns/${o.id}/launch/created`, { campaignName: name });
+    // Not before preparation is recorded.
+    expect((await mark()).status).toBe(409);
     const before = await ok(as(manager).get(`/google-campaigns/${o.id}/measurement`));
-    expect(before.results).toEqual([]);
+    expect(before).toMatchObject({ created: null, results: [], matched: [] });
     const campaign = before.available.find((c: any) => c.name === 'SYNTHETIC past search campaign').id;
-    await ok(as(manager).put(`/google-campaigns/${o.id}/measurement/campaigns`, { campaignIds: [campaign] }));
+    // Linking alone shows nothing: the campaign must first be marked as created.
+    expect((await ok(as(manager).put(`/google-campaigns/${o.id}/measurement/campaigns`, { campaignIds: [campaign] }))).results).toEqual([]);
+    await ok(as(manager).put(`/google-campaigns/${o.id}/measurement/campaigns`, { campaignIds: [] }));
+    await ok(as(manager).post(`/google-campaigns/${o.id}/launch/preparation`, { confirmations: GOOGLE_LAUNCH_CONFIRMATIONS.map((c) => c.id) }), 201);
+    expect((await mark(viewer)).status).toBe(403);
+    expect((await mark(manager, '   ')).status).toBe(400);
+    expect((await ok(mark(manager, 'No such campaign'), 201)).created).toMatchObject({ campaignName: 'No such campaign' });
+    expect(await ok(as(manager).get(`/google-campaigns/${o.id}/measurement`))).toMatchObject({ matched: [], results: [] });
+    // The same name, in another letter case and spacing, is found without linking.
+    await ok(mark(), 201);
     const m = await ok(as(manager).get(`/google-campaigns/${o.id}/measurement?preset=last_90_days&compare=true`));
+    expect(m.matched).toEqual([campaign]);
     expect(m.results[0]).toMatchObject({ currency: 'EUR', current: { totals: { impressions: 20_000, clicks: 400, conversions: 40, spendMicros: 200_000_000 } }, keywords: [{ text: 'student rooms berlin', matchType: 'PHRASE' }], searchTerms: [{ text: 'rooms for students berlin' }] });
     expect(m.results[0].current.derived.cpcMicros).toBe(500_000);
     expect(m.results[0].lastSyncedAt).toBeTruthy();
@@ -713,6 +763,9 @@ describe('measurement', () => {
     const noted = await ok(as(manager).post(`/google-campaigns/${o.id}/measurement/notes`, { note: 'Read in Google Ads', metrics: { spend: 12.5, conversions: 1 } }), 201);
     expect(noted.notes[0]).toMatchObject({ by: 'G Manager', metrics: { spend: 12.5, conversions: 1 } });
     expect((await as(viewer).post(`/google-campaigns/${o.id}/measurement/notes`, { note: 'x' })).status).toBe(403);
+    expect((await ok(as(manager).delete(`/google-campaigns/${o.id}/launch/created`))).created).toBeNull();
+    expect((await ok(as(manager).get(`/google-campaigns/${o.id}/measurement`))).results).toEqual([]);
+    expect((await as(outsider, otherOrg).post(`/google-campaigns/${o.id}/launch/created`, { campaignName: 'x' })).status).toBe(404);
   });
 });
 
@@ -786,12 +839,71 @@ describe('resume, isolation and security', () => {
     const u = await registerUser(strictApp, 'Google Limit');
     const org = (await createOrganization(u, 'Google Limit Org')).id;
     const statuses: number[] = [];
-    for (let i = 0; i < 14; i += 1) statuses.push((await u.agent.post('/api/v1/google-campaigns/opportunities/generate').set(ORGANIZATION_HEADER, org).send({ countries: ['Germany'] })).status);
+    for (let i = 0; i < 14; i += 1) statuses.push((await u.agent.post('/api/v1/google-campaigns/opportunities/generate').set(ORGANIZATION_HEADER, org).send({ runLocations: ['India'], aboutLocations: ['Germany'] })).status);
     expect(statuses.slice(0, 12).every((s) => s === 201)).toBe(true);
     expect(statuses.slice(12)).toContain(429);
     expect((await u.agent.post(`/api/v1/google-campaigns/${new Types.ObjectId()}/landing/check`).set(ORGANIZATION_HEADER, org).send({ url: SECURE })).status).toBe(429);
     const approvals: number[] = [];
     for (let i = 0; i < 22; i += 1) approvals.push((await u.agent.post(`/api/v1/google-campaigns/${new Types.ObjectId()}/review/request`).set(ORGANIZATION_HEADER, org).send({})).status);
     expect(approvals.slice(20)).toEqual([429, 429]);
+  });
+});
+
+describe('Google Drive copies', () => {
+  it('copies ad files only with both campaign and budget approval, and a copy authorizes nothing', async () => {
+    const early = await reviewed();
+    expect(await sendToDrive(ctx, orgId, early.id)).toMatchObject({ queued: 0, paths: [], approvalsUnchanged: true });
+    const o = await budgetApproved();
+    const sent = await sendToDrive(ctx, orgId, o.id);
+    expect(sent).toMatchObject({ failedFirst: 1, statuses: ['UPLOADED'], approvalsUnchanged: true });
+    expect(sent.paths.every((p) => p.startsWith('Pulse Grow/Advertising/Google Ads/'))).toBe(true);
+    expect(sent.paths.map((p) => p.split('/').pop())).toContain('ads.csv');
+  });
+});
+
+// Last in the file: it works on its own new objective.
+describe('recommendations', () => {
+  it('prepares every planning step in turn, and invents no budget without spend history', async () => {
+    const { id } = await newObjective();
+    const recommend = async () => ok(as(manager).get(`/google-campaigns/${id}/recommendations`));
+    expect((await recommend()).grouping.value).toBeNull();
+    await ok(put(id, 'strategy', strategyBody()));
+    for (const part of ['keywords', 'grouping', 'audience'] as const) {
+      const r = (await recommend())[part];
+      expect(r.basis.length, part).toBeGreaterThan(0);
+      await ok(put(id, part, r.value));
+    }
+    const budget = (await recommend()).budget;
+    if (!budget.value.amount) expect(budget.needs.join(' ')).toMatch(/Enter the amount/);
+    await ok(put(id, 'budget', { ...budget.value, amount: budget.value.amount || 20, rationale: budget.value.rationale || 'A two week test of the search demand.' }));
+    for (const part of ['landing', 'ads', 'configuration'] as const) {
+      const r = (await recommend())[part];
+      expect(r.value, `${part}: ${r.needs.join(' ')}`).not.toBeNull();
+      await ok(put(id, part, r.value));
+    }
+    // What is left blocking is only what a person must supply or decide.
+    const checks = (await plan(id)).checks.filter((c: any) => !c.ok && c.severity === 'BLOCKER');
+    // Whether conversion tracking works is something only a person can confirm.
+    expect(checks.map((c: any) => c.id)).toEqual(['conversion-tracking']);
+  });
+});
+
+describe('ideas about all listings', () => {
+  it('treats an empty second location as all Ivyhuts listings, and keeps where the output runs separate', async () => {
+    const gen = await as(manager).post('/google-campaigns/opportunities/generate', { runLocations: ['India'] });
+    expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+    const items = gen.body.data.items as any[];
+    expect(items.length).toBeGreaterThan(0);
+    for (const o of items) expect(o).toMatchObject({ allListings: true, country: null, city: null, university: null, runIn: [{ type: 'COUNTRY', value: 'India' }] });
+    expect(items.map((o) => o.title).join(' ')).not.toMatch(/\{place\}|undefined|null/);
+    const idea = items.find((o) => !o.source || o.source.kind === 'THEME')!;
+    const created = await as(manager).post(`/google-campaigns/opportunities/${idea.id}/objective`);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const research = await as(manager).post(`/google-campaigns/${created.body.data.objective.id}/research`);
+    expect(research.status, JSON.stringify(research.body)).toBeLessThan(300);
+    const types = (research.body.data.started as any[]).map((x) => x.type);
+    expect(types.length).toBeGreaterThan(0);
+    // There is no single place to research.
+    expect(types.filter((t) => ['COUNTRY', 'CITY', 'UNIVERSITY_MARKET'].includes(t))).toEqual([]);
   });
 });

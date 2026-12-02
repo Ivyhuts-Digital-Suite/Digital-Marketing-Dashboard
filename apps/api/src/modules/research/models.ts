@@ -21,6 +21,7 @@ import {
 } from '@mp/shared';
 import { createSchema } from '../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../lib/mongoose/tenant-guard.plugin';
+import type { InsightProvenance } from '@mp/shared';
 
 /**
  * Shared intelligence (Phase 3). One document per research session; the queries, sources, findings
@@ -41,6 +42,8 @@ export interface StoredSource {
   excerpt: string | null;
   reliability: { tier: ReliabilityTier; note: string };
   flagged: boolean;
+  /** For Ivyhuts Insight figures: dataset, capture and synchronization times, place and staleness when used. */
+  provenance?: InsightProvenance[];
 }
 
 export interface StoredFinding {

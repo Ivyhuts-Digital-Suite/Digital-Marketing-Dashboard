@@ -47,6 +47,8 @@ const FIELDS = {
   ads: 'id,name,campaign_id,adset_id,status,effective_status,creative{id},created_time,updated_time',
 } as const;
 
+const ACCOUNT_FIELDS_WITHOUT_BUSINESS = FIELDS.accounts.replace(',business{id,name}', '');
+
 interface MetaAccount {
   id: string;
   account_id?: string;
@@ -180,7 +182,17 @@ export class MetaAdsProvider implements AdvertisingProvider {
   }
 
   async discoverAccounts(accessToken: SecretValue): Promise<DiscoveredAccount[]> {
-    const accounts = await this.graph.paginate<MetaAccount>('/me/adaccounts', accessToken, { fields: FIELDS.accounts, limit: '100' }, { ...(this.sleep && { sleep: this.sleep }) });
+    const list = (fields: string) => this.graph.paginate<MetaAccount>('/me/adaccounts', accessToken, { fields, limit: '100' }, { ...(this.sleep && { sleep: this.sleep }) });
+    let accounts: MetaAccount[];
+    let withBusiness = true;
+    try {
+      accounts = await list(FIELDS.accounts);
+    } catch (error) {
+      // `business` needs business_management, which a person may decline: ads_read is enough for everything else.
+      if (!(error instanceof ProviderError && /business_management/.test(error.message))) throw error;
+      accounts = await list(ACCOUNT_FIELDS_WITHOUT_BUSINESS);
+      withBusiness = false;
+    }
     return accounts.map((account) => {
       const externalId = account.account_id ?? account.id.replace(/^act_/, '');
       const status = mapAccountStatus(account.account_status);
@@ -197,6 +209,7 @@ export class MetaAdsProvider implements AdvertisingProvider {
         hierarchyPath: account.business ? [account.business.id, externalId] : [externalId],
         loginCustomerId: null,
         business: account.business ? { id: account.business.id, name: account.business.name ?? null } : null,
+        ...(!withBusiness && { businessUnknown: true }),
         selectable: status !== 'CLOSED',
         unavailableReason: status === 'CLOSED' ? 'This ad account is closed.' : null,
         metadata: { disableReason: account.disable_reason ?? null },

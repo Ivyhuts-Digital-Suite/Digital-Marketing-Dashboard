@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Cable, CircleCheck, KeyRound, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { InsightIntegrationCard } from '@/features/insight/settings-card';
 import { IntegrationHealthPanel } from '@/features/research/integration-health';
 import { AI_PROVIDER_LABELS, AI_PROVIDERS, SERVICE_DEFINITIONS, SERVICE_GROUPS, SERVICE_STATE_LABELS, aiServiceKey, type AiProviderId, type ServiceDef, type ServiceKey, type ServiceState } from '@mp/shared';
 import type { ProviderHealthDto, ProviderUsageDto, ServiceConfigDto, ServiceSettingsDto, ServiceTestResultDto } from '@mp/types';
@@ -274,13 +275,15 @@ export function ServiceSettingsPage() {
       <IntegrationHealthPanel showHistory />
 
       {SERVICE_GROUPS.map((group) => {
-        const defs = (Object.values(SERVICE_DEFINITIONS) as ServiceDef[]).filter((d) => d.group === group && d.key !== 'ai');
+        // Ivyhuts Insight has its own card: datasets, synchronization and freshness belong with its settings.
+        const defs = (Object.values(SERVICE_DEFINITIONS) as ServiceDef[]).filter((d) => d.group === group && d.key !== 'ai' && d.key !== 'insightApi');
         return (
           <section key={group} className="mb-10" aria-labelledby={`g-${group}`}>
             <h2 id={`g-${group}`} className="mb-3 flex items-center gap-2 text-base font-semibold text-foreground">
               {group === 'AI' ? <KeyRound className="size-4" aria-hidden /> : group === 'Advertising' ? <Cable className="size-4" aria-hidden /> : <ShieldCheck className="size-4" aria-hidden />}
               {group === 'AI' ? 'AI provider' : group}
             </h2>
+            {group === 'Research' && <InsightIntegrationCard />}
             {group === 'AI' && (
               <>
                 <Card className="mb-4 p-5">

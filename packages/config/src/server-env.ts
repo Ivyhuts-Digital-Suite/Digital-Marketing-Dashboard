@@ -76,12 +76,17 @@ const rawServerEnvSchema = z.object({
   // Google Ads
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
-  GOOGLE_DEVELOPER_TOKEN: optionalString,
   GOOGLE_REDIRECT_URI: optionalUrl,
   GOOGLE_ADS_API_VERSION: z.preprocess(
     blankToUndefined,
     z.string().regex(/^v\d+$/, 'Must look like v26').default('v26'),
   ),
+
+  // Google Drive (file storage). Separate from Google Ads: its own variables, consent and tokens.
+  GOOGLE_DRIVE_ENABLED: z.preprocess(blankToUndefined, z.enum(['true', 'false']).default('false')),
+  GOOGLE_DRIVE_CLIENT_ID: optionalString,
+  GOOGLE_DRIVE_CLIENT_SECRET: optionalString,
+  GOOGLE_DRIVE_REDIRECT_URI: optionalUrl,
 
   // Meta
   META_APP_ID: optionalString,
@@ -197,7 +202,7 @@ function splitList(value: string | undefined): string[] {
 const CREDENTIAL_GROUPS: Array<{ name: string; keys: Array<keyof RawServerEnv> }> = [
   {
     name: 'Google Ads',
-    keys: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_DEVELOPER_TOKEN', 'GOOGLE_REDIRECT_URI'],
+    keys: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URI'],
   },
   { name: 'Meta', keys: ['META_APP_ID', 'META_APP_SECRET', 'META_REDIRECT_URI'] },
   { name: 'SMTP', keys: ['SMTP_HOST', 'SMTP_PORT', 'EMAIL_FROM'] },
@@ -246,6 +251,14 @@ const serverEnvSchema = rawServerEnvSchema.superRefine((env, ctx) => {
       path: ['TOKEN_ENCRYPTION_KEY'],
       message: 'Required when an advertising provider is configured (OAuth tokens are encrypted at rest)',
     });
+  }
+
+  if (env.GOOGLE_DRIVE_ENABLED === 'true') {
+    for (const key of ['GOOGLE_DRIVE_CLIENT_ID', 'GOOGLE_DRIVE_CLIENT_SECRET', 'GOOGLE_DRIVE_REDIRECT_URI', 'TOKEN_ENCRYPTION_KEY'] as const) {
+      if (env[key] === undefined) {
+        ctx.addIssue({ code: 'custom', path: [key], message: 'Required when GOOGLE_DRIVE_ENABLED=true' });
+      }
+    }
   }
 
   if (env.JWT_ACCESS_SECRET && env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
@@ -298,7 +311,6 @@ export interface ServerConfig {
           configured: true;
           clientId: string;
           clientSecret: string;
-          developerToken: string;
           redirectUri: string;
           apiVersion: string;
         }
@@ -313,6 +325,10 @@ export interface ServerConfig {
      */
     metaAdsManagementEnabled: boolean;
   };
+  /** Google Drive file storage. `configured` only when enabled with every credential present. */
+  googleDrive:
+    | { configured: true; clientId: string; clientSecret: string; redirectUri: string }
+    | { configured: false };
   performance: {
     /** Days of history imported when an account is first selected. */
     backfillDays: number;
@@ -405,12 +421,11 @@ function toConfig(env: RawServerEnv): ServerConfig {
         meta: env.META_REDIRECT_URI ?? `${env.WEB_URL.replace(/\/$/, '')}/api/v1/integrations/meta/callback`,
       },
       googleAds:
-        env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_DEVELOPER_TOKEN && env.GOOGLE_REDIRECT_URI
+        env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI
           ? {
               configured: true,
               clientId: env.GOOGLE_CLIENT_ID,
               clientSecret: env.GOOGLE_CLIENT_SECRET,
-              developerToken: env.GOOGLE_DEVELOPER_TOKEN,
               redirectUri: env.GOOGLE_REDIRECT_URI,
               apiVersion: env.GOOGLE_ADS_API_VERSION,
             }
@@ -428,6 +443,10 @@ function toConfig(env: RawServerEnv): ServerConfig {
       syncIntervalMinutes: env.INTEGRATION_SYNC_INTERVAL_MINUTES,
       metaAdsManagementEnabled: env.META_ADS_MANAGEMENT_ENABLED === 'true',
     },
+    googleDrive:
+      env.GOOGLE_DRIVE_ENABLED === 'true' && env.GOOGLE_DRIVE_CLIENT_ID && env.GOOGLE_DRIVE_CLIENT_SECRET && env.GOOGLE_DRIVE_REDIRECT_URI
+        ? { configured: true, clientId: env.GOOGLE_DRIVE_CLIENT_ID, clientSecret: env.GOOGLE_DRIVE_CLIENT_SECRET, redirectUri: env.GOOGLE_DRIVE_REDIRECT_URI }
+        : { configured: false },
     performance: {
       backfillDays: env.PERFORMANCE_BACKFILL_DAYS,
       refetchDays: env.PERFORMANCE_REFETCH_DAYS,

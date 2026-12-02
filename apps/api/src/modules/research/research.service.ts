@@ -27,8 +27,9 @@ import { crmViewer } from '../crm/access';
 import { ObjectiveService, type Actor as ObjectiveActor } from '../objectives/objective.service';
 import { UserModel } from '../users/user.model';
 import { ResearchSessionModel, ResearchSettingsModel, type ResearchSession, type ResearchSettings, type StoredFinding, type StoredQuery, type StoredRun, type StoredSource } from './models';
-import { defaultTitle, fingerprint, missingContext, planQueries } from './planner';
+import { defaultTitle, fingerprint, INSIGHT_RESEARCH, missingContext, planQueries } from './planner';
 import { ResearchProviderRegistry, type ResearchProvider, type SourceInput } from './providers';
+import { InsightQueryService } from '../ivyhuts-insight/query.service';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -139,7 +140,8 @@ export class ResearchService {
     return {
       capabilities: caps,
       synthesis: await this.synthesisAvailability(actor),
-      types: RESEARCH_KINDS.map((t) => ({ type: t, label: RESEARCH_TYPE_DEFS[t].label, description: RESEARCH_TYPE_DEFS[t].description, freshness: s.freshness[t] ?? RESEARCH_TYPE_DEFS[t].freshness, willRun: RESEARCH_TYPE_DEFS[t].capabilities.filter((c) => ok.has(c)), unavailable: RESEARCH_TYPE_DEFS[t].capabilities.filter((c) => !ok.has(c)) })),
+      // Synchronized Insight data lets a category run even without its other sources; it is never listed as missing.
+      types: RESEARCH_KINDS.map((t) => ({ type: t, label: RESEARCH_TYPE_DEFS[t].label, description: RESEARCH_TYPE_DEFS[t].description, freshness: s.freshness[t] ?? RESEARCH_TYPE_DEFS[t].freshness, willRun: [...RESEARCH_TYPE_DEFS[t].capabilities.filter((c) => ok.has(c)), ...(ok.has('insight_market') && INSIGHT_RESEARCH.has(t) ? ['insight_market' as const] : [])], unavailable: RESEARCH_TYPE_DEFS[t].capabilities.filter((c) => !ok.has(c)) })),
     };
   }
 
@@ -293,7 +295,8 @@ export class ResearchService {
     this.registry.insight.invalidate(org);
     const settings = await this.settings(org);
     const run: StoredRun = { id: newId(), trigger, status: 'RUNNING', startedAt: new Date(), finishedAt: null, providerIds: [], queries: 0, sources: 0, findings: 0, fingerprint: null, changed: null, error: null };
-    const plan = planQueries(started.type, started.context, Math.min(settings.limits.maxQueriesPerRun, RESEARCH_LIMITS.queriesPerRun));
+    const insightMarket = !(await new InsightQueryService().unavailableReason(org));
+    const plan = planQueries(started.type, started.context, Math.min(settings.limits.maxQueriesPerRun, RESEARCH_LIMITS.queriesPerRun), { insightMarket });
     const queries: StoredQuery[] = [];
     const sources: StoredSource[] = [];
     const sourceByKey = new Map<string, string>();
@@ -306,7 +309,7 @@ export class ResearchService {
       const existing = sourceByKey.get(dedupe);
       if (existing) return existing;
       const id = `S${sources.length + 1}`;
-      if (sources.length < RESEARCH_LIMITS.sources) sources.push({ id, url: s.url, title: s.title.slice(0, 300), publisher: s.publisher, publishedAt: s.publishedAt, retrievedAt, type: s.type, providerId, excerpt: s.excerpt, reliability: s.reliability, flagged: s.flagged });
+      if (sources.length < RESEARCH_LIMITS.sources) sources.push({ id, url: s.url, title: s.title.slice(0, 300), publisher: s.publisher, publishedAt: s.publishedAt, retrievedAt, type: s.type, providerId, excerpt: s.excerpt, reliability: s.reliability, flagged: s.flagged, ...(s.provenance && { provenance: s.provenance }) });
       sourceByKey.set(dedupe, id);
       return id;
     };

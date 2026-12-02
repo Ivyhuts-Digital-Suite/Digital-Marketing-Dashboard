@@ -1,4 +1,4 @@
-import { allocationsMinor, durationDays, fromMinor, isDay, isHttpsUrl, SENSITIVE_TARGETING, totalPlannedMinor, type MetaCheck, type MetaHistory } from '../meta-campaigns';
+import { allocationsMinor, durationDays, fromMinor, isDay, isHttpsUrl, SENSITIVE_TARGETING, totalPlannedMinor, type MetaCheck, type MetaRecommendation, type MetaHistory } from '../meta-campaigns';
 
 /**
  * Google Ads / SEM planning vocabulary and rules (Phase 9). Everything here describes a LOCAL DRAFT. Platform limits are
@@ -328,8 +328,9 @@ export function negativeConflicts(keywords: Array<Pick<GoogleKeyword, 'id' | 'te
 }
 
 /** Deterministic keyword ideas from search-intent templates. They carry no volume, cost or competition figure. */
-export function intentThemeKeywords(place: { city: string | null; university: string | null; country: string | null }): Array<{ text: string; intent: GoogleIntent; funnel: GoogleFunnel; matchType: GoogleMatchType; topic: string }> {
-  const names = [place.university, place.city, place.city ? null : place.country].filter((x): x is string => Boolean(x));
+export function intentThemeKeywords(place: { city: string | null; university: string | null; country: string | null; allListings?: boolean | undefined }): Array<{ text: string; intent: GoogleIntent; funnel: GoogleFunnel; matchType: GoogleMatchType; topic: string }> {
+  // Ideas about all listings name no destination.
+  const names = place.allListings ? ['abroad'] : [place.university, place.city, place.city ? null : place.country].filter((x): x is string => Boolean(x));
   const templates: Array<[string, GoogleIntent, GoogleFunnel, GoogleMatchType, string]> = [
     ['student accommodation {p}', 'TRANSACTIONAL', 'CONVERSION', 'PHRASE', 'Accommodation'],
     ['student housing {p}', 'TRANSACTIONAL', 'CONVERSION', 'PHRASE', 'Accommodation'],
@@ -338,7 +339,8 @@ export function intentThemeKeywords(place: { city: string | null; university: st
     ['student accommodation cost {p}', 'INFORMATIONAL', 'AWARENESS', 'PHRASE', 'Costs'],
     ['where to live as a student in {p}', 'INFORMATIONAL', 'AWARENESS', 'PHRASE', 'Guides'],
   ];
-  return names.flatMap((p) => templates.map(([t, intent, funnel, matchType, topic]) => ({ text: normalizeKeyword(t.replace('{p}', p)), intent, funnel, matchType, topic }))).filter((k) => !keywordProblem(k.text));
+  const phrase = (t: string, p: string) => (place.allListings ? t.replace(/(?:\b(?:in|near) )?\{p\}/, p) : t.replace('{p}', p));
+  return names.flatMap((p) => templates.map(([t, intent, funnel, matchType, topic]) => ({ text: normalizeKeyword(phrase(t, p)), intent, funnel, matchType, topic }))).filter((k) => !keywordProblem(k.text));
 }
 
 /** A small CSV reader (quoted fields, doubled quotes, CRLF). Values are text only; nothing is evaluated. */
@@ -412,6 +414,18 @@ export function googleForecast(totalMinor: number | null, currency: string, hist
     ? { metric: 'conversions', label: 'Conversions', available: true, value: Math.floor(clicks.value! * (a.conversionRatePct / 100)), basis: `From your assumed conversion rate of ${a.conversionRatePct}% applied to ${clicks.source === 'YOUR_ASSUMPTION' ? 'your assumed' : 'history-projected'} clicks. Not measured.`, source: 'YOUR_ASSUMPTION' }
     : assumedClicks !== null ? unavailable('conversions', 'Conversions', 'Cannot be calculated: add an assumed conversion rate.') : fromHistory('conversions', 'Conversions', history?.leads ?? 0, GOOGLE_LIMITS.minConversions, 'conversions'));
   return out;
+}
+
+// ── Recommendations ──────────────────────────────────────────────────────────
+
+export interface GoogleRecommendations {
+  keywords: MetaRecommendation<GoogleKeyword[]>;
+  grouping: MetaRecommendation<GoogleGrouping>;
+  audience: MetaRecommendation<GoogleAudience>;
+  budget: MetaRecommendation<GoogleBudget>;
+  landing: MetaRecommendation<GoogleLandingPage[]>;
+  ads: MetaRecommendation<GoogleAd[]>;
+  configuration: MetaRecommendation<GoogleConfiguration>;
 }
 
 // ── Checks ───────────────────────────────────────────────────────────────────

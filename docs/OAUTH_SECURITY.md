@@ -2,6 +2,9 @@
 
 How advertising-platform authorization is protected, and how OAuth tokens are stored.
 
+> Google Drive file storage uses the same token vault, state, browser-binding cookie and PKCE rules, with its own OAuth
+> client settings and the `drive.file` scope only. See [GOOGLE_DRIVE.md](GOOGLE_DRIVE.md).
+
 ## Authorization flow
 
 ```

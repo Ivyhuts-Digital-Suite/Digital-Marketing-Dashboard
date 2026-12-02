@@ -13,6 +13,8 @@ import type { StepSurfaceProps } from '@/features/objectives/instances/step-surf
 import { orgKey, useWorkspace } from '@/lib/session';
 import { useRemotionQuery, type SuggestionDto } from './api';
 import { arr, Panel, rec, str, TEXTAREA, useRefreshWhenDone, useVideoRun, when } from './ui';
+import { ReadFirst, readable, type SummaryRows } from '@/features/objectives/recommended';
+import { CopyButton } from '@/components/ui/outputs';
 
 // ── Strategy ─────────────────────────────────────────────────────────────────
 
@@ -51,7 +53,7 @@ export function UgcStrategySurface({ objective, step, editable, saveOutput }: St
         <Panel title="No strategy yet" description="The strategy turns your research into a plan for the creator video.">
           <div className="flex flex-wrap items-center gap-2">
             {editable && <Button size="sm" disabled={busy || !opp.id} loading={busy} onClick={() => void run({ path: `/${objective.id}/strategy/generate`, method: 'POST' }, 'Strategy requested')}><Sparkles className="size-3.5" aria-hidden />Generate from research</Button>}
-            {editable && <Button size="sm" variant="secondary" disabled={!opp.id} onClick={() => void saveOutput({ ...step.output, strategy: seed() })}>Write it myself</Button>}
+            {editable && <Button size="sm" variant="secondary" disabled={!opp.id} onClick={() => { const start = seed(); void saveOutput({ ...step.output, strategy: start }); setDraft(start); }}>Write it myself</Button>}
           </div>
           {meta.status === 'FAILED' && <Alert tone="danger" title="The last attempt failed">{meta.error ?? 'The strategy could not be generated.'}</Alert>}
         </Panel>
@@ -59,6 +61,11 @@ export function UgcStrategySurface({ objective, step, editable, saveOutput }: St
       {pending && <Alert tone="info" title="Writing the strategy"><span className="flex items-center gap-2"><LoaderCircle className="size-4 animate-spin" aria-hidden />This uses the research linked to this objective.</span></Alert>}
       {has && (
         <>
+          {!draft ? (
+            <ReadFirst title="UGC strategy" description={strategy.source === 'ai' ? 'Recommended by AI from your research. Edit anything that is wrong.' : 'Saved by a person.'} canEdit={editable} onEdit={() => setDraft({ ...strategy })}
+              action={<Button size="sm" variant="ghost" disabled={busy || pending} onClick={() => void run({ path: `/${objective.id}/strategy/generate`, method: 'POST' }, 'Strategy requested')}><Sparkles className="size-3.5" aria-hidden />Regenerate</Button>}
+              rows={([['Marketing objective', readable(strategy.marketingObjective)], ['Platform', readable(strategy.platform)], ['Duration (seconds)', readable(strategy.durationSec)], ['Creative angle', readable(strategy.creativeAngle)], ['Core message', readable(strategy.coreMessage)], ['Creator style', readable(strategy.creatorStyle)], ['Hook', readable(strategy.hook)], ['Talking points', readable(strategy.talkingPoints)], ['Ivyhuts selling points', readable(strategy.ivyhutsSellingPoints)], ['Visual direction', readable(strategy.visualDirection)], ['Call to action', readable(strategy.cta)], ['Tone', readable(strategy.tone)], ['Story progression', readable(strategy.storyProgression)]] as SummaryRows)} />
+          ) : (
           <Panel title="UGC strategy" description={strategy.source === 'ai' ? `Generated${meta.provider ? ` by ${meta.provider}` : ''}. Edit anything that is wrong.` : strategy.source === 'ai-edited' ? 'Generated and edited by a person.' : 'Written by hand.'} action={editable ? <Button size="sm" variant="secondary" disabled={busy || pending} onClick={() => void run({ path: `/${objective.id}/strategy/generate`, method: 'POST' }, 'Strategy requested')}><Sparkles className="size-3.5" aria-hidden />Regenerate</Button> : null}>
             <fieldset disabled={!editable} className="min-w-0"><div className="@container"><div className="grid gap-3 @md:grid-cols-2">
               {text('Marketing objective', 'marketingObjective', 2, 400)}
@@ -87,6 +94,8 @@ export function UgcStrategySurface({ objective, step, editable, saveOutput }: St
             {editable && beats.length < 7 && <Button size="sm" variant="secondary" className="mt-2" onClick={() => set({ storyProgression: [...beats, { beat: '', description: '' }] })}><Plus className="size-3.5" aria-hidden />Add beat</Button>}
             {editable && draft && <div className="mt-4 flex gap-2 border-t border-border pt-3"><Button size="sm" loading={busy} onClick={() => void save()}>Save strategy</Button><Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard changes</Button></div>}
           </Panel>
+          )}
+
           <Panel title="Supporting facts" description="A fact needs a cited source from this objective’s research; otherwise it is shown as an inference.">
             {facts.length ? <ul className="space-y-1.5 text-sm">{facts.map((f, i) => <li key={i}><Badge tone={f.basis === 'FACT' ? 'success' : 'warning'}>{f.basis === 'FACT' ? 'Fact' : 'Inference'}</Badge> {f.fact} {f.evidenceRefs.length > 0 && <span className="text-xs text-muted">({f.evidenceRefs.join(', ')})</span>}</li>)}</ul> : <p className="text-sm text-muted">No supporting facts recorded.</p>}
           </Panel>
@@ -119,6 +128,21 @@ interface BriefDto {
 
 const lines = (v: string[]) => v.join('\n');
 const split = (v: string, max: number, each = 300) => v.split('\n').map((x) => x.slice(0, each)).slice(0, max);
+
+/** Every part of the brief with its heading, as text to send to a creator. */
+function briefText(value: unknown, depth = 0): string {
+  if (Array.isArray(value)) return value.map((v) => (typeof v === 'object' && v ? briefText(v, depth + 1) : `- ${String(v)}`)).join('\n');
+  if (!value || typeof value !== 'object') return value === null || value === undefined ? '' : String(value);
+  return Object.entries(value)
+    .filter(([key]) => key !== 'sourceIds')
+    .map(([key, v]) => {
+      const body = briefText(v, depth + 1);
+      const name = key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+      return body ? `${name}:${body.includes('\n') || depth === 0 ? '\n' : ' '}${body}` : '';
+    })
+    .filter(Boolean)
+    .join(depth === 0 ? '\n\n' : '\n');
+}
 
 export function BriefSurface({ objective, editable }: StepSurfaceProps) {
   const { run, busy } = useVideoRun();
@@ -177,7 +201,7 @@ export function BriefSurface({ objective, editable }: StepSurfaceProps) {
       <Panel
         title={`Creator brief · version ${rec2?.version ?? 0}`}
         description={`${rec2?.source === 'ai' ? 'Generated by AI' : rec2?.source === 'ai-edited' ? 'AI-assisted, edited by a person' : 'Written by hand'}. Saved ${when(rec2?.updatedAt)}.`}
-        action={<span className="flex flex-wrap items-center gap-2">{dirty && <Badge tone="warning">Unsaved changes</Badge>}{canEdit && dirty && <Button size="sm" loading={busy} onClick={() => void save()}>Save version</Button>}{canEdit && dirty && <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard</Button>}<Button size="sm" variant="secondary" disabled={dirty} onClick={() => void exportBrief()}><Download className="size-3.5" aria-hidden />Export to share</Button></span>}
+        action={<span className="flex flex-wrap items-center gap-2">{dirty && <Badge tone="warning">Unsaved changes</Badge>}{canEdit && dirty && <Button size="sm" loading={busy} onClick={() => void save()}>Save version</Button>}{canEdit && dirty && <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard</Button>}<CopyButton text={briefText(draft?.brief ?? data.brief?.brief)} label="Copy brief" what="Creator brief" /><Button size="sm" variant="secondary" disabled={dirty} onClick={() => void exportBrief()}><Download className="size-3.5" aria-hidden />Export to share</Button></span>}
       >
         <p className="text-xs text-muted">Share the exported brief with the creator. Facts the creator must state carry their source; the SOP restrictions are filled in from your organization’s SOP and cannot be written by the AI.</p>
         {canEdit && !dirty && <Field label="Instruction for the next regeneration (optional)" className="mt-3">{(p) => <Input {...p} maxLength={600} value={instruction} onChange={(e) => setInstruction(e.target.value)} />}</Field>}

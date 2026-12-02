@@ -12,6 +12,7 @@ import { VideoProjectModel, VideoSopModel, type ScriptSection, type VideoProject
 import { VideoAiSuggestionModel, type VideoAiSuggestion } from './models';
 import { analyzeScript, evidenceItems, estimateSeconds } from './script';
 import { saveScript } from './script-store';
+import { TARGET_RULE, targetFacts } from '../objectives/targeting';
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i);
 /** requestId makes each request distinct, so a retry is never answered by an earlier failed task (tasks are de-duplicated for a minute). */
@@ -73,10 +74,11 @@ export async function runVideoStrategy(ctx: AppContext, run: AgentRun, rawInput:
   const opp = pack.opportunity;
   const system = run.systemPreamble(`You are the video strategist for a marketing team. You plan short vertical videos.\n${RULES}`);
   const prompt = [
-    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ title: opp.title, topic: opp.topic, country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, format: opp.format, hook: opp.hook, angle: opp.angle, cta: opp.cta, rationale: opp.rationale, ivyhutsRelevance: opp.ivyhutsRelevance, competitorObservations: opp.competitorObservations, unavailable: opp.unavailable }), run.boundary, 3500).text}`,
+    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ title: opp.title, topic: opp.topic, ...targetFacts(opp), country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, format: opp.format, hook: opp.hook, angle: opp.angle, cta: opp.cta, rationale: opp.rationale, ivyhutsRelevance: opp.ivyhutsRelevance, competitorObservations: opp.competitorObservations, unavailable: opp.unavailable }), run.boundary, 3500).text}`,
     sopBlock(sop),
     packBlock(pack, run.boundary),
     `Organization profile (unverified items may be wrong):\n${brain.text}`,
+    TARGET_RULE,
     'Write the video strategy. storyProgression has one beat per SOP section in order. supportingFacts mark each statement FACT (cites evidence ids) or INFERENCE. missingInformation lists what is needed but not available. Competitor ads are observations only: never claim they perform well or badly.',
   ].join('\n\n');
   await run.progress('strategy', 45, 'Writing the strategy');

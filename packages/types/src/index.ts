@@ -15,3 +15,5 @@ export * from './analyse';
 export * from './strategise';
 export * from './objectives';
 export * from './research';
+export * from './drive';
+export * from './insight';

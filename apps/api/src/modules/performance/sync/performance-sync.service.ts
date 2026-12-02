@@ -141,6 +141,10 @@ export class PerformanceSyncService {
           now: startedAt,
         });
 
+        // Nothing at all came back: that is a failed run (for example lost access), not a partly successful one.
+        const refused = results.find((r) => !r.ok);
+        if (refused && !refused.ok && results.every((r) => !r.ok)) throw refused.error;
+
         let chunkRecords = 0;
         const failedParts: string[] = [];
         for (const result of results) {

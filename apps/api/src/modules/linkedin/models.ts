@@ -3,8 +3,12 @@ import { CONFIDENCE, LINKEDIN_OPPORTUNITY_STATUSES, type Confidence, type Linked
 import { createSchema } from '../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../lib/mongoose/tenant-guard.plugin';
 import type { OpportunityTarget } from '../blogs/models';
+import type { RunLocation } from '@mp/shared';
+import type { InsightProvenance } from '@mp/shared';
 
 export interface LinkedInEvidence {
+  /** For figures from Ivyhuts Insight: where and when each was captured, and whether it was stale then. */
+  provenance?: InsightProvenance[];
   label: string;
   kind: 'INTAKE' | 'IVYHUTS' | 'COMPETITOR' | 'LIBRARY' | 'RESEARCH' | 'PREVIOUS' | 'SOURCE';
   note: string;
@@ -39,6 +43,10 @@ export interface LinkedInOpportunity {
   country: string | null;
   city: string | null;
   university: string | null;
+  /** Where the output runs. */
+  runIn?: RunLocation[];
+  /** No place was named for what it is about, so it is about every listing. */
+  allListings?: boolean;
   audience: string;
   segment: string;
   intake: { name: string; kindLabel: string; estimated: boolean; window: string; sourceUrl: string | null } | null;
@@ -77,6 +85,8 @@ const opportunitySchema = createSchema<LinkedInOpportunity>(
     country: { type: String, default: null },
     city: { type: String, default: null },
     university: { type: String, default: null },
+    runIn: { type: M, default: [] },
+    allListings: { type: Boolean, default: false },
     audience: { type: String, default: '' },
     segment: { type: String, default: '' },
     intake: { type: M, default: null },

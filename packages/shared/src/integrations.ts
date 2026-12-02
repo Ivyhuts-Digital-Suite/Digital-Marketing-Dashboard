@@ -51,6 +51,10 @@ export const CONNECTION_STATES = [
 ] as const;
 export type ConnectionState = (typeof CONNECTION_STATES)[number];
 
+/** Why a connection is not delivering current data, most serious first. */
+export const CONNECTION_ISSUES = ['REAUTH_REQUIRED', 'PERMISSION', 'RATE_LIMITED', 'PROVIDER_UNAVAILABLE', 'SYNC_ERROR'] as const;
+export type ConnectionIssue = (typeof CONNECTION_ISSUES)[number];
+
 export const AD_ACCOUNT_STATUSES = ['ACTIVE', 'PAUSED', 'DISABLED', 'CLOSED', 'UNKNOWN'] as const;
 export type AdAccountStatus = (typeof AD_ACCOUNT_STATUSES)[number];
 

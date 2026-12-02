@@ -234,7 +234,8 @@ describe('successful Google connection', () => {
     // Discovery queries used the root manager as login-customer-id.
     const hierarchyCall = fake.callsTo((r) => r.url.pathname.includes('/customers/4444444444/googleAds:search')).at(-1)!;
     expect(hierarchyCall.headers.get('login-customer-id')).toBe('1111111111');
-    expect(hierarchyCall.headers.get('developer-token')).toBe('test-developer-token');
+    expect(hierarchyCall.headers.get('developer-token')).toBeNull();
+    expect(fake.callsTo((r) => r.url.hostname === 'googleads.googleapis.com').every((c) => !c.headers.has('developer-token'))).toBe(true);
 
     const audit = await AuditLogModel.findOne({ organizationId: org.id, action: 'integration.connected' }).lean();
     expect(JSON.stringify(audit)).not.toContain(google.nextAccessToken);

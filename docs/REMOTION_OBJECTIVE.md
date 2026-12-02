@@ -22,6 +22,10 @@ An organic marketing video goes from opportunity to measurement inside the Phase
 | Publishing | `publication` | preparation, exports, manual publication record. No integration exists |
 | Measurement (optional) | none | manual figures labelled "entered by hand"; analytics are shown as unavailable |
 
+The approval covers the rendered video only: strategy and script reviews never approve it, a video whose script changed
+after its render cannot be submitted or approved, and publication records the reviewed render (see "What a content approval
+covers" in [OBJECTIVE_WORKFLOWS.md](OBJECTIVE_WORKFLOWS.md)).
+
 Script checks compare figures with the text of the cited research and apply the SOP claim rules; they do not verify the research itself.
 Changing a completed step goes through the engine, so later steps are flagged and nothing is discarded.
 

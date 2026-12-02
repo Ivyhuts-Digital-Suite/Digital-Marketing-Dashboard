@@ -47,6 +47,8 @@ export interface RefreshedToken {
 }
 
 export interface DiscoveredAccount {
+  /** The business could not be read with the granted permissions: keep what is stored. */
+  businessUnknown?: boolean;
   externalId: string;
   name: string;
   currency: string | null;

@@ -24,6 +24,8 @@ import { WhyButton } from '@/features/intelligence/why';
 import { ago, useNow } from '@/features/intelligence/overview';
 import { ApprovalsCenter } from './approvals';
 import { Figure, KnowledgeBadge, Muted, Panel, knowledgeOf, knowledgeOfClass, plural, type KnowledgeKind } from './ui';
+import { InsightMarketPanel } from '@/features/insight/market-panel';
+import { RecommendationsPanel } from '@/features/insight/recommendations';
 
 const day = (iso: string) => iso.slice(0, 10);
 
@@ -465,7 +467,13 @@ export function StagePanels({ stage, d }: { stage: string; d: CommandCenterDto }
     case 'understand':
       return <UnderstandPanels d={d} />;
     case 'discover':
-      return <DiscoverPanels d={d} />;
+      return (
+        <div className="space-y-4">
+          <RecommendationsPanel />
+          <InsightMarketPanel />
+          <DiscoverPanels d={d} />
+        </div>
+      );
     case 'analyse':
       return <AnalysePanels />;
     case 'strategise':

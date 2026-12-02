@@ -46,6 +46,9 @@ Steps use the Phase 2 engine: save/resume, revisiting a step flags later steps "
   A "No frame found at position" failure is retried once, with the lightest render settings (see Render memory).
 - **Review** – the Phase 2 review and the SOP QA checklist. Approval needs a successful render, no blockers and a completed checklist.
   Approving never publishes. Editing an approved or in-review video is locked until it is reopened.
+  The approval covers the rendered video only: strategy and brief reviews never approve it, clips or a composition changed
+  after the render require a new render, and publication records the reviewed render (see "What a content approval covers"
+  in [OBJECTIVE_WORKFLOWS.md](OBJECTIVE_WORKFLOWS.md)).
 - **Publishing / measurement** – manual publication record and manually entered metrics, labelled as entered by hand. No integration is faked.
 - **Content Library** – one reel-script entry per objective, linked back to the objective (no duplicates).
 

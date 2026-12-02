@@ -20,6 +20,7 @@ import { input, sendSuccess } from '../../lib/http';
 import { authenticate, requireAuth } from '../../middleware/authenticate';
 import { requireOrganization, requireTenant } from '../../middleware/organization-context';
 import { ObjectiveService, type Actor } from './objective.service';
+import { createObjectiveSopRouter } from './sop';
 
 const oid = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid ID');
 const idParam = z.object({ id: oid }).strict();
@@ -42,6 +43,7 @@ export function createObjectiveRouter(ctx: AppContext) {
   const id = (req: Request) => input.params(req, idParam).id;
   const step = (req: Request) => input.params(req, stepParam);
 
+  router.use(createObjectiveSopRouter(ctx, service, actorOf));
   router.get('/definitions', (req, res) => sendSuccess(res, { items: service.definitions(actorOf(req)) }));
   router.get('/summary', async (req, res) => sendSuccess(res, await service.summary(actorOf(req))));
   router.get('/', async (req, res) => {
@@ -49,7 +51,7 @@ export function createObjectiveRouter(ctx: AppContext) {
     sendSuccess(res, { items }, { meta });
   });
   router.post('/', async (req, res) => sendSuccess(res, { objective: await service.create(req, actorOf(req), input.body(req, objectiveCreateSchema)) }, { status: 201 }));
-  router.get('/:id', async (req, res) => sendSuccess(res, { objective: await service.get(actorOf(req), id(req)) }));
+  router.get('/:id', async (req, res) => sendSuccess(res, { objective: await service.view(actorOf(req), id(req)) }));
   router.patch('/:id', async (req, res) => sendSuccess(res, { objective: await service.update(req, actorOf(req), id(req), input.body(req, objectiveUpdateSchema)) }));
   router.post('/:id/actions', async (req, res) => {
     const b = input.body(req, objectiveActionSchema);

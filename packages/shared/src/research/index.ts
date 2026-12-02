@@ -12,12 +12,13 @@ export const RESEARCH_KINDS = [
 export type ResearchKind = (typeof RESEARCH_KINDS)[number];
 
 /** What a provider can do. A research query asks for a capability, never for a named provider. */
-export const RESEARCH_CAPABILITIES = ['web_search', 'insight_locations', 'insight_inventory', 'competitor_profiles', 'competitor_ads', 'competitor_content', 'keyword_metrics'] as const;
+export const RESEARCH_CAPABILITIES = ['web_search', 'insight_locations', 'insight_inventory', 'insight_market', 'competitor_profiles', 'competitor_ads', 'competitor_content', 'keyword_metrics'] as const;
 export type ResearchCapability = (typeof RESEARCH_CAPABILITIES)[number];
 export const CAPABILITY_LABELS: Record<ResearchCapability, string> = {
   web_search: 'Web search',
   insight_locations: 'Ivyhuts locations and universities',
   insight_inventory: 'Ivyhuts housing inventory',
+  insight_market: 'Ivyhuts Insight market data',
   competitor_profiles: 'Competitor profiles',
   competitor_ads: 'Competitor advertising',
   competitor_content: 'Competitor content',
@@ -162,7 +163,8 @@ export const INTEGRATION_REGISTRY: IntegrationRegistryEntry[] = [
   { id: 'ai.gemini', label: 'Google Gemini', group: 'AI', kind: 'service', ref: 'ai.gemini', capabilities: ['ai_text', 'structured_output', 'web_search'], description: 'Gemini models; can also ground research in Google Search.' },
   { id: 'search', label: 'Web search (Tavily or Brave)', group: 'Research', kind: 'service', ref: 'search', capabilities: ['web_search'], description: 'Live web research with sources.' },
   { id: 'adLibrary', label: 'Meta Ad Library', group: 'Research', kind: 'service', ref: 'adLibrary', capabilities: ['competitor_ads'], description: 'Public ads of competitors.' },
-  { id: 'ivyhutsInsight', label: 'Ivyhuts Insight data', group: 'Research', kind: 'service', ref: 'ivyhutsInsight', capabilities: ['insight_locations', 'insight_inventory'], description: 'Countries, cities, universities and housing inventory from the Ivyhuts website.' },
+  { id: 'insightApi', label: 'Ivyhuts Insight', group: 'Research', kind: 'service', ref: 'insightApi', capabilities: ['insight_market'], description: 'Synchronized inventory, market, postcode and sold-out data from the private Ivyhuts Insight API.' },
+  { id: 'ivyhutsInsight', label: 'Ivyhuts website data', group: 'Research', kind: 'service', ref: 'ivyhutsInsight', capabilities: ['insight_locations', 'insight_inventory'], description: 'Countries, cities, universities and housing inventory from the Ivyhuts website.' },
   { id: 'meta_ads', label: 'Meta Ads accounts', group: 'Advertising', kind: 'oauth', ref: 'META_ADS', capabilities: ['ad_performance', 'lead_forms'], description: 'Connected Meta ad accounts.' },
   { id: 'google_ads', label: 'Google Ads accounts', group: 'Advertising', kind: 'oauth', ref: 'GOOGLE_ADS', capabilities: ['ad_performance', 'lead_forms'], description: 'Connected Google Ads accounts.' },
   { id: 'image', label: 'Image generation', group: 'Media', kind: 'service', ref: 'image', capabilities: ['image_generation'], description: 'Images for content.' },

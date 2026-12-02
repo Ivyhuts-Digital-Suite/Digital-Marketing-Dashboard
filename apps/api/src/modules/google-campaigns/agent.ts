@@ -13,6 +13,9 @@ import { packBlock, RULES } from '../remotion/agent';
 import { googleHistory, pastTerms } from './data';
 import { type GoogleProposal } from './models';
 import { changePlan, getPlan, writeStrategy } from './plan';
+import { CONFIRMED_DISCOVERY } from '../intelligence/confirmed';
+import { aboutLabel, runInLabel } from '@mp/shared';
+import { marketLabel, TARGET_RULE, targetFacts } from '../objectives/targeting';
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i);
 export const googleStrategyInputSchema = z.object({ objectiveId: objectId, section: z.enum(GOOGLE_STRATEGY_SECTIONS).optional(), requestId: z.string().max(40).optional() }).strict();
@@ -47,12 +50,13 @@ export async function runGoogleStrategy(ctx: AppContext, run: AgentRun, rawInput
   const historyText = history.map((h) => `${h.from} to ${h.to}, ${h.currency}: spend ${(h.spendMinor / 100).toFixed(2)}, ${h.impressions} impressions, ${h.clicks} clicks, ${h.leads} conversions over ${h.days} days`).join('\n');
   const system = run.systemPreamble(`You are the search marketing strategist for a marketing team.\n${SEM_RULES}`);
   const prompt = [
-    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ title: opp.title, topic: opp.topic, goal: opp.goal, intent: opp.intent, funnel: opp.funnel, country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, suggestion: opp.suggestion, evidence: opp.evidence, missing: opp.missing }), run.boundary, 6000).text}`,
+    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ title: opp.title, topic: opp.topic, goal: opp.goal, intent: opp.intent, funnel: opp.funnel, ...targetFacts(opp), country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, suggestion: opp.suggestion, evidence: opp.evidence, missing: opp.missing }), run.boundary, 6000).text}`,
     `The organization's own synchronized Google Ads history (recorded, account-wide; not a forecast):\n${historyText || '(none)'}`,
     terms.length ? `Search terms that already reached the account (past, not search volume):\n${fenceUntrusted('search terms', terms.map((t) => t.text).join('\n'), run.boundary, 1500).text}` : '',
     packBlock(pack, run.boundary),
     `Organization profile (unverified items may be wrong):\n${brain.text}`,
     section && current ? `The current strategy is:\n${fenceUntrusted('strategy', JSON.stringify(current.value), run.boundary, 4000).text}\nOnly the part "${section}" of your answer will be used.` : '',
+    TARGET_RULE,
     'Write the search strategy. evidenceRefs lists the E/K ids that support it. assumptions lists what the material does not prove. risks includes policy and delivery risks. missingInformation lists what is needed but unavailable.',
   ].filter(Boolean).join('\n\n');
   await run.progress('strategy', 45, section ? 'Regenerating one part' : 'Writing the strategy');
@@ -67,10 +71,10 @@ export async function runGoogleStrategy(ctx: AppContext, run: AgentRun, rawInput
   if (evidenceCount(pack) < 2) missing.unshift('There is not enough sourced research linked to this objective. Run research before relying on this strategy.');
   missing.push('No keyword data provider is connected: search volume, cost per click and competition are unknown.');
   if (!history.length) missing.push('No synchronized Google Ads performance exists, so nothing about expected results is known.');
-  const place = [opp.university, opp.city, opp.country].filter(Boolean).join(', ');
+  const market = marketLabel(opp).slice(0, 300);
   const { evidenceRefs: _refs, ...fields } = out;
   const generated: GoogleStrategy = {
-    ...fields, market: place || 'Not specified', audience: String(opp.audience ?? ''), geographicTarget: place, landingPageUrl: current?.value.landingPageUrl ?? '',
+    ...fields, market: market || 'Not specified', audience: String(opp.audience ?? ''), geographicTarget: (runInLabel(opp) || aboutLabel(opp)).slice(0, 300), landingPageUrl: current?.value.landingPageUrl ?? '',
     keywordThemes: out.keywordThemes.slice(0, 12), assumptions: out.assumptions.slice(0, 8), risks: out.risks.slice(0, 8), missingInformation: missing.slice(0, 10),
   };
   const value = section && current ? ({ ...current.value, [section]: generated[section] } as GoogleStrategy) : generated;
@@ -164,7 +168,7 @@ export async function runGoogleProposal(ctx: AppContext, run: AgentRun, rawInput
 }
 
 export async function competitorText(org: Types.ObjectId): Promise<string> {
-  const competitors = await CompetitorModel.find({ organizationId: org, discoveryStatus: 'CONFIRMED', status: 'TRACKED' }).limit(10).lean<Competitor[]>();
+  const competitors = await CompetitorModel.find({ organizationId: org, discoveryStatus: CONFIRMED_DISCOVERY, status: 'TRACKED' }).limit(10).lean<Competitor[]>();
   if (!competitors.length) return '';
   const scans = await CompetitorSnapshotModel.find({ organizationId: org, competitorId: { $in: competitors.map((c) => c._id) }, kind: 'WEB_SCAN' }).sort({ capturedAt: -1 }).limit(40).lean<CompetitorSnapshot[]>();
   const seen = new Set<string>();

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { Download, Lock, ShieldCheck } from 'lucide-react';
+import { Download, Lock, ShieldCheck, Check } from 'lucide-react';
 import { GOOGLE_BIDDING, GOOGLE_LAUNCH_CONFIRMATIONS, type GoogleBidding } from '@mp/shared';
 import type { ObjectiveDto } from '@mp/types';
 import { Button } from '@/components/ui/button';
@@ -160,6 +160,7 @@ export function LaunchSurface({ objective, editable }: StepSurfaceProps) {
   const q = useGoogleQuery<LaunchDto>(`/${objective.id}/launch`);
   const [checked, setChecked] = useState<string[]>([]);
   const [note, setNote] = useState('');
+  const [createdName, setCreatedName] = useState<string | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
   if (q.isPending) return <LoadingState />;
   if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
@@ -196,6 +197,21 @@ export function LaunchSurface({ objective, editable }: StepSurfaceProps) {
           </div>
         ) : !l.preparation && <p className="text-sm text-muted">No preparation has been recorded.</p>}
         {l.history.length > 1 && <ul className="mt-3 space-y-1 border-t border-border pt-3 text-xs text-muted">{l.history.map((h) => <li key={h.at}>{when(h.at)} · {h.byName ?? 'someone'} · draft v{h.configurationVersion}, budget v{h.budgetVersion}</li>)}</ul>}
+      </Panel>
+      <Panel title="Created in Google Ads" description="Mark this after you created the campaign yourself. Measurement then finds synchronized campaigns with the same name and shows their results.">
+        {l.created ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Badge tone="success">Marked as created</Badge><span>“{l.created.campaignName}”</span><span className="text-xs text-muted">{when(l.created.at)} by {l.created.byName ?? 'someone'}</span>
+            {editable && l.canRecord && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run({ path: `/${objective.id}/launch/created`, method: 'DELETE' }, 'Mark removed')}>Undo</Button>}
+          </div>
+        ) : !l.preparation?.current ? (
+          <p className="text-sm text-muted">Record launch preparation for the approved versions first.</p>
+        ) : editable && l.canRecord ? (
+          <div className="space-y-2">
+            <Field label="Campaign name in Google Ads" hint="Change it if you named the campaign differently there.">{(p) => <Input {...p} maxLength={256} value={createdName ?? l.campaignName} onChange={(e) => setCreatedName(e.target.value)} />}</Field>
+            <Button size="sm" loading={busy} disabled={busy || !(createdName ?? l.campaignName).trim()} onClick={() => void run({ path: `/${objective.id}/launch/created`, method: 'POST', body: { campaignName: (createdName ?? l.campaignName).trim() } }, 'Marked as created')}><Check className="size-3.5" aria-hidden />Mark as created</Button>
+          </div>
+        ) : <p className="text-sm text-muted">Not marked as created.</p>}
       </Panel>
     </div>
   );
@@ -255,10 +271,14 @@ export function MeasureSurface({ objective, editable }: StepSurfaceProps) {
   return (
     <div className="space-y-4">
       <Panel title="Google Ads results" description={m.source}>
-        {m.available.length > 0 && (
+        {!m.created && <Alert tone="info" title="Not marked as created yet">Create the campaign in Google Ads, then use “Mark as created” in Launch preparation. Its results are shown here after that.</Alert>}
+        {m.created && (m.matched.length
+          ? <p className="mb-2 text-sm">Showing {m.matched.length === 1 ? 'the synchronized campaign' : `${m.matched.length} synchronized campaigns`} named “{m.created.campaignName}”.</p>
+          : <Alert tone="warning" title={`No synchronized campaign is named “${m.created.campaignName}”`} className="mb-3">Synchronize the ad account under Integrations. If the campaign has another name there, link it below or correct the name in Launch preparation.</Alert>)}
+        {m.created && m.available.length > 0 && (
           <fieldset disabled={!canEdit || busy} className="space-y-1.5">
             <legend className="text-sm font-medium">Campaigns that belong to this objective</legend>
-            {m.available.map((c) => <label key={c.id} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={linked.includes(c.id)} onChange={(e) => void link(e.target.checked ? [...linked, c.id] : linked.filter((x) => x !== c.id))} /><span>{c.name} <span className="text-xs text-muted">{c.status.toLowerCase()} · synced {formatDateTime(c.lastSyncedAt)}</span></span></label>)}
+            {m.available.map((c) => <label key={c.id} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" disabled={m.matched.includes(c.id)} checked={linked.includes(c.id) || m.matched.includes(c.id)} onChange={(e) => void link(e.target.checked ? [...linked, c.id] : linked.filter((x) => x !== c.id))} /><span>{c.name} <span className="text-xs text-muted">{c.status.toLowerCase()} · synced {formatDateTime(c.lastSyncedAt)}</span></span></label>)}
           </fieldset>
         )}
         {m.available.length === 0 && <Link href="/integrations" className="text-sm font-medium text-primary hover:underline">Open Integrations</Link>}
@@ -266,7 +286,6 @@ export function MeasureSurface({ objective, editable }: StepSurfaceProps) {
           <Field label="Date range">{(p) => <Select {...p} className="w-44" value={preset} onChange={(e) => setPreset(e.target.value)}><option value="last_7_days">Last 7 days</option><option value="last_30_days">Last 30 days</option><option value="last_90_days">Last 90 days</option><option value="this_month">This month</option><option value="last_month">Last month</option></Select>}</Field>
           <label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />Compare with the previous period</label>
         </div>
-        {m.available.length > 0 && m.linked.length === 0 && <p className="mt-3 text-sm text-muted">Link the campaign you created in Google Ads to see its results. Nothing is shown until you do.</p>}
       </Panel>
       {m.results.map((r) => (
         <Panel key={r.campaignId} title={r.name} description={`${r.accountName} · ${r.currency} · ${formatRange(r.range)} · source: Google Ads sync · last synced ${formatDateTime(r.metricsSyncedAt ?? r.lastSyncedAt)}`} action={<Link href={`/campaigns/${r.campaignId}`} className="text-xs font-medium text-primary hover:underline">Full analytics</Link>}>

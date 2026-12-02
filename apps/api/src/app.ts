@@ -33,12 +33,14 @@ import { createRemotionRouter } from './modules/remotion/remotion.routes';
 import { createUgcRouter } from './modules/remotion/ugc.routes';
 import { createBlogRouter } from './modules/blogs/blog.routes';
 import { createLinkedInRouter } from './modules/linkedin/linkedin.routes';
+import { createDriveModule } from './modules/drive/drive.routes';
 import { createMetaCampaignRouter } from './modules/meta-campaigns/meta.routes';
 import { createGoogleCampaignRouter } from './modules/google-campaigns/google.routes';
 import { createIntegrationHealthRouter } from './modules/settings/integration-health';
 import { createMarketRouter } from './modules/market-intelligence/market.routes';
 import { createSettingsRouter } from './modules/settings/settings.routes';
 import { createLeadModule, createLeadRouters, createLeadWebhookRouter, createPublicFormRouter } from './modules/leads/lead.routes';
+import { createInsightRouter } from './modules/ivyhuts-insight/insight.routes';
 
 export interface AppOptions {
   rateLimits?: Partial<RateLimitSettings>;
@@ -119,7 +121,12 @@ export function createApp(ctx: AppContext, options: AppOptions = {}): Express {
   api.use('/meta-campaigns', createMetaCampaignRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute, approvalPerMinute: options.rateLimits?.metaApprovalPerMinute ?? DEFAULT_RATE_LIMITS.metaApprovalPerMinute }).router);
   api.use('/google-campaigns', createGoogleCampaignRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute, approvalPerMinute: options.rateLimits?.metaApprovalPerMinute ?? DEFAULT_RATE_LIMITS.metaApprovalPerMinute }).router);
   api.use('/linkedin', createLinkedInRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute, exportPerMinute: options.rateLimits?.linkedinExportPerMinute ?? DEFAULT_RATE_LIMITS.linkedinExportPerMinute }).router);
+  api.use('/ivyhuts-insight', createInsightRouter(ctx));
   api.use('/blogs', createBlogRouter(ctx, aiModule, { aiPerMinute: options.rateLimits?.blogAiPerMinute ?? DEFAULT_RATE_LIMITS.blogAiPerMinute }).router);
+  // After the objective modules, so their approval listeners run first. Authentication is per route (OAuth callback).
+  const drive = createDriveModule(ctx);
+  api.use('/drive', drive.router);
+  if (drive.alias) api.get(drive.alias.path, drive.alias.handler);
   api.use('/integration-health', createIntegrationHealthRouter(ctx).router);
   api.use('/settings/services', createSettingsRouter(ctx));
   api.use('/market-intelligence', createMarketRouter(ctx));

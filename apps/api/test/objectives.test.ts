@@ -217,6 +217,10 @@ describe('workflow steps over the API', () => {
     for (const id of ['opportunity', 'research', 'strategy', 'creation']) await complete(owner, o.id, id);
     // The optional Visual design step is skipped, not completed, so it does not hold up review.
     expect((await as(owner).post(`/${o.id}/steps/design/skip`)).status).toBe(200);
+    // Made-up approvals and publications cannot finish a content workflow (see the approval integrity tests).
+    expect((await as(owner).post(`/${o.id}/steps/review/complete`, { output: CRITERIA_OUTPUT.review })).status).toBe(409);
+    // The engine's own completion rules are exercised on a version 1 record, which has no linked content to check.
+    await ObjectiveInstanceModel.updateOne({ _id: o.id, organizationId: orgId }, { $set: { 'workflow.version': 1 } });
     for (const id of ['review', 'publishing']) await complete(owner, o.id, id);
     const finished = (await as(owner).post(`/${o.id}/actions`, { action: 'complete' })).body.data.objective;
     expect(finished).toMatchObject({ status: 'COMPLETED', progress: { percent: 100 } });
@@ -302,7 +306,8 @@ describe('approvals', () => {
     const again = (await as(analyst).post(`/${o.id}/reviews`, { kind: 'DELIVERABLE', deliverableId })).body.data.objective;
     expect(again.reviews.map((r: any) => r.revision)).toEqual([1, 2]);
     const approved = (await as(manager).post(`/${o.id}/reviews/${again.reviews[1].id}/decision`, { decision: 'APPROVE', comment: 'Good' })).body.data.objective;
-    expect(approved).toMatchObject({ status: 'APPROVED', pendingReviews: 0 });
+    // This deliverable is not the post the workflow requires, so its approval is recorded without approving the objective.
+    expect(approved).toMatchObject({ status: 'IN_PROGRESS', pendingReviews: 0, readiness: { approved: false, requirements: [{ key: 'content', state: 'NOT_APPROVED' }] } });
     expect(approved.deliverables[0].approval).toBe('APPROVED');
     expect(approved.completedAt).toBeNull();
     expect(approved.steps.filter((s: any) => s.status === 'COMPLETED').map((s: any) => s.id)).toEqual(['opportunity']);

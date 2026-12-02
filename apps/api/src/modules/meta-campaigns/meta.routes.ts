@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { z } from 'zod';
 import {
   metaAttachSchema,
+  metaCreatedSchema,
   metaAudiencesSaveSchema,
   metaBudgetAcknowledgeSchema,
   metaBudgetSaveSchema,
@@ -81,6 +82,7 @@ export function createMetaCampaignRouter(ctx: AppContext, ai: AiModule, options:
     const b = input.body(req, metaBudgetSaveSchema);
     sendSuccess(res, await service.saveBudget(req, actorOf(req), id(req), b.budget, b.version));
   });
+  router.get('/:id/recommendations', async (req, res) => sendSuccess(res, await service.recommendations(actorOf(req), id(req))));
   router.get('/:id/assets', async (req, res) => sendSuccess(res, await service.assets(actorOf(req), id(req))));
   router.put('/:id/creatives', async (req, res) => {
     const b = input.body(req, metaCreativesSaveSchema);
@@ -102,6 +104,8 @@ export function createMetaCampaignRouter(ctx: AppContext, ai: AiModule, options:
     const b = input.body(req, metaPreparationSchema);
     sendSuccess(res, await service.recordPreparation(req, actorOf(req), id(req), b.confirmations, b.note), { status: 201 });
   });
+  router.post('/:id/launch/created', async (req, res) => sendSuccess(res, await service.markCreated(req, actorOf(req), id(req), input.body(req, metaCreatedSchema).campaignName), { status: 201 }));
+  router.delete('/:id/launch/created', async (req, res) => sendSuccess(res, await service.unmarkCreated(req, actorOf(req), id(req))));
   router.get('/:id/export', async (req, res) => {
     const f = await service.export(req, actorOf(req), id(req), input.query(req, metaExportQuerySchema).kind);
     res.setHeader('Content-Type', `${f.contentType}; charset=utf-8`);

@@ -1,18 +1,18 @@
 import { z } from 'zod';
 import { CONFIDENCE, LINKEDIN_AI_ACTIONS, LINKEDIN_FORMATS, LINKEDIN_EXPORT_FORMATS, LINKEDIN_LIMITS, LINKEDIN_OPPORTUNITY_STATUSES, LINKEDIN_SLIDE_LAYOUT_IDS, LINKEDIN_SLIDE_THEME_IDS, LINKEDIN_STRATEGY_SECTIONS, LINKEDIN_TARGET_PATTERN } from '@mp/shared';
 import { objectIdSchema } from './common';
+import { discoveryFields, hasRunLocation, NEEDS_RUN_LOCATION } from './targeting';
 
 const text = (max: number) => z.string().trim().max(max, `Must be at most ${max} characters`);
 const blank = (v: unknown) => (v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v);
 const optionalText = (max: number) => z.preprocess(blank, text(max).optional());
-const place = (max = 80) => z.array(text(max).min(1)).max(LINKEDIN_LIMITS.targetItems);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const httpLink = z.preprocess(blank, z.url({ protocol: /^https?$/, message: 'Use an http(s) link' }).max(2000).optional());
 
 export const linkedinTargetSchema = z
-  .object({ countries: place().default([]), cities: place().default([]), universities: place(160).default([]), intake: optionalText(60), context: optionalText(LINKEDIN_LIMITS.contextChars), repurpose: z.boolean().default(true) })
+  .object({ ...discoveryFields(LINKEDIN_LIMITS), repurpose: z.boolean().default(true) })
   .strict()
-  .refine((t) => t.countries.length + t.cities.length + t.universities.length > 0, 'Name at least one country, city or university');
+  .refine(hasRunLocation, NEEDS_RUN_LOCATION);
 
 export const linkedinOpportunityListSchema = z
   .object({

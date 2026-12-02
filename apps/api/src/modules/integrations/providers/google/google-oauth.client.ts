@@ -63,17 +63,17 @@ export class GoogleOAuthClient {
     private readonly fetchImpl: FetchLike,
   ) {}
 
-  buildAuthorizationUrl(state: string, codeChallenge: string): string {
+  buildAuthorizationUrl(state: string, codeChallenge: string, options: { scopes?: readonly string[]; includeGrantedScopes?: boolean } = {}): string {
     const url = new URL(GOOGLE_OAUTH_ENDPOINTS.authorize);
     url.search = new URLSearchParams({
       client_id: this.config.clientId,
       redirect_uri: this.config.redirectUri,
       response_type: 'code',
-      scope: GOOGLE_SCOPES.join(' '),
+      scope: (options.scopes ?? GOOGLE_SCOPES).join(' '),
       // Offline access + forced consent guarantee a refresh token, also on re-authorization.
       access_type: 'offline',
       prompt: 'consent',
-      include_granted_scopes: 'true',
+      include_granted_scopes: String(options.includeGrantedScopes ?? true),
       state,
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',

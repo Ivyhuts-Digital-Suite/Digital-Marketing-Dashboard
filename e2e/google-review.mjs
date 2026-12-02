@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { approvalSummary } from './approval-integrity.mjs';
 
 const [BASE = 'http://localhost:3011', PASSWORD, OWNER, VIEWER, REP, MANAGER, ORG, OUT_ARG, IVY = 'http://localhost:4321'] = process.argv.slice(2);
 const OUT = OUT_ARG ?? path.resolve('e2e-output/google');
@@ -139,8 +140,8 @@ try {
   await discover.click();
   await page.waitForURL('**/objectives/google-ads/discover');
   check('discovery starts empty', await visible(page.getByText('No opportunities to show')));
-  await page.getByLabel('Countries').fill('Germany');
-  await page.getByLabel('Cities').fill('Berlin');
+  await page.getByLabel('Where should the ads run?').fill('India');
+  await page.getByLabel('Which locations are the ads about? (optional)').fill('Germany, Berlin');
   await page.getByLabel('Intake').fill('September');
   await page.getByRole('button', { name: 'Find opportunities' }).click();
   const cards = page.locator('ul > li').filter({ has: page.getByRole('button', { name: 'Why this idea' }) });
@@ -473,6 +474,7 @@ try {
   await approveCampaign();
   await shot(page, '15-review');
   check('the review did not approve the budget', await visible(page.getByRole('status', { name: 'Approval status' }).getByText('Not requested')));
+  check('a campaign approval alone leaves the objective not ready', (await approvalSummary(page, ['Campaign: Approved', 'Budget: Not approved'], 'Not ready')) && (await page.getByText('Campaign and budget approved').count()) === 0);
   const approveBudget = async (first) => {
     await goStep(page, S_APR);
     await startIfNeeded(page);
@@ -502,6 +504,7 @@ try {
     await reviewPanel(owner);
     await owner.getByRole('button', { name: 'Approve', exact: true }).click();
     check('the budget is approved with approver, time and version', await visible(owner.getByText(/Approved by Fixture Owner on .*version/)));
+    check('the summary shows both approvals and that they authorize no launch or spend', await approvalSummary(owner, ['Campaign: Approved', 'Budget: Approved'], 'does not authorize launching or spending'));
     await shot(owner, '16-budget-approved');
     await page.reload();
     await goStep(page, S_APR);
@@ -518,6 +521,7 @@ try {
   check('the budget change outdates the budget approval', await visible(page.getByRole('status', { name: 'Approval status' }).getByText('Outdated by changes').first()));
   await goStep(page, S_APR);
   check('the old approval is shown as no longer applying', await visible(page.getByText('This approval no longer applies')));
+  check('the approval summary shows an outdated approval', await page.locator('section[aria-label="Approvals"]').getByText('Approval outdated').first().waitFor({ timeout: 20000 }).then(() => true, () => false));
   await shot(page, '17-invalidated');
   await goStep(page, S_LCH);
   check('launch preparation lists the missing approvals', await visible(page.getByText('Not ready', { exact: true })));

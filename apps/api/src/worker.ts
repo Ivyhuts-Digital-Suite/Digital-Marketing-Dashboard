@@ -8,6 +8,8 @@ import { AlertService } from './modules/performance/alerts/alert.service';
 import { PerformanceSyncService } from './modules/performance/sync/performance-sync.service';
 import { LeadPollingService } from './modules/leads/events/lead-polling.service';
 import { createLeadModule } from './modules/leads/lead.routes';
+import { createDriveServices } from './modules/drive/drive.routes';
+import { InsightSyncService } from './modules/ivyhuts-insight/sync.service';
 import { CrmRetentionService } from './modules/crm/retention.service';
 import { WorkService } from './modules/crm/work.service';
 import { AiOrchestrator } from './modules/ai/runtime/orchestrator';
@@ -64,6 +66,8 @@ async function main() {
   const reportsService = new ReportsService(ctx);
   const adCollection = new AdCollectionService(ctx);
   const leadQueues = ctx.queues.integrations;
+  const drive = createDriveServices(ctx);
+  const insightSync = new InsightSyncService(ctx);
   const integrationWorkers = startIntegrationWorkers({
     connection: ctx.redis,
     engine,
@@ -89,6 +93,8 @@ async function main() {
       tick: () => reportsService.tick(),
     },
     adCollection: { process: (data) => adCollection.process(data.organizationId, data.runId), tick: () => adCollection.tick() },
+    drive: { process: (data, attempt) => drive.uploads.process(data.organizationId, data.uploadId, attempt, data.dispatch), sweep: () => drive.uploads.sweep() },
+    insight: { process: (data, attempt) => insightSync.process(data.organizationId, data.runId, attempt), tick: () => insightSync.tick() },
     optimization: {
       execute: (data) => optimizationActions.execute(data.organizationId, data.actionId),
       maintenance: () => optimizationActions.recover(),
@@ -106,8 +112,13 @@ async function main() {
   await ctx.queues.integrations.ensureOptimizationSchedule();
   await ctx.queues.integrations.ensureReportSchedule();
   await ctx.queues.integrations.ensureAdCollectionSchedule();
+  await ctx.queues.integrations.ensureDriveSchedule();
+  await ctx.queues.integrations.ensureInsightSchedule();
+  await insightSync.recover().catch((error: unknown) => ctx.logger.warn({ err: { message: (error as Error).message } }, 'Insight recovery failed'));
   await adCollection.recover();
   await reportsService.recover();
+  // Uploads interrupted by a previous worker process (their claims expire first).
+  await drive.uploads.sweep().catch((error: unknown) => ctx.logger.warn({ err: { message: (error as Error).message } }, 'Google Drive recovery failed'));
   // Startup recovery for optimization actions interrupted by a previous worker process.
   await optimizationActions.recover();
   // Startup recovery for AI tasks left running by a previous worker process.

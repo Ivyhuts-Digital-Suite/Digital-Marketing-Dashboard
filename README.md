@@ -132,6 +132,7 @@ docs/         Architecture and convention documentation
 - [Google Ads integration](docs/GOOGLE_ADS_INTEGRATION.md)
 - [Meta Ads integration](docs/META_ADS_INTEGRATION.md)
 - [OAuth & credential security](docs/OAUTH_SECURITY.md)
+- [Google Drive file storage](docs/GOOGLE_DRIVE.md)
 - [Synchronization engine](docs/SYNCHRONIZATION.md)
 - [CRM architecture](docs/CRM_ARCHITECTURE.md) · [Contacts & companies](docs/CONTACTS_AND_COMPANIES.md) · [Deals & pipelines](docs/DEALS_AND_PIPELINES.md) · [Lead conversion](docs/LEAD_CONVERSION.md)
 - [Deployment](docs/DEPLOYMENT.md) · [Operations](docs/OPERATIONS.md) · [Security review](docs/SECURITY_REVIEW.md)

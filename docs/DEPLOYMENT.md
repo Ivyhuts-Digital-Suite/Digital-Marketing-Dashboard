@@ -34,7 +34,7 @@ Provider setup:
 
 | Integration | Configure | Callback / webhook URLs (on the WEB origin) |
 |---|---|---|
-| Google Ads | OAuth client, developer token (Basic/Standard access for real accounts) — [GOOGLE_ADS_INTEGRATION.md](GOOGLE_ADS_INTEGRATION.md) | `https://<web>/api/v1/integrations/google/callback` |
+| Google Ads | OAuth client; Explorer, Basic or Standard API access on its Cloud project for live accounts — [GOOGLE_ADS_INTEGRATION.md](GOOGLE_ADS_INTEGRATION.md) | `https://<web>/api/v1/integrations/google/callback` |
 | Meta | App with Marketing API, App Review for `ads_read`/`business_management` (+ `ads_management` for approved execution, lead permissions for lead ads) — [META_ADS_INTEGRATION.md](META_ADS_INTEGRATION.md) | `https://<web>/api/v1/integrations/meta/callback`; webhook `https://<web>/api/v1/webhooks/meta/leadgen` |
 | Google lead forms | Webhook URL + key per source — [LEAD_INGESTION_ARCHITECTURE.md](LEAD_INGESTION_ARCHITECTURE.md) | shown on the lead source page |
 | Website forms | Allowed origins per form | public form endpoint |

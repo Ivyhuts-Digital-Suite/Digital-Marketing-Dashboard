@@ -13,7 +13,8 @@ import { has, type AiActor } from '../ai/runtime/tenant';
 import { crmViewer } from '../crm/access';
 import { ContentStudioService } from '../content-studio/content.service';
 import { ContentItemModel, ContentReviewModel, type ContentItem } from '../content-studio/models';
-import { ObjectiveReviewModel } from '../objectives/models';
+import { ArtifactApprovals } from '../objectives/artifact-approval';
+import { approvalDetail, contentArtifact, decisionEffect, followContentStatus, leaveCalendar, objectiveItem } from '../objectives/content-artifact';
 import { attachOpportunityToStep } from '../objectives/attach-opportunity';
 import { ObjectiveService, type Actor as ObjectiveActor } from '../objectives/objective.service';
 import { IntegrationHealthService } from '../settings/integration-health';
@@ -24,6 +25,8 @@ import { BlogAiSuggestionModel, BlogOpportunityModel, type BlogAiSuggestion, typ
 import { OpportunityGenerator } from './opportunities';
 import { analyzeSeo, type SeoBody } from './seo';
 import { blogStrategyInputSchema } from './agent';
+import { aboutLabel } from '@mp/shared';
+import { marketLabel, subjectWords } from '../objectives/targeting';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -35,7 +38,7 @@ export type BlogActor = ResearchActor;
 /** Compact copy of an opportunity kept on the objective's step (the full record stays in its own collection). */
 function compact(o: BlogOpportunity) {
   return {
-    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, country: o.country, city: o.city, university: o.university, audience: o.audience, segment: o.segment, intake: o.intake, searchIntent: o.searchIntent,
+    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, country: o.country, city: o.city, university: o.university, runIn: o.runIn ?? [], allListings: o.allListings ?? false, audience: o.audience, segment: o.segment, intake: o.intake, searchIntent: o.searchIntent,
     angle: o.angle, rationale: o.rationale, competitorGap: o.competitorGap, ivyhutsRelevance: o.ivyhutsRelevance, keywords: o.keywords.slice(0, 6), keywordMetrics: o.keywordMetrics, evidence: o.evidence.slice(0, 6),
     libraryOverlap: o.libraryOverlap, researchSessionIds: o.researchSessionIds, support: o.support, unavailable: o.unavailable.slice(0, 6), generatedAt: iso(o.generatedAt),
   };
@@ -55,34 +58,26 @@ export class BlogService {
   readonly content: ContentStudioService;
   readonly objectives: ObjectiveService;
   private readonly generator: OpportunityGenerator;
-  private static listening = false;
+  private readonly approvals: ArtifactApprovals;
 
   constructor(private readonly ctx: AppContext, private readonly ai: AiModule) {
     this.research = new ResearchService(ctx, ai);
     this.content = new ContentStudioService(ctx, ai);
     this.objectives = new ObjectiveService(ctx);
     this.generator = new OpportunityGenerator(this.research);
-    // Keep the article and the objective's review decisions in step, whichever API is used (once per process).
-    if (!BlogService.listening) {
-      BlogService.listening = true;
-      ObjectiveService.approvalGuards.push(async (e) => {
-        if (e.type !== 'BLOG' || e.subject.kind !== 'DELIVERABLE') return;
-        await this.guardApproval(e.objectiveId, e.subject.deliverableId!, e.actor);
-      });
-      ObjectiveService.reviewListeners.push(async (e) => {
-        if (e.type !== 'BLOG' || e.subject.kind !== 'DELIVERABLE') return;
-        // Only a decision about the article moves the article; other deliverables can be reviewed on their own.
-        if (!(await this.articleDeliverable(e.objectiveId, e.subject.deliverableId!, e.actor))) return;
-        await this.onReview(e.objectiveId, e.outcome, e.comment, e.actor);
-      });
-      ObjectiveService.completionGuards.push(async (e) => {
-        if (e.type !== 'BLOG' || e.stepId !== 'review') return;
-        // Only the current workflow has the article review; version 1 objectives complete as they always did.
-        const o = await this.objectives.get(e.actor, e.objectiveId);
-        if (o.workflow.version < 2) return;
-        if (!(await this.approvalHolds(e.actor, o))) throw Errors.conflict('The article has not been approved in its current form. Ask for a review first.');
-      });
-    }
+    // The approval covers the article as submitted; the article and the objective follow each other, whichever API is used.
+    this.approvals = new ArtifactApprovals(this.objectives);
+    this.approvals.register({
+      type: 'BLOG', kind: 'BLOG_ARTICLE', noun: 'article', minDecisionVersion: 2,
+      load: (actor, objectiveId) => contentArtifact(actor.tenant.organizationId, objectiveId),
+      check: async (actor, objectiveId) => {
+        const item = await objectiveItem(actor.tenant.organizationId, objectiveId);
+        if (item?.generation?.status === 'PENDING') throw Errors.conflict('The article is still being generated.');
+        if (!item || item.wordCount < 50) throw Errors.conflict('The article is not written yet, so it cannot be approved.');
+      },
+      decided: (e) => this.onReview(e.objectiveId, e.outcome, e.comment, e.actor),
+    });
+    followContentStatus(this.approvals);
   }
 
   // ── Actors and guards ──────────────────────────────────────────────────
@@ -115,8 +110,8 @@ export class BlogService {
 
   async generateOpportunities(req: Request, a: BlogActor, target: BlogTargetInput) {
     this.assertContent(a, P.CONTENT_CREATE);
-    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, { countries: target.countries, cities: target.cities, universities: target.universities, intake: target.intake ?? null, context: target.context ?? null });
-    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.BLOG_OPPORTUNITIES, resourceType: 'BlogOpportunity', resourceId: docs[0]?._id ?? new Types.ObjectId(), metadata: { count: docs.length, places: target.countries.length + target.cities.length + target.universities.length } });
+    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, target);
+    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.BLOG_OPPORTUNITIES, resourceType: 'BlogOpportunity', resourceId: docs[0]?._id ?? new Types.ObjectId(), metadata: { count: docs.length, places: target.runLocations.length + target.aboutLocations.length } });
     return { batchId: docs[0]?.batchId ?? null, items: docs.map(opportunityDto) };
   }
 
@@ -191,11 +186,13 @@ export class BlogService {
     const opp = this.out(o, 'opportunity').opportunity as ReturnType<typeof compact> | undefined;
     if (!opp) throw Errors.conflict('Select an opportunity first.');
     const availability = await this.research.availability(a);
-    const place = opp.university ?? opp.city ?? opp.country ?? '';
+    const place = aboutLabel(opp);
+    const subject = subjectWords(opp);
     const kind: ResearchKind = opp.university ? 'UNIVERSITY_MARKET' : opp.city ? 'CITY' : 'COUNTRY';
     const wanted: Array<{ type: ResearchKind; title: string; context: Record<string, unknown> }> = [
-      { type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { country: opp.country ?? undefined, city: opp.city ?? undefined, university: opp.university ?? undefined, topic: opp.topic } },
-      { type: 'COMPETITOR_CONTENT', title: `Competitor content: ${opp.topic} (${place})`, context: { topic: `${opp.topic} ${place}`.trim(), country: opp.country ?? undefined, city: opp.city ?? undefined } },
+      // Research on one place needs a place; an idea about all listings has none.
+      ...(opp.allListings ? [] : [{ type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { country: opp.country ?? undefined, city: opp.city ?? undefined, university: opp.university ?? undefined, topic: opp.topic } }]),
+      { type: 'COMPETITOR_CONTENT', title: `Competitor content: ${opp.topic} (${place})`, context: { topic: `${opp.topic} ${subject}`.trim(), country: opp.country ?? undefined, city: opp.city ?? undefined } },
       { type: 'SEARCH_INTENT', title: `Search intent: ${opp.title}`, context: { topic: opp.title, keywords: opp.keywords.slice(0, 3).map((k) => k.term) } },
     ];
     const existing = await this.research.list(a, { objectiveId, stepId: 'research', page: 1, limit: 50, sort: undefined } as never).catch(() => ({ items: [] as Array<{ title: string }> }));
@@ -275,7 +272,7 @@ export class BlogService {
     if (mode === 'ai' && !strategy) throw Errors.conflict('Create the strategy first, or start from a blank draft.');
     const actor = this.aiActor(a);
     const sessions = await this.research.list(a, { objectiveId, page: 1, limit: 20 } as never).catch(() => ({ items: [] as Array<{ id: string }> }));
-    const place = [opp.university, opp.city, opp.country].filter(Boolean).join(', ');
+    const place = marketLabel(opp);
     const primary = String(strategy?.primaryKeyword ?? opp.keywords[0]?.term ?? opp.topic).slice(0, 100);
     const words = Math.min(4000, Math.max(300, Number(strategy?.lengthWords ?? 1200) || 1200));
     let contentId: string;
@@ -287,7 +284,7 @@ export class BlogService {
         purpose: 'EDUCATIONAL' as const, objective: String(strategy?.objective ?? opp.rationale).slice(0, 300), cta: strategy?.ctaStrategy ? String(strategy.ctaStrategy).slice(0, 200) : undefined, title: opp.title.slice(0, 200),
         secondaryKeywordsFromStrategy: undefined, researchSessionIds: sessions.items.map((s) => s.id).slice(0, 6), clientRequestId: `blog-${objectiveId}`,
       };
-      const res = await this.content.generate(req, actor, 'BLOG', input as never);
+      const res = await this.content.generate(req, actor, 'BLOG', input as never, { objectiveId: new Types.ObjectId(objectiveId), stepId: 'creation' });
       contentId = res.item.id;
       taskId = res.taskId;
     } else {
@@ -304,7 +301,8 @@ export class BlogService {
   }
 
   async contentOf(a: BlogActor, objectiveId: string) {
-    await this.reconcileApproval(a, await this.blogObjective(a, objectiveId));
+    await this.blogObjective(a, objectiveId);
+    await this.approvals.reconcile(this.objActor(a), objectiveId, { bySystem: true });
     const item = await this.itemOf(a, objectiveId);
     if (!item) return { contentId: null, status: null };
     const dto = await this.content.dto(this.aiActor(a), item);
@@ -445,71 +443,17 @@ export class BlogService {
     await this.ctx.audit.record({ organizationId: item.organizationId, actorUserId: actorId, actorType: 'user', action: AUDIT_ACTIONS.BLOG_REVIEW, resourceType: 'ContentItem', resourceId: item._id, metadata: { from, to } });
   }
 
-  private async articleDeliverable(objectiveId: string, deliverableId: string, actor: ObjectiveActor) {
-    const o = await this.objectives.get(actor, objectiveId);
-    const d = o.deliverables.find((x) => x.id === deliverableId);
-    // Version 1 objectives have no linked article: their reviews work as they always did.
-    return o.workflow.version >= 2 && d && d.kind === 'BLOG_ARTICLE' ? d : null;
-  }
-
-  /** When the article was last submitted for review. Editing it at all requires leaving review, then submitting again. */
-  private lastSubmitted = (org: Types.ObjectId, contentId: Types.ObjectId) =>
-    ContentReviewModel.findOne({ organizationId: org, contentId, event: 'SUBMITTED' }).sort({ at: -1, _id: -1 }).lean<{ at: Date }>();
-
-  /** Runs inside the objective's review decision: only the complete article that was submitted for this request can be approved. */
-  private async guardApproval(objectiveId: string, deliverableId: string, actor: ObjectiveActor) {
-    const d = await this.articleDeliverable(objectiveId, deliverableId, actor);
-    if (!d) return;
-    const org = actor.tenant.organizationId;
-    const item = await ContentItemModel.findOne({ organizationId: org, 'objectiveLink.objectiveId': new Types.ObjectId(objectiveId), archivedAt: null }).lean<ContentItem>();
-    if (!item || String(item._id) !== d.ref?.refId) throw Errors.conflict('The article this review is about is no longer available.');
-    if (item.generation?.status === 'PENDING') throw Errors.conflict('The article is still being generated.');
-    if (item.wordCount < 50) throw Errors.conflict('The article is not written yet, so it cannot be approved.');
-    if (!['PENDING_REVIEW', 'APPROVED'].includes(item.status)) throw Errors.conflict('The article is not waiting for review. Withdraw this request and ask for a review again.');
-    const [review, submitted] = await Promise.all([
-      ObjectiveReviewModel.findOne({ organizationId: org, objectiveId: new Types.ObjectId(objectiveId), 'subject.deliverableId': deliverableId, status: 'PENDING' }).lean<{ requestedAt: Date }>(),
-      this.lastSubmitted(org, item._id),
-    ]);
-    if (!review || !submitted || submitted.at > review.requestedAt) throw Errors.conflict('The article changed after this review was requested. Withdraw the request and ask for a review again.');
-  }
-
-  /** Whether the objective's approval covers the article as it is now. */
-  private async approvalHolds(actor: ObjectiveActor, o: ObjectiveDto) {
-    const org = actor.tenant.organizationId;
-    const item = await ContentItemModel.findOne({ organizationId: org, 'objectiveLink.objectiveId': new Types.ObjectId(o.id), archivedAt: null }).lean<ContentItem>();
-    if (!item || !['APPROVED', 'SCHEDULED', 'PUBLISHED'].includes(item.status)) return false;
-    const did = this.deliverableId(o, String(item._id));
-    if (!did) return false;
-    const [review, submitted] = await Promise.all([
-      ObjectiveReviewModel.findOne({ organizationId: org, objectiveId: new Types.ObjectId(o.id), 'subject.deliverableId': did, status: 'APPROVED' }).sort({ requestedAt: -1 }).lean<{ requestedAt: Date }>(),
-      this.lastSubmitted(org, item._id),
-    ]);
-    return Boolean(review && submitted && submitted.at <= review.requestedAt);
-  }
-
-  /** An approval that no longer covers the article (it was reopened or resubmitted in Content Studio) is withdrawn from the objective. */
-  private async reconcileApproval(a: BlogActor, o: ObjectiveDto) {
-    const item = await this.itemOf(a, o.id);
-    if (!item) return;
-    const did = this.deliverableId(o, String(item._id));
-    const claimed = Boolean(this.out(o, 'review').approval) || o.deliverables.find((d) => d.id === did)?.approval === 'APPROVED';
-    if (!did || !claimed || (await this.approvalHolds(this.objActor(a), o))) return;
-    // A reader who may not change the objective leaves it for the next one who can; the completion guard enforces it meanwhile.
-    if (!o.allowed.edit) return;
-    await this.objectives.resetDeliverableApproval(this.objActor(a), o.id, did);
-    await this.objectives.recordStepOutput(null, this.objActor(a), o.id, 'review', { approval: null });
-  }
-
   /** Mirrors an objective review decision onto the article. Approval records a decision only; it never publishes. */
   private async onReview(objectiveId: string, outcome: 'approved' | 'rejected' | 'withdrawn', comment: string | null, actor: ObjectiveActor) {
     const org = actor.tenant.organizationId;
-    const item = await ContentItemModel.findOne({ organizationId: org, 'objectiveLink.objectiveId': new Types.ObjectId(objectiveId), archivedAt: null }).lean<ContentItem>();
+    const item = await objectiveItem(org, objectiveId);
+    if (!item) return;
     // Content Studio may already have approved the same submitted article; the objective still records its own decision.
-    if (!item || (item.status !== 'PENDING_REVIEW' && !(outcome === 'approved' && item.status === 'APPROVED'))) return;
-    if (item.status === 'PENDING_REVIEW') {
-      if (outcome === 'approved') await this.setContentStatus(item, 'APPROVED', 'APPROVED', actor.userId, comment);
-      else if (outcome === 'rejected') await this.setContentStatus(item, 'CHANGES_REQUESTED', 'CHANGES_REQUESTED', actor.userId, comment);
-      else await this.setContentStatus(item, 'DRAFT', 'REOPENED', actor.userId, 'Review withdrawn');
+    const effect = decisionEffect(item.status, outcome);
+    if (effect === 'ignore') return;
+    if (effect !== 'record') {
+      await leaveCalendar(item);
+      await this.setContentStatus(item, effect, effect === 'DRAFT' ? 'REOPENED' : (effect as 'APPROVED' | 'CHANGES_REQUESTED'), actor.userId, effect === 'DRAFT' ? 'Review withdrawn' : comment);
     }
     const reviewer = (await UserModel.findById(actor.userId, { name: 1 }).lean<{ name: string }>())?.name ?? null;
     const patch = outcome === 'approved' ? { approval: { approvedAt: new Date().toISOString(), reviewer, comment } } : { approval: null };
@@ -521,17 +465,15 @@ export class BlogService {
     const o = await this.blogObjective(a, objectiveId);
     const item = await this.requireItem(a, objectiveId);
     await this.content.review(req, this.aiActor(a), String(item._id), { action: 'reopen', version: item.version });
-    const did = this.deliverableId(o, String(item._id));
-    if (did) await this.objectives.resetDeliverableApproval(this.objActor(a), objectiveId, did);
-    await this.objectives.recordStepOutput(null, this.objActor(a), objectiveId, 'review', { approval: null }).catch(() => undefined);
-    const dto = await this.objectives.reopenStep(req, this.objActor(a), objectiveId, 'review').catch(() => this.objectives.get(this.objActor(a), objectiveId));
-    return dto;
+    await this.approvals.reconcile(this.objActor(a), o.id);
+    return this.objectives.get(this.objActor(a), objectiveId);
   }
 
   // ── Publishing ─────────────────────────────────────────────────────────
 
   async publishing(a: BlogActor, objectiveId: string) {
-    await this.reconcileApproval(a, await this.blogObjective(a, objectiveId));
+    await this.blogObjective(a, objectiveId);
+    await this.approvals.reconcile(this.objActor(a), objectiveId, { bySystem: true });
     const o = await this.blogObjective(a, objectiveId);
     const item = await this.requireItem(a, objectiveId);
     const dto = await this.content.dto(this.aiActor(a), item);
@@ -541,8 +483,9 @@ export class BlogService {
     const pub = health.find((h) => h.entry.id === 'publishing');
     const events = await ContentReviewModel.find({ organizationId: a.tenant.organizationId, contentId: item._id, event: { $in: ['APPROVED', 'SCHEDULED', 'UNSCHEDULED', 'PUBLISHED', 'REOPENED', 'CHANGES_REQUESTED'] } }).sort({ at: -1 }).limit(20).lean();
     const names = new Map((await UserModel.find({ _id: { $in: events.map((e) => e.actorId).filter(Boolean) } }, { name: 1 }).lean<Array<{ _id: Types.ObjectId; name: string }>>()).map((u) => [String(u._id), u.name]));
+    const approved = await this.approvals.holds(this.objActor(a), objectiveId);
     const checks = [
-      { id: 'approved', label: 'Approved by a reviewer', ok: ['APPROVED', 'SCHEDULED', 'PUBLISHED'].includes(item.status), detail: `Status: ${item.status.toLowerCase().replace('_', ' ')}.` },
+      { id: 'approved', label: 'Approved by a reviewer', ok: approved, detail: approvalDetail(item.status, approved) },
       { id: 'metadata', label: 'SEO title, meta description and slug are set', ok: Boolean(b.seoTitle && b.metaDescription && b.slug), detail: 'These are the fields a website needs to publish the article.' },
       { id: 'seo', label: 'No open SEO issues', ok: seo.analysis.summary.open === 0, detail: `${seo.analysis.summary.open} open issue${seo.analysis.summary.open === 1 ? '' : 's'}.` },
       { id: 'sources', label: 'Sources are cited', ok: (b.externalReferences ?? []).length > 0, detail: `${(b.externalReferences ?? []).length} source link${(b.externalReferences ?? []).length === 1 ? '' : 's'} in the article.` },
@@ -569,6 +512,7 @@ export class BlogService {
     const o = await this.blogObjective(a, objectiveId);
     const item = await this.requireItem(a, objectiveId);
     if (input.version !== item.version) throw Errors.conflict('The article changed. Reload and try again.');
+    if (!(await this.approvals.holds(this.objActor(a), objectiveId))) throw Errors.conflict('The article has not been approved in its current form. Ask for a review first.');
     const updated = await this.content.review(req, this.aiActor(a), String(item._id), { action: 'record_publication', ...(input.url && { publishedUrl: input.url }), ...(input.publishedAt && { publishedAt: input.publishedAt }), ...(input.note && { note: input.note }), version: item.version });
     const pub = updated.publication!;
     const publication = { publishedAt: pub.publishedAt, url: pub.url, method: 'MANUAL_RECORD', recordedAt: iso(pub.recordedAt) };

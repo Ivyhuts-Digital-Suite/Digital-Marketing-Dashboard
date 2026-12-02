@@ -5,6 +5,8 @@
  * understands them; Meta changes them and where they apply, so the checks say so and a person confirms in Ads Manager.
  */
 
+import { ALL_LISTINGS, aboutLabel, type RunLocation } from '../targeting';
+
 export const META_AD_OBJECTIVES = { OUTCOME_AWARENESS: 'Awareness', OUTCOME_TRAFFIC: 'Traffic', OUTCOME_ENGAGEMENT: 'Engagement', OUTCOME_LEADS: 'Leads', OUTCOME_APP_PROMOTION: 'App promotion', OUTCOME_SALES: 'Sales' } as const;
 export type MetaAdObjective = keyof typeof META_AD_OBJECTIVES;
 export const META_BUYING_TYPES = { AUCTION: 'Auction', RESERVATION: 'Reservation' } as const;
@@ -57,6 +59,13 @@ export type MetaOpportunityStatus = (typeof META_OPPORTUNITY_STATUSES)[number];
 export const META_STRATEGY_SECTIONS = ['businessGoal', 'offer', 'coreMessage', 'valueProposition', 'creativeAngle', 'cta', 'conversionAction', 'measurementApproach'] as const;
 export type MetaStrategySection = (typeof META_STRATEGY_SECTIONS)[number];
 export const META_STRATEGY_SECTION_LABELS: Record<MetaStrategySection, string> = { businessGoal: 'Business goal', offer: 'Offer', coreMessage: 'Core message', valueProposition: 'Value proposition', creativeAngle: 'Creative angle', cta: 'Call to action', conversionAction: 'Lead or conversion action', measurementApproach: 'Measurement approach' };
+
+// ── Where the ads run, and what they are about ───────────────────────────────
+
+/** Meta names for the two locations every objective uses (see ../targeting). */
+export const META_ALL_LISTINGS = ALL_LISTINGS;
+export type MetaRunLocation = RunLocation;
+export const metaAboutLabel = aboutLabel;
 
 // ── Opportunity templates ────────────────────────────────────────────────────
 
@@ -180,6 +189,22 @@ export interface MetaConfiguration {
   campaign: { name: string; objective: MetaAdObjective; buyingType: MetaBuyingType; specialAdCategory: MetaSpecialCategory; categoryReason: string; notes: string };
   adSets: Array<{ key: string; name: string; audienceKey: string; placements: MetaPlacement[]; optimizationGoal: MetaOptimizationGoal; conversionLocation: MetaConversionLocation; budgetKey: string; startDate: string; endDate: string; destinationUrl: string }>;
   ads: Array<{ key: string; adSetKey: string; name: string; creativeKey: string; primaryText: string; headline: string; description: string; cta: MetaCta; destinationUrl: string; utm: { source: string; medium: string; campaign: string; content: string; term: string } }>;
+}
+
+// ── Recommendations ──────────────────────────────────────────────────────────
+
+/** A proposal for one planning step. `value` is null when something must exist first; `needs` says what a person adds. */
+export interface MetaRecommendation<T> {
+  value: T | null;
+  /** The recorded data and rules the proposal rests on. */
+  basis: string[];
+  needs: string[];
+}
+export interface MetaRecommendations {
+  audiences: MetaRecommendation<MetaAudience[]>;
+  budget: MetaRecommendation<MetaBudget>;
+  creatives: MetaRecommendation<MetaCreative[]>;
+  configuration: MetaRecommendation<MetaConfiguration>;
 }
 
 // ── Budget arithmetic (integer minor units, so totals never drift) ───────────
@@ -425,3 +450,18 @@ export const META_LAUNCH_CONFIRMATIONS = [
   { id: 'budget-matches', label: 'The budget and schedule entered in Ads Manager must match the approved budget.' },
 ] as const;
 export type MetaLaunchConfirmation = (typeof META_LAUNCH_CONFIRMATIONS)[number]['id'];
+
+// ── Created in the advertising platform ──────────────────────────────────────
+
+/** A person's statement that they created the campaign in the platform. Nothing here verifies or creates it. */
+export interface CampaignCreatedMark {
+  at: string;
+  byName: string | null;
+  /** The name it carries in the platform; synchronized campaigns with this name are measured. */
+  campaignName: string;
+}
+/** Campaign names are the same when only letter case and spacing differ. */
+export const sameCampaignName = (a: string, b: string) => {
+  const tidy = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+  return tidy(a) !== '' && tidy(a) === tidy(b);
+};

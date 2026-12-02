@@ -9,7 +9,7 @@ import { Alert, Badge } from '@/components/ui/primitives';
 import type { StepSurfaceProps } from '@/features/objectives/instances/step-surfaces';
 import { useWorkspace } from '@/lib/session';
 import { useGoogleQuery, type ContentDto, type WorkspaceDto } from './api';
-import { clean, draftActions, grid, ListField, newId, options, Panel, PartChecks, Proposals, TEXTAREA, useDraft, useGoogleRun, Versions, when, WithPlan } from './ui';
+import { clean, draftActions, grid, ListField, newId, options, Panel, PartChecks, PlanCard, Proposals, TEXTAREA, useDraft, useGoogleRun, useRecommendations, Versions, when, WithPlan } from './ui';
 
 // ── Landing pages ────────────────────────────────────────────────────────────
 
@@ -48,12 +48,35 @@ function LandingEditor({ id, w, editable }: { id: string; w: WorkspaceDto; edita
     ...(content.data?.websiteUrl ? [{ url: content.data.websiteUrl, label: 'Business website' }] : []),
     ...(content.data?.content.filter((c) => c.publishedUrl).map((c) => ({ url: c.publishedUrl!, label: c.title })) ?? []),
   ].filter((s, i, all) => all.findIndex((x) => x.url === s.url) === i && !pages.some((p) => p.url === s.url)).slice(0, 6);
+  const recommendations = useRecommendations(id);
+  if (!d.dirty) {
+    return (
+      <>
+        <PlanCard title="Landing pages" saved={w.landing?.value.length ? w.landing : null} recommendation={recommendations.data?.landing} canEdit={canEdit} busy={busy || d.busy} onAccept={(v) => void d.accept(v)} onEdit={(v) => d.setDraft(structuredClone(v))}
+          rows={(v) => v.flatMap((p): Array<[string, string]> => [['Page', p.url], ['Goal and action', [p.objective, p.conversionAction, p.cta].filter(Boolean).join(' · ')], ['What it must do', p.requirements.join('\n')]])} />
+        {w.landing?.value.map((p) => (
+          <Panel key={p.key} title={p.title || p.url}>
+            <div className="space-y-2"><PageObservations w={w} url={p.url} />{canEdit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run({ path: `/${id}/landing/check`, method: 'POST', body: { url: p.url } }, 'Page checked')}><Search className="size-3.5" aria-hidden />Check this page</Button>}</div>
+          </Panel>
+        ))}
+        {w.contentProblems.length > 0 && <Alert tone="warning" title="Linked content">{w.contentProblems.join(' ')}</Alert>}
+        <PartChecks title="Landing page checks" checks={w.checks} areas={['LANDING']} />
+        <Versions objectiveId={id} part="landing" data={w.landing} canEdit={canEdit} dirty={false} />
+      </>
+    );
+  }
   return (
     <>
       <Panel title={w.landing ? `Landing pages · version ${w.landing.version}` : 'Landing pages'} description="Where each search lands, and what the page must do."
         action={<span className="flex flex-wrap items-center gap-2">{draftActions(d, canEdit)}{canEdit && pages.length < GOOGLE_LIMITS.landingPages && <Button size="sm" variant="secondary" onClick={() => d.setDraft([...pages, blank('')])}><Plus className="size-3.5" aria-hidden />Add page</Button>}</span>}>
         {canEdit && suggestions.length > 0 && <div className="flex flex-wrap items-center gap-2 text-xs"><span className="text-muted">Existing pages:</span>{suggestions.map((s) => <Button key={s.url} size="sm" variant="ghost" onClick={() => d.setDraft([...pages, blank(s.url, s.label.slice(0, 200))])}><Plus className="size-3.5" aria-hidden />{s.label.slice(0, 40)}</Button>)}</div>}
         {pages.length === 0 && <p className="text-sm text-muted">No landing page planned yet.</p>}
+        {(content.data?.blocked.length ?? 0) > 0 && (
+          <details className="mt-2 text-xs text-muted">
+            <summary className="cursor-pointer">{content.data!.blocked.length} item(s) approved in a studio cannot be selected</summary>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">{content.data!.blocked.map((b) => <li key={b.id}>{b.reason}</li>)}</ul>
+          </details>
+        )}
       </Panel>
       {pages.map((p, i) => {
         const saved = w.landing?.value.some((x) => x.url === p.url) && !d.dirty;
@@ -134,6 +157,23 @@ function AdEditor({ id, w, editable }: { id: string; w: WorkspaceDto; editable: 
     const group = groups.find((g) => !ads.some((a) => a.groupKey === g.key)) ?? groups[0];
     return { key: newId('ad'), groupKey: group?.key ?? '', name: `Ad ${ads.length + 1}`, headlines: Array.from({ length: GOOGLE_LIMITS.headlinesMin }, () => ({ text: '', pin: null })), descriptions: Array.from({ length: GOOGLE_LIMITS.descriptionsMin }, () => ({ text: '', pin: null })), finalUrl: w.landing?.value[0]?.url ?? w.strategy?.value.landingPageUrl ?? '', path1: '', path2: '', claimsEvidence: '' };
   };
+  const recommendations = useRecommendations(id);
+  if (!d.dirty) {
+    return (
+      <>
+        <PlanCard title="Responsive search ads" saved={w.ads?.value.length ? w.ads : null} recommendation={recommendations.data?.ads} canEdit={canEdit} busy={busy || d.busy} onAccept={(v) => void d.accept(v)} onEdit={(v) => d.setDraft(structuredClone(v))}
+          rows={(v) => v.flatMap((a): Array<[string, string]> => [[`${a.name || a.key}: headlines`, a.headlines.map((x) => x.text).join('\n')], [`${a.name || a.key}: descriptions`, [...a.descriptions.map((x) => x.text), a.finalUrl || 'No final URL'].join('\n')]])} />
+        {w.ads?.value.map((a) => (
+          <section key={a.key} aria-label={`Suggestions for ${a.name}`} className="space-y-2">
+            {canEdit && <Button size="sm" variant="secondary" disabled={busy || !w.canUseAi} onClick={() => void run({ path: `/${id}/ads/ideas`, method: 'POST', body: { adKey: a.key } })}><Sparkles className="size-3.5" aria-hidden />Suggest alternatives for {a.name || a.key}</Button>}
+            <Proposals objectiveId={id} kind="ad" source={a.key} version={w.ads?.version ?? 0} canEdit={canEdit} dirty={false} render={(item) => <><Badge>{item.field}</Badge> {item.text}</>} />
+          </section>
+        ))}
+        <PartChecks title="Ad and claim checks" checks={w.checks} areas={['ADS', 'CLAIMS']} />
+        <Versions objectiveId={id} part="ads" data={w.ads} canEdit={canEdit} dirty={false} />
+      </>
+    );
+  }
   return (
     <>
       <Panel title={w.ads ? `Responsive search ads · version ${w.ads.version}` : 'Responsive search ads'} description={`Google combines ${GOOGLE_LIMITS.headlinesMin} to ${GOOGLE_LIMITS.headlinesMax} headlines and ${GOOGLE_LIMITS.descriptionsMin} to ${GOOGLE_LIMITS.descriptionsMax} descriptions. Not every one is shown. Nothing here is live.`}
@@ -177,26 +217,24 @@ export function AdSurface(p: StepSurfaceProps) {
 
 // ── Campaign builder ─────────────────────────────────────────────────────────
 
-function startingConfiguration(w: WorkspaceDto, title: string): GoogleConfiguration {
-  const b = w.budget?.value;
-  const today = new Date().toISOString().slice(0, 10);
-  return {
-    campaign: { name: title.slice(0, 128), type: 'SEARCH', goal: w.strategy?.value.goal ?? 'LEADS', networks: { searchPartners: false, display: false }, bidding: { strategy: 'MAXIMIZE_CLICKS', targetCpa: null, targetRoasPct: null, maxCpc: null }, restrictedCategory: 'UNDECLARED', categoryReason: '', schedule: { startDate: b?.startDate ?? today, endDate: b?.endDate ?? today, notes: '' }, conversion: { action: w.strategy?.value.conversionAction ?? '', tracking: 'NOT_SET' }, tracking: { source: 'google', medium: 'cpc', campaign: '', content: '', term: '' }, notes: '' },
-    adGroups: (w.grouping?.value.groups ?? []).map((g) => ({ groupKey: g.key, maxCpc: null, biddingNote: '', audienceNote: '', landingKey: w.landing?.value.find((p) => p.url === w.ads?.value.find((a) => a.groupKey === g.key)?.finalUrl)?.key ?? w.landing?.value[0]?.key ?? '' })),
-  };
-}
-
-function Builder({ id, title, w, editable }: { id: string; title: string; w: WorkspaceDto; editable: boolean }) {
+function Builder({ id, w, editable }: { id: string; w: WorkspaceDto; editable: boolean }) {
   const d = useDraft<GoogleConfiguration | null>(id, w.configuration, null, 'configuration', 'configuration', 'Campaign draft');
   const canEdit = editable && w.editable;
   const form = d.value;
   const groups = w.grouping?.value.groups ?? [];
-  if (!form) {
+  const recommendations = useRecommendations(id);
+  if (!d.dirty || !form) {
     return (
-      <Panel title="Build the campaign draft" description="Campaign → ad groups → keywords → ads, started from your plan. It stays a local draft.">
-        {canEdit ? <Button size="sm" disabled={!groups.length} onClick={() => d.setDraft(startingConfiguration(w, title))}><Plus className="size-3.5" aria-hidden />Start from the plan</Button> : <p className="text-sm text-muted">No campaign draft yet.</p>}
-        {!groups.length && <p className="mt-2 text-xs text-muted">Create ad groups first.</p>}
-      </Panel>
+      <>
+        <PlanCard title="Campaign draft" saved={w.configuration} recommendation={recommendations.data?.configuration} canEdit={canEdit} busy={d.busy} onAccept={(v) => void d.accept(v)} onEdit={(v) => d.setDraft(structuredClone(v))}
+          rows={(v) => [
+            ['Campaign', v.campaign.name], ['Goal', GOOGLE_GOALS[v.campaign.goal]], ['Bidding', GOOGLE_BIDDING[v.campaign.bidding.strategy]], ['Restricted category', GOOGLE_RESTRICTED_CATEGORIES[v.campaign.restrictedCategory]],
+            ['Networks', ['Google Search', v.campaign.networks.searchPartners && 'search partners', v.campaign.networks.display && 'Display'].filter(Boolean).join(', ')], ['Schedule', `${v.campaign.schedule.startDate} to ${v.campaign.schedule.endDate}`],
+            ['Conversion', `${v.campaign.conversion.action || 'Not set'} (${GOOGLE_CONVERSION_TRACKING[v.campaign.conversion.tracking]})`], ['Ad groups', v.adGroups.map((g) => groups.find((x) => x.key === g.groupKey)?.name ?? g.groupKey).join(', ')],
+          ]} />
+        <PartChecks title="Configuration, tracking and policy checks" checks={w.checks} areas={['CONFIGURATION', 'TRACKING', 'STRATEGY', 'POLICY']} />
+        <Versions objectiveId={id} part="configuration" data={w.configuration} canEdit={canEdit} dirty={false} />
+      </>
     );
   }
   const camp = (p: Partial<GoogleConfiguration['campaign']>) => d.setDraft({ ...form, campaign: { ...form.campaign, ...p } });
@@ -271,5 +309,5 @@ function Builder({ id, title, w, editable }: { id: string; title: string; w: Wor
 }
 
 export function BuilderSurface(p: StepSurfaceProps) {
-  return <WithPlan objectiveId={p.objective.id}>{(w) => <Builder id={p.objective.id} title={p.objective.title} w={w} editable={p.editable} />}</WithPlan>;
+  return <WithPlan objectiveId={p.objective.id}>{(w) => <Builder id={p.objective.id} w={w} editable={p.editable} />}</WithPlan>;
 }

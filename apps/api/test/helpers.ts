@@ -53,7 +53,6 @@ export const INTEGRATION_TEST_ENV: Record<string, string> = {
   TOKEN_ENCRYPTION_KEY: TEST_TOKEN_KEY,
   GOOGLE_CLIENT_ID: 'test-google-client.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: 'test-google-client-secret',
-  GOOGLE_DEVELOPER_TOKEN: 'test-developer-token',
   GOOGLE_REDIRECT_URI: 'http://localhost:3000/api/v1/integrations/google/callback',
   META_APP_ID: '1234567890',
   META_APP_SECRET: 'test-meta-app-secret',

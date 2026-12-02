@@ -6,6 +6,9 @@ import { AiProviderError, normalizeProviderError } from '../ai/providers/types';
 import { createSearchProvider } from '../ai/search/search';
 import { assertPublicHttpUrl } from './url-safety';
 import type { ResolvedService, ServiceConfigService } from './service-config.service';
+import { SecretValue } from '../../lib/vault/secret';
+import { InsightApiClient, InsightApiError } from '../ivyhuts-insight/client';
+import { fetchTransport, insightTransport } from '../ivyhuts-insight/transport';
 
 export interface TestOutcome {
   ok: boolean;
@@ -69,6 +72,19 @@ export async function runServiceTest(svc: ServiceConfigService, cfg: ResolvedSer
       if (body?.ok && Array.isArray(body.data?.countries)) return { ok: true, message: `The website answered with ${body.data!.countries!.length} countries, ${body.data!.cities?.length ?? 0} cities and ${body.data!.universities?.length ?? 0} universities.`, category: null };
       return fail('INVALID_REQUEST', 'The address responded, but not with the Ivyhuts location data.');
     }
+    case 'insightApi': {
+      const transport = svc.deps.fetchImpl ? fetchTransport(svc.deps.fetchImpl) : insightTransport(svc.deps.config.isProduction);
+      const client = new InsightApiClient({ baseUrl: cfg.values.baseUrl!, secret: new SecretValue(cfg.secrets.apiSecret!) }, { transport });
+      try {
+        const health = await client.health();
+        if (!health.integrationEnabled) return fail('DISABLED', 'The integration is switched off on Ivyhuts Insight.');
+        const datasets = await client.datasets();
+        return { ok: true, message: `Connected. ${datasets.filter((d) => d.available).length} of ${datasets.length} datasets are available.`, category: null };
+      } catch (e) {
+        if (!(e instanceof InsightApiError)) throw e;
+        return fail(e.code, e.message);
+      }
+    }
     case 'image': {
       const key = cfg.secrets.apiKey ?? (await svc.resolve(cfg.organizationId, 'ai.openai'))?.secrets.apiKey;
       if (!key) return fail('NOT_CONFIGURED', 'No API key: save an image key or the OpenAI key.');
@@ -101,7 +117,7 @@ export async function runServiceTest(svc: ServiceConfigService, cfg: ResolvedSer
       }).catch(() => null);
       if (!res) return fail('UNAVAILABLE', 'Google could not be reached.');
       const body = (await res.json().catch(() => ({}))) as { error?: string };
-      if (body.error === 'invalid_grant' || body.error === 'redirect_uri_mismatch') return { ok: true, message: 'Google accepted the OAuth client. The developer token is verified by the first account sync.', category: null };
+      if (body.error === 'invalid_grant' || body.error === 'redirect_uri_mismatch') return { ok: true, message: 'Google accepted the OAuth client. Google Ads API access (your Cloud project’s access level) is verified by the first account sync.', category: null };
       return fail('AUTH', body.error === 'invalid_client' ? 'Google rejected the client ID or secret.' : 'Google rejected the OAuth client.');
     }
     case 'meta': {

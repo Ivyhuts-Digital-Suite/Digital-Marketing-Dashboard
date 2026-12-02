@@ -5,7 +5,7 @@ discovery are covered in [GOOGLE_ADS_INTEGRATION.md](GOOGLE_ADS_INTEGRATION.md).
 
 > **Verification status.** The reporter is covered by tests against recorded-shape fake API
 > responses. It has **not yet been run against a live Google Ads account**: no Google Ads
-> developer token, OAuth client or test account credentials are configured in this
+> OAuth client, API access or test account credentials are configured in this
 > environment. Live reporting is pending until those credentials exist (see
 > [Live verification checklist](#live-verification-checklist)).
 
@@ -76,7 +76,7 @@ Campaign types (`advertising_channel_type`: `SEARCH`, `DISPLAY`, `VIDEO`, `PERFO
 ## Live verification checklist
 
 When credentials are available (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-`GOOGLE_DEVELOPER_TOKEN`, `GOOGLE_REDIRECT_URI` in `.env`):
+`GOOGLE_REDIRECT_URI` in `.env`):
 
 1. Connect a Google Ads test or production account; select one client account.
 2. Confirm the backfill run completes (`GET /api/v1/performance/sync/status`).

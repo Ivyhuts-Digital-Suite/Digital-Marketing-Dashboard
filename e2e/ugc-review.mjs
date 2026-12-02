@@ -12,6 +12,7 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { approvalCycle, reopenVideo, confirmChecklist } from './approval-integrity.mjs';
 
 const [BASE = 'http://localhost:3011', PASSWORD, OWNER, VIEWER, REP, MANAGER, ORG, FOOTAGE, OUT_ARG] = process.argv.slice(2);
 const OUT = OUT_ARG ?? path.resolve('e2e-output/ugc');
@@ -97,8 +98,8 @@ try {
   await discoverLink.click();
   await page.waitForURL('**/objectives/ugc-videos/discover');
   check('discovery starts empty', await visible(page.getByText('No opportunities yet')));
-  await page.getByLabel('Countries').fill('Germany');
-  await page.getByLabel('Cities').fill('Berlin');
+  await page.getByLabel('Where should the videos run?').fill('India');
+  await page.getByLabel('Which locations are the videos about? (optional)').fill('Germany, Berlin');
   await page.getByLabel('Intake').fill('September');
   await page.getByRole('button', { name: 'Find opportunities' }).click();
   const cards = page.locator('ul > li').filter({ has: page.getByRole('button', { name: 'Why this topic' }) });
@@ -374,6 +375,8 @@ try {
   await goStep(page, 'Review');
   check('approval is shown, and the video is approved but not published', await visible(page.getByText(/Approved .* by /)));
   await shot(page, '14-approved');
+  // ── Approval integrity: outdate the approval, then approve the new revision ─────────────────────
+  await approvalCycle({ browser, login, watch, page, mgr, viewerEmail: VIEWER, objectiveUrl, goStep, visible, check, shot, base: BASE, org: ORG, kind: 'VIDEO_RENDER', reopen: reopenVideo({ page, goStep, check, visible }), confirm: confirmChecklist });
   await markDone(page);
 
   // ── Publishing preparation ───────────────────────────────────────────────────────────────────────

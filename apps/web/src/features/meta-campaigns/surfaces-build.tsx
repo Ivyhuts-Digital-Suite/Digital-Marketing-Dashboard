@@ -10,6 +10,7 @@ import { Alert, Badge } from '@/components/ui/primitives';
 import type { StepSurfaceProps } from '@/features/objectives/instances/step-surfaces';
 import { useWorkspace } from '@/lib/session';
 import { useMetaQuery, type AssetsDto, type WorkspaceDto } from './api';
+import { PlanCard, useRecommendations } from './recommended';
 import { Panel, PartChecks, SaveActions, TEXTAREA, useMetaRun, Versions, WithPlan } from './ui';
 
 const options = (o: Record<string, string>, only?: string[]) => Object.entries(o).filter(([k]) => !only || only.includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>);
@@ -47,10 +48,25 @@ function CreativeEditor({ id, w, editable }: { id: string; w: WorkspaceDto; edit
   const list = draft ?? w.creatives?.value ?? [];
   const canEdit = editable && w.editable;
   const upd = (i: number, p: Partial<MetaCreative>) => setDraft(list.map((c, j) => (j === i ? { ...c, ...p } : c)));
+  const recommendations = useRecommendations(id);
+  const put = (creatives: MetaCreative[]) => run({ path: `/${id}/creatives`, method: 'PUT', body: { creatives, version: w.creatives?.version ?? 0 } }, 'Creative plan saved as a new version');
   const save = async () => {
-    if (draft && (await run({ path: `/${id}/creatives`, method: 'PUT', body: { creatives: draft, version: w.creatives?.version ?? 0 } }, 'Creative plan saved as a new version'))) setDraft(null);
+    if (draft && (await put(draft))) setDraft(null);
   };
   const assetValue = (c: MetaCreative) => (c.asset.refId ? `${c.asset.kind}:${c.asset.refId}` : '');
+  if (!draft) {
+    return (
+      <>
+        <PlanCard title="Creative plan" saved={w.creatives?.value.length ? w.creatives : null} recommendation={recommendations.data?.creatives} canEdit={canEdit} busy={busy} onAccept={(v) => void put(v)} onEdit={(v) => setDraft(structuredClone(v))}
+          rows={(v) => v.flatMap((c): Array<[string, string]> => {
+            const ready = w.creatives?.value === v ? w.readiness.find((r) => r.key === c.key) : null;
+            return [['Creative', `${c.name} (${META_CREATIVE_TYPES[c.type]})`], ['Asset', ready ? ready.reason : c.asset.refId ? 'An approved asset is linked' : 'None linked yet'], ['Headline', c.headline], ['Primary text', c.primaryText], ['Call to action', META_CTAS[c.cta]], ['Destination', c.destinationUrl]];
+          })} />
+        <p className="text-xs text-muted">Make new images or videos in <Link href="/content-studio/create" className="font-medium text-primary hover:underline">Content Studio</Link>, <Link href="/objectives/remotion-videos" className="font-medium text-primary hover:underline">Remotion videos</Link> or <Link href="/objectives/ugc-videos" className="font-medium text-primary hover:underline">UGC videos</Link>, then link them here.</p>
+        <PartChecks title="Claim checks" checks={w.checks} areas={['CLAIMS']} />
+      </>
+    );
+  }
   return (
     <>
       <Panel title={w.creatives ? `Creative plan · version ${w.creatives.version}` : 'Creative plan'} description="Plan each ad creative and link an approved asset. A creative is ready only when its asset really exists and is approved."
@@ -58,6 +74,12 @@ function CreativeEditor({ id, w, editable }: { id: string; w: WorkspaceDto; edit
         <p className="text-xs text-muted">Make new work in its own tool, then link it here:{' '}
           <Link href="/content-studio/create" className="font-medium text-primary hover:underline">Content Studio</Link> · <Link href="/objectives/remotion-videos" className="font-medium text-primary hover:underline">Remotion videos</Link> · <Link href="/objectives/ugc-videos" className="font-medium text-primary hover:underline">UGC videos</Link></p>
         {list.length === 0 && <p className="mt-2 text-sm text-muted">No creative planned yet.</p>}
+        {(assets.data?.blocked.length ?? 0) > 0 && (
+          <details className="mt-2 text-xs text-muted">
+            <summary className="cursor-pointer">{assets.data!.blocked.length} item(s) approved in a studio cannot be selected</summary>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">{assets.data!.blocked.map((b) => <li key={b.id}>{b.reason}</li>)}</ul>
+          </details>
+        )}
       </Panel>
       {list.map((c, i) => {
         const ready = !draft ? w.readiness.find((r) => r.key === c.key) : null;
@@ -99,34 +121,28 @@ export function CreativeSurface(p: StepSurfaceProps) {
 
 // ── Campaign builder ─────────────────────────────────────────────────────────
 
-function startingConfiguration(w: WorkspaceDto, title: string): MetaConfiguration {
-  const objective = w.strategy?.value.campaignObjective ?? 'OUTCOME_LEADS';
-  const rules = META_OBJECTIVE_RULES[objective];
-  const b = w.budget?.value;
-  const allocations = b?.allocations ?? [];
-  const today = new Date().toISOString().slice(0, 10);
-  const adSets = (allocations.length ? allocations : [{ key: '', name: 'Ad set 1' }]).map((a, i) => ({ key: `s-${i + 1}`, name: a.name, audienceKey: w.audiences?.value[0]?.key ?? '', placements: ['ADVANTAGE_PLUS' as const], optimizationGoal: rules.goals[0]!, conversionLocation: rules.locations[0]!, budgetKey: a.key, startDate: b?.startDate ?? today, endDate: b?.endDate ?? today, destinationUrl: w.strategy?.value.destinationUrl ?? '' }));
-  const c = w.creatives?.value[0];
-  return {
-    campaign: { name: title.slice(0, 160), objective, buyingType: 'AUCTION', specialAdCategory: 'UNDECLARED', categoryReason: '', notes: '' },
-    adSets,
-    ads: adSets.map((s, i) => ({ key: `ad-${i + 1}`, adSetKey: s.key, name: `Ad ${i + 1}`, creativeKey: c?.key ?? '', primaryText: c?.primaryText ?? '', headline: c?.headline ?? '', description: c?.description ?? '', cta: c?.cta ?? w.strategy?.value.cta ?? 'LEARN_MORE', destinationUrl: c?.destinationUrl || w.strategy?.value.destinationUrl || '', utm: { source: 'meta', medium: 'paid_social', campaign: '', content: '', term: '' } })),
-  };
-}
-
-function Builder({ id, title, w, editable }: { id: string; title: string; w: WorkspaceDto; editable: boolean }) {
+function Builder({ id, w, editable }: { id: string; w: WorkspaceDto; editable: boolean }) {
   const { run, busy } = useMetaRun();
   const [draft, setDraft] = useState<MetaConfiguration | null>(null);
   const canEdit = editable && w.editable;
-  const form = draft ?? w.configuration?.value ?? null;
+  const form = draft;
+  const recommendations = useRecommendations(id);
+  const put = (configuration: MetaConfiguration) => run({ path: `/${id}/configuration`, method: 'PUT', body: { configuration, version: w.configuration?.version ?? 0 } }, 'Campaign draft saved as a new version');
   const save = async () => {
-    if (draft && (await run({ path: `/${id}/configuration`, method: 'PUT', body: { configuration: draft, version: w.configuration?.version ?? 0 } }, 'Campaign draft saved as a new version'))) setDraft(null);
+    if (draft && (await put(draft))) setDraft(null);
   };
   if (!form) {
     return (
-      <Panel title="Build the campaign draft" description="Campaign → ad sets → ads, started from your strategy, audiences, budget and creatives. It stays a local draft.">
-        {canEdit ? <Button size="sm" onClick={() => setDraft(startingConfiguration(w, title))}><Plus className="size-3.5" aria-hidden />Start from the plan</Button> : <p className="text-sm text-muted">No campaign draft yet.</p>}
-      </Panel>
+      <>
+        <PlanCard title="Campaign draft" saved={w.configuration} recommendation={recommendations.data?.configuration} canEdit={canEdit} busy={busy} onAccept={(v) => void put(v)} onEdit={(v) => setDraft(structuredClone(v))}
+          rows={(v) => [
+            ['Campaign', v.campaign.name], ['Objective', META_AD_OBJECTIVES[v.campaign.objective]], ['Special ad category', META_SPECIAL_CATEGORIES[v.campaign.specialAdCategory]], ['Buying type', META_BUYING_TYPES[v.campaign.buyingType]],
+            ...v.adSets.map((s): [string, string] => [`Ad set: ${s.name || s.key}`, `${META_OPTIMIZATION_GOALS[s.optimizationGoal]}; ${META_CONVERSION_LOCATIONS[s.conversionLocation]}; ${s.placements.map((p) => META_PLACEMENTS[p]).join(', ')}; ${s.startDate} to ${s.endDate}`]),
+            ...v.ads.map((a): [string, string] => [`Ad: ${a.name || a.key}`, `${a.headline} → ${a.destinationUrl || 'no destination yet'}`]),
+          ]} />
+        <PartChecks title="Configuration, tracking and policy checks" checks={w.checks} areas={['CONFIGURATION', 'TRACKING', 'STRATEGY', 'CREATIVE', 'CLAIMS', 'POLICY']} />
+        <Versions objectiveId={id} part="configuration" data={w.configuration} canEdit={canEdit} dirty={false} />
+      </>
     );
   }
   const set = (p: Partial<MetaConfiguration>) => setDraft({ ...form, ...p });
@@ -192,5 +208,5 @@ function Builder({ id, title, w, editable }: { id: string; title: string; w: Wor
 }
 
 export function BuilderSurface(p: StepSurfaceProps) {
-  return <WithPlan objectiveId={p.objective.id}>{(w) => <Builder id={p.objective.id} title={p.objective.title} w={w} editable={p.editable} />}</WithPlan>;
+  return <WithPlan objectiveId={p.objective.id}>{(w) => <Builder id={p.objective.id} w={w} editable={p.editable} />}</WithPlan>;
 }

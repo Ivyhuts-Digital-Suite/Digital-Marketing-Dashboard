@@ -5,6 +5,9 @@ import {
   AUDIT_ACTIONS,
   findWorkflow,
   latestWorkflow,
+  OBJECTIVE_APPROVAL_REQUIREMENTS,
+  REQUIREMENTS_FROM_VERSION,
+  type ApprovalReadiness,
   OBJECTIVE_ACTION_FROM,
   OBJECTIVE_LIMITS,
   OBJECTIVE_TYPE_DEFS,
@@ -45,6 +48,14 @@ export interface Actor {
 }
 type Doc = ObjectiveInstance;
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** An approved status is shown only while the deliverables still carry the required approvals. */
+const shownStatus = (d: Doc) => (d.status === 'APPROVED' && engine.requirementsMet({ ...d, deliverables: d.deliverables ?? [] }) === false ? ('IN_PROGRESS' as const) : d.status);
+/** What a decision covered, for the history. */
+function scopeOf(d: Pick<Doc, 'deliverables'>, subject: ObjectiveReview['subject']): string {
+  if (subject.kind === 'STEP') return 'workflow step';
+  if (subject.kind === 'OBJECTIVE') return 'objective';
+  return d.deliverables.find((x) => x.id === subject.deliverableId)?.kind.toLowerCase().replace(/_/g, ' ') ?? 'deliverable';
+}
 
 /**
  * Objective instances: creation, listing, step progression, evidence, deliverables, reviews and
@@ -59,11 +70,15 @@ export interface ReviewDecisionEvent {
   type: ObjectiveType;
   subject: { kind: string; stepId: string | null; deliverableId: string | null; label: string };
   comment: string | null;
+  /** When the decided request was made: a decision never covers anything submitted after it. */
+  requestedAt: Date;
   actor: Actor;
 }
 type ReviewListener = (e: ReviewDecisionEvent) => Promise<void>;
 /** Runs BEFORE an approval is recorded; throwing refuses it (for example when a checklist is incomplete). */
-type ReviewGuard = (e: Pick<ReviewDecisionEvent, 'objectiveId' | 'type' | 'subject' | 'actor'>) => Promise<void>;
+type ReviewGuard = (e: Pick<ReviewDecisionEvent, 'objectiveId' | 'type' | 'subject' | 'requestedAt' | 'actor'>) => Promise<void>;
+/** Throws when a person's step save would write a value that only the system records (for example an approval). */
+type OutputGuard = (doc: Pick<Doc, 'type' | 'workflow'>, step: { id: string; output: Record<string, unknown> }, output: Record<string, unknown>) => void;
 /** Runs before a step is marked done (or a second-look flag confirmed); it throws to refuse. For gates that step output alone cannot prove. */
 export type CompletionGuard = (e: { objectiveId: string; type: ObjectiveType; stepId: string; actor: Actor }) => Promise<void>;
 
@@ -74,6 +89,11 @@ export class ObjectiveService {
   /** Told when closing an objective withdraws its pending reviews, which no review listener hears about. */
   static readonly withdrawalListeners: Array<(e: { objectiveId: string; type: ObjectiveType; deliverableIds: string[]; comment: string; actor: Actor }) => Promise<void>> = [];
   static readonly completionGuards: CompletionGuard[] = [];
+  static readonly outputGuards: OutputGuard[] = [];
+  /** Per type, the state of each required approval, read from whatever holds it (the artifact, or the approval ledger). */
+  static readonly readinessProviders = new Map<ObjectiveType, (org: Types.ObjectId, doc: Doc) => Promise<Partial<Record<'content' | 'campaign' | 'budget', ApprovalReadiness>>>>();
+  /** Run before an objective is shown, so approvals that no longer hold are corrected whichever page asks first. */
+  static readonly readReconcilers: Array<(actor: Actor, id: string) => Promise<void>> = [];
   constructor(private readonly ctx: AppContext) {}
 
   /** Records an audit entry for a change the engine's callers make outside a request (for example a withdrawn approval). */
@@ -129,7 +149,7 @@ export class ObjectiveService {
     actor: Actor,
     id: string,
     fn: (doc: Doc) => Promise<engine.EngineEvent[] | void> | engine.EngineEvent[] | void,
-    options: { retries?: number; permission?: 'edit' | 'read' | 'none'; allowArchived?: boolean } = {},
+    options: { retries?: number; permission?: 'edit' | 'read' | 'none'; allowArchived?: boolean; systemEvents?: boolean } = {},
   ): Promise<{ doc: Doc; events: engine.EngineEvent[] }> {
     for (let attempt = 0; ; attempt += 1) {
       const doc = await this.load(actor, id);
@@ -137,6 +157,7 @@ export class ObjectiveService {
       if (mode === 'edit') this.assertEdit(actor, doc);
       const events = (await fn(doc)) ?? [];
       engine.recompute(doc);
+      engine.settleApproval(doc);
       doc.pendingReviews = await ObjectiveReviewModel.countDocuments({ organizationId: actor.tenant.organizationId, objectiveId: doc._id, status: 'PENDING' });
       const saved = await ObjectiveInstanceModel.findOneAndUpdate(
         { _id: doc._id, organizationId: actor.tenant.organizationId, version: doc.version },
@@ -155,7 +176,7 @@ export class ObjectiveService {
         throw Errors.conflict('This objective was changed somewhere else. Reload to see the latest, then try again.');
       }
       if (events.length) {
-        await ObjectiveActivityModel.insertMany(events.map((e) => ({ organizationId: actor.tenant.organizationId, objectiveId: saved._id, type: e.type, stepId: e.stepId, summary: e.summary.slice(0, 400), actorId: actor.userId })));
+        await ObjectiveActivityModel.insertMany(events.map((e) => ({ organizationId: actor.tenant.organizationId, objectiveId: saved._id, type: e.type, stepId: e.stepId, summary: e.summary.slice(0, 400), actorId: options.systemEvents ? null : actor.userId })));
       }
       return { doc: saved, events };
     }
@@ -195,7 +216,7 @@ export class ObjectiveService {
   private listItem(d: Doc, names: Map<string, string>): ObjectiveListItemDto {
     const current = d.steps.find((s) => s.id === d.currentStepId);
     return {
-      id: String(d._id), type: d.type, title: d.title, description: d.description, status: d.status, progress: d.progress, currentStepId: d.currentStepId, currentStepLabel: current?.label ?? null,
+      id: String(d._id), type: d.type, title: d.title, description: d.description, status: shownStatus(d), progress: d.progress, currentStepId: d.currentStepId, currentStepLabel: current?.label ?? null,
       owner: names.has(String(d.createdBy)) ? { id: String(d.createdBy), name: names.get(String(d.createdBy))! } : null, pendingReviews: d.pendingReviews, hasError: Boolean(d.error),
       createdAt: iso(d.createdAt)!, updatedAt: iso(d.updatedAt)!, completedAt: iso(d.completedAt),
     };
@@ -213,7 +234,15 @@ export class ObjectiveService {
     };
   }
 
+  private async readiness(org: Types.ObjectId, d: Doc): Promise<ObjectiveDto['readiness']> {
+    if (d.workflow.version < REQUIREMENTS_FROM_VERSION) return { requirements: [], approved: false };
+    const states = (await ObjectiveService.readinessProviders.get(d.type)?.(org, d)) ?? {};
+    const requirements = OBJECTIVE_APPROVAL_REQUIREMENTS[d.type].map((r) => ({ key: r.key, label: r.label, state: states[r.key] ?? ('NOT_APPROVED' as const) }));
+    return { requirements, approved: requirements.every((r) => r.state === 'APPROVED') };
+  }
+
   private async toDto(actor: Actor, d: Doc): Promise<ObjectiveDto> {
+    const readiness = await this.readiness(actor.tenant.organizationId, d);
     const reviews = await ObjectiveReviewModel.find({ organizationId: actor.tenant.organizationId, objectiveId: d._id }).sort({ createdAt: 1 }).limit(200).lean<ObjectiveReview[]>();
     const stored: StoredRef[] = [...d.evidence, ...d.steps.flatMap((s) => s.evidence)];
     const refs = [...stored, ...d.deliverables.flatMap((x) => (x.ref ? [{ model: x.ref.model, refId: x.ref.refId }] : []))];
@@ -241,6 +270,9 @@ export class ObjectiveService {
     const actions = (Object.keys(OBJECTIVE_ACTION_FROM) as ObjectiveAction[]).filter((a) => editable && OBJECTIVE_ACTION_FROM[a].includes(d.status));
     return {
       ...this.listItem(d, names),
+      // What holds right now wins over the stored status.
+      ...(d.status === 'APPROVED' && readiness.requirements.length > 0 && !readiness.approved && { status: 'IN_PROGRESS' as const }),
+      readiness,
       workflow: { key: d.workflow.key, version: d.workflow.version, label: d.workflow.label, latestVersion: latest?.version ?? d.workflow.version, outdated: Boolean(latest && latest.version > d.workflow.version) },
       steps, deliverables, reviews: reviews.map((r) => this.reviewDto(r, actor, d.type, names)),
       evidence: d.evidence.map((r) => this.refDto(r, exists, names)),
@@ -272,7 +304,7 @@ export class ObjectiveService {
     else if (q.lane !== 'all') filter.status = { $in: [...SETTLED_LANES[q.lane]] };
     if (q.q) filter.title = { $regex: escapeRegex(q.q), $options: 'i' };
     const [rows, total] = await Promise.all([
-      ObjectiveInstanceModel.find(filter, { steps: 0, evidence: 0, deliverables: 0 }).sort({ updatedAt: -1 }).skip((q.page - 1) * q.limit).limit(q.limit).lean<Doc[]>(),
+      ObjectiveInstanceModel.find(filter, { steps: 0, evidence: 0 }).sort({ updatedAt: -1 }).skip((q.page - 1) * q.limit).limit(q.limit).lean<Doc[]>(),
       ObjectiveInstanceModel.countDocuments(filter),
     ]);
     // The projection drops the step bodies; the list needs the current step's label only.
@@ -297,7 +329,7 @@ export class ObjectiveService {
       this.readableTypes(actor).map(async (type) => {
         const [counts, recent] = await Promise.all([
           ObjectiveInstanceModel.aggregate<{ _id: string; n: number }>([{ $match: { organizationId: org, type } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
-          ObjectiveInstanceModel.find({ organizationId: org, type, status: { $in: [...SETTLED_LANES.active] } }, { steps: 0, evidence: 0, deliverables: 0 }).sort({ updatedAt: -1 }).limit(3).lean<Doc[]>(),
+          ObjectiveInstanceModel.find({ organizationId: org, type, status: { $in: [...SETTLED_LANES.active] } }, { steps: 0, evidence: 0 }).sort({ updatedAt: -1 }).limit(3).lean<Doc[]>(),
         ]);
         const n = (s: string) => counts.find((c) => c._id === s)?.n ?? 0;
         const names = await this.names(recent.map((r) => r.createdBy));
@@ -317,6 +349,24 @@ export class ObjectiveService {
 
   async get(actor: Actor, id: string) {
     return this.toDto(actor, await this.load(actor, id));
+  }
+
+  /** The objective as a person opens it: approvals are checked against their content first. */
+  async view(actor: Actor, id: string) {
+    await this.load(actor, id);
+    for (const r of ObjectiveService.readReconcilers) {
+      await r(actor, id).catch((err) => this.ctx.logger.warn({ err: { message: (err as Error).message }, objectiveId: id }, 'An approval check failed'));
+    }
+    return this.get(actor, id);
+  }
+
+  /**
+   * Records that approved content changed: see engine.withdrawApproval. `bySystem` leaves the history entry without a
+   * person, for a correction found while someone was only reading.
+   */
+  async invalidateApproval(actor: Actor, id: string, deliverableIds: string[], reason: string, bySystem = false, stepId = 'review') {
+    const { doc, events } = await this.mutate(null, actor, id, (d) => engine.withdrawApproval(d, deliverableIds, reason, new Date(), stepId), { permission: 'none', retries: 3, systemEvents: bySystem });
+    if (events.length) await this.ctx.audit.record({ organizationId: actor.tenant.organizationId, actorUserId: bySystem ? null : actor.userId, actorType: bySystem ? 'system' : 'user', action: AUDIT_ACTIONS.OBJECTIVE_REVIEW, resourceType: 'ObjectiveInstance', resourceId: doc._id, metadata: { type: doc.type, event: 'invalidated', reason } });
   }
 
   // ── Creating and editing ───────────────────────────────────────────────
@@ -374,6 +424,7 @@ export class ObjectiveService {
     const deliverableIds = pending.map((r) => r.subject.deliverableId).filter((x): x is string => Boolean(x));
     for (const l of ObjectiveService.withdrawalListeners) await l({ objectiveId: String(doc._id), type: doc.type, deliverableIds, comment, actor });
     await ObjectiveReviewModel.updateMany({ organizationId: actor.tenant.organizationId, objectiveId: doc._id, status: 'PENDING' }, { $set: { status: 'WITHDRAWN', comment, reviewedAt: new Date() } });
+    await ObjectiveActivityModel.insertMany(pending.map((r) => ({ organizationId: actor.tenant.organizationId, objectiveId: doc._id, type: 'REVIEW_WITHDRAWN' as const, stepId: r.subject.stepId, summary: `Withdrew the review of ${r.subject.label.slice(0, 120)} (revision ${r.revision}): ${comment}`.slice(0, 400), actorId: actor.userId })));
     await ObjectiveInstanceModel.updateOne({ _id: doc._id, organizationId: actor.tenant.organizationId }, { $set: { pendingReviews: 0, 'deliverables.$[d].approval': 'NONE' } }, { arrayFilters: [{ 'd.approval': 'PENDING' }] });
   }
 
@@ -385,10 +436,16 @@ export class ObjectiveService {
   }
 
   startStep = (req: Request | null, actor: Actor, id: string, stepId: string) => this.stepOp(req, actor, id, (d) => engine.startStep(d, stepId, new Date()));
-  saveStep = (req: Request | null, actor: Actor, id: string, stepId: string, input: StepSaveInput) => this.stepOp(req, actor, id, (d) => engine.saveStep(d, stepId, input, actor.userId, new Date()));
+  saveStep = (req: Request | null, actor: Actor, id: string, stepId: string, input: StepSaveInput) => this.stepOp(req, actor, id, (d) => {
+    this.guardOutput(d, stepId, input.output);
+    return engine.saveStep(d, stepId, input, actor.userId, new Date());
+  });
   completeStep = async (req: Request | null, actor: Actor, id: string, stepId: string, output?: Record<string, unknown>) => {
     await this.guardCompletion(actor, id, stepId);
-    return this.stepOp(req, actor, id, (d) => engine.completeStep(d, stepId, output, actor.userId, new Date()));
+    return this.stepOp(req, actor, id, (d) => {
+      this.guardOutput(d, stepId, output);
+      return engine.completeStep(d, stepId, output, actor.userId, new Date());
+    });
   };
   skipStep = (req: Request | null, actor: Actor, id: string, stepId: string) => this.stepOp(req, actor, id, (d) => engine.skipStep(d, stepId));
   reopenStep = (req: Request | null, actor: Actor, id: string, stepId: string) => this.stepOp(req, actor, id, (d) => engine.reopenStep(d, stepId, new Date()));
@@ -396,6 +453,12 @@ export class ObjectiveService {
     await this.guardCompletion(actor, id, stepId);
     return this.stepOp(req, actor, id, (d) => engine.confirmStep(d, stepId));
   };
+
+  private guardOutput(d: Doc, stepId: string, output: Record<string, unknown> | undefined) {
+    if (!output) return;
+    const step = engine.stepOf(d, stepId);
+    for (const g of ObjectiveService.outputGuards) g(d, step, output);
+  }
 
   private async guardCompletion(actor: Actor, id: string, stepId: string) {
     if (!ObjectiveService.completionGuards.length) return;
@@ -508,8 +571,9 @@ export class ObjectiveService {
       const i = d.deliverables.findIndex((x) => x.id === deliverableId);
       if (i < 0) throw Errors.notFound('Deliverable');
       if (d.deliverables[i]!.approval === 'PENDING') throw Errors.conflict('Withdraw its pending review first.');
+      const withdrawn = d.deliverables[i]!.approval === 'APPROVED' ? engine.withdrawApproval(d, [deliverableId], 'the approved deliverable was removed', new Date()) : [];
       const [gone] = d.deliverables.splice(i, 1);
-      return [{ type: 'DELIVERABLE_REMOVED' as const, stepId: gone!.stepId, summary: `Removed deliverable: ${gone!.title.slice(0, 120)}` }];
+      return [...withdrawn, { type: 'DELIVERABLE_REMOVED' as const, stepId: gone!.stepId, summary: `Removed deliverable: ${gone!.title.slice(0, 120)}` }];
     });
     return this.toDto(actor, doc);
   }
@@ -555,8 +619,10 @@ export class ObjectiveService {
     if (!review) throw Errors.notFound('Review');
     if (!has(actor.tenant, this.perms(current.type).approve)) throw Errors.forbidden('You cannot approve or reject this kind of work');
     if (String(review.requestedBy) === String(actor.userId) && !this.canManage(actor, current.type)) throw Errors.forbidden('Someone else needs to decide a review you requested');
+    if (review.status !== 'PENDING') throw Errors.conflict('This review was already decided or withdrawn.');
     const approved = input.decision === 'APPROVE';
-    if (approved) for (const g of ObjectiveService.approvalGuards) await g({ objectiveId: id, type: current.type, subject: review.subject, actor });
+    if (approved && review.subject.kind === 'DELIVERABLE' && !current.deliverables.some((x) => x.id === review.subject.deliverableId)) throw Errors.conflict('The deliverable this review is about is no longer on the objective.');
+    if (approved) for (const g of ObjectiveService.approvalGuards) await g({ objectiveId: id, type: current.type, subject: review.subject, requestedAt: review.requestedAt, actor });
     // Claim the decision atomically: two reviewers cannot both decide the same request.
     const claimed = await ObjectiveReviewModel.findOneAndUpdate(
       { _id: review._id, organizationId: org, status: 'PENDING' },
@@ -581,15 +647,18 @@ export class ObjectiveService {
           const all = await ObjectiveReviewModel.find({ organizationId: org, objectiveId: d._id }).sort({ createdAt: 1 }).lean<ObjectiveReview[]>();
           const latest = new Map<string, ObjectiveReview>();
           for (const r of all) latest.set(`${r.subject.kind}:${r.subject.stepId}:${r.subject.deliverableId}`, r);
-          engine.setStatus(d, [...latest.values()].some((r) => r.status === 'REJECTED') ? 'IN_PROGRESS' : 'APPROVED');
+          // Approving a strategy or a step records that decision; only the required approvals make the objective approved.
+          const rejected = [...latest.values()].some((r) => r.status === 'REJECTED');
+          engine.setStatus(d, rejected || engine.requirementsMet(d) === false ? 'IN_PROGRESS' : 'APPROVED');
         }
-        return [{ type: approved ? ('REVIEW_APPROVED' as const) : ('REVIEW_REJECTED' as const), stepId: claimed.subject.stepId, summary: `${approved ? 'Approved' : 'Sent back'}: ${claimed.subject.label.slice(0, 120)}${input.comment ? ` (${input.comment.slice(0, 160)})` : ''}` }];
+        return [{ type: approved ? ('REVIEW_APPROVED' as const) : ('REVIEW_REJECTED' as const), stepId: claimed.subject.stepId, summary: `${approved ? 'Approved' : 'Sent back'}: ${claimed.subject.label.slice(0, 120)}${input.comment ? ` (${input.comment.slice(0, 160)})` : ''} · ${scopeOf(d, claimed.subject)}, revision ${claimed.revision}` }];
       },
       { permission: 'none', retries: 3 },
     );
     await this.audit(req, AUDIT_ACTIONS.OBJECTIVE_REVIEW, doc, { event: approved ? 'approved' : 'rejected', reviewId });
-    await this.notify({ outcome: approved ? 'approved' : 'rejected', objectiveId: id, type: doc.type, subject: claimed.subject, comment: input.comment ?? null, actor });
-    return this.toDto(actor, doc);
+    await this.notify({ outcome: approved ? 'approved' : 'rejected', objectiveId: id, type: doc.type, subject: claimed.subject, comment: input.comment ?? null, requestedAt: claimed.requestedAt, actor });
+    // Listeners write to the objective too, so the answer is read after them.
+    return this.get(actor, id);
   }
 
   async withdraw(req: Request, actor: Actor, id: string, reviewId: string) {
@@ -613,15 +682,15 @@ export class ObjectiveService {
       },
       { permission: 'none', retries: 3 },
     );
-    await this.notify({ outcome: 'withdrawn', objectiveId: id, type: doc.type, subject: claimed.subject, comment: null, actor });
-    return this.toDto(actor, doc);
+    await this.notify({ outcome: 'withdrawn', objectiveId: id, type: doc.type, subject: claimed.subject, comment: null, requestedAt: claimed.requestedAt, actor });
+    return this.get(actor, id);
   }
 
   /** Records facts on a step after a decision without reopening the objective (see engine.recordOutput). */
   async recordStepOutput(req: Request | null, actor: Actor, id: string, stepId: string, patch: Record<string, unknown>, summary?: { type: 'STEP_SAVED'; text: string }) {
     const { doc } = await this.mutate(req, actor, id, (d) => {
-      engine.recordOutput(d, stepId, patch, actor.userId, new Date());
-      return summary ? [{ type: summary.type, stepId, summary: summary.text.slice(0, 300) }] : [];
+      const events = engine.recordOutput(d, stepId, patch, actor.userId, new Date());
+      return summary ? [{ type: summary.type, stepId, summary: summary.text.slice(0, 300) }, ...events] : events;
     }, { retries: 2 });
     return this.toDto(actor, doc);
   }

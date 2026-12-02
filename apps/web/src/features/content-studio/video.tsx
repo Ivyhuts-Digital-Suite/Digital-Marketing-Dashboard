@@ -20,6 +20,7 @@ import { useApi, useApiMutation } from '@/features/intelligence/api';
 import { useMediaUrl } from '@/features/intelligence/media';
 import { SopSection } from './sop-panel';
 import { ContentNoAccess, ContentTabs, EvidenceList, Section, textarea } from './shared';
+import { DriveRecordPanel } from '@/features/drive/uploads';
 
 const statusTone = (s: string) => (s === 'APPROVED' ? 'success' : s.endsWith('FAILED') || s === 'CHANGES_REQUESTED' ? 'danger' : s === 'RENDERED' || s === 'IN_REVIEW' ? 'warning' : 'neutral');
 
@@ -215,6 +216,8 @@ export function VideoProjectPage({ projectId }: { projectId: string }) {
             <VideoPlayer path={lastRender.fileUrl} />
           </Section>
         )}
+
+        {lastRender?.status === 'SUCCEEDED' && <DriveRecordPanel target={{ videoProjectId: p.id }} />}
 
         {(p.allowed.submit || p.allowed.review) && (
           <Section title="Review" description="Approval never publishes. It records that a person checked the video.">

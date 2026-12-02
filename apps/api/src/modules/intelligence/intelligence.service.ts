@@ -14,6 +14,7 @@ import { StrategyModel } from '../ai/models/documents.models';
 import { has, type AiActor } from '../ai/runtime/tenant';
 import { ContentBriefModel } from '../content-studio/models';
 import { CompetitorModel, CompetitorSnapshotModel, IntelligenceEventModel, MarketTrendModel, TrendScanModel, type Competitor, type CompetitorSnapshot, type MarketTrend, type Provenance, type TrendScan } from './models';
+import { CONFIRMED_DISCOVERY, isConfirmed } from './confirmed';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -119,7 +120,7 @@ export class IntelligenceService {
   async createCompetitor(req: Request, actor: AiActor, input: CompetitorCreateInput, brainItemId: Types.ObjectId | null = null) {
     if (!has(actor.tenant, P.INTELLIGENCE_MANAGE)) throw Errors.forbidden('You cannot manage competitors');
     const org = actor.tenant.organizationId;
-    if ((await CompetitorModel.countDocuments({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED' })) >= INTELLIGENCE_LIMITS.maxCompetitors) throw Errors.conflict(`At most ${INTELLIGENCE_LIMITS.maxCompetitors} tracked competitors.`);
+    if ((await CompetitorModel.countDocuments({ organizationId: org, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY })) >= INTELLIGENCE_LIMITS.maxCompetitors) throw Errors.conflict(`At most ${INTELLIGENCE_LIMITS.maxCompetitors} tracked competitors.`);
     const domains = [...new Set([...input.domains.map((d) => d.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')), domainOf(input.website)].filter((d): d is string => Boolean(d)))];
     // Never create a second profile for the same business: a matching domain counts as a duplicate even under another name.
     if (domains.length && (await CompetitorModel.exists({ organizationId: org, domains: { $in: domains } }))) throw Errors.conflict('A competitor with this website is already in your list.');
@@ -142,7 +143,7 @@ export class IntelligenceService {
     // Confirming or rejecting a discovered competitor also moves it in or out of the tracked list.
     if (fields.discoveryStatus === 'CONFIRMED') Object.assign(set, { status: 'TRACKED', confirmedAt: new Date() });
     if (fields.discoveryStatus === 'REJECTED') Object.assign(set, { status: 'ARCHIVED' });
-    if (fields.discoveryStatus === 'CONFIRMED' && c.discoveryStatus !== 'CONFIRMED' && (await CompetitorModel.countDocuments({ organizationId: c.organizationId, status: 'TRACKED', discoveryStatus: 'CONFIRMED' })) >= INTELLIGENCE_LIMITS.maxCompetitors) throw Errors.conflict(`At most ${INTELLIGENCE_LIMITS.maxCompetitors} tracked competitors.`);
+    if (fields.discoveryStatus === 'CONFIRMED' && !isConfirmed(c) && (await CompetitorModel.countDocuments({ organizationId: c.organizationId, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY })) >= INTELLIGENCE_LIMITS.maxCompetitors) throw Errors.conflict(`At most ${INTELLIGENCE_LIMITS.maxCompetitors} tracked competitors.`);
     if (fields.domains || fields.website !== undefined) {
       const nextDomains = [...new Set([...(fields.domains ?? c.domains), domainOf(fields.website ?? c.website)].filter((d): d is string => Boolean(d)))];
       if (nextDomains.length && (await CompetitorModel.exists({ organizationId: c.organizationId, _id: { $ne: c._id }, domains: { $in: nextDomains } }))) throw Errors.conflict('Another competitor already uses this website.');

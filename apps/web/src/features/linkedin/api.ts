@@ -5,14 +5,14 @@ import type { Confidence, LinkedInAiAction, LinkedInPostFormat, LinkedInSlideLay
 import type { ObjectiveDto, PaginationMeta } from '@mp/types';
 import { apiRequest, apiRequestWithMeta, type RequestOptions } from '@/lib/api-client';
 import { orgKey, useWorkspace } from '@/lib/session';
+import type { RunLocation } from '@mp/shared';
 
 /** Response shapes of /api/v1/linkedin (kept next to the hooks that use them). */
 export interface LinkedInTarget {
-  countries: string[];
-  cities: string[];
-  universities: string[];
-  intake?: string | null;
-  context?: string | null;
+  runLocations: string[];
+  aboutLocations: string[];
+  intake?: string;
+  context?: string;
   repurpose?: boolean;
 }
 export interface OpportunityEvidence {
@@ -24,6 +24,8 @@ export interface OpportunityEvidence {
   url: string | null;
 }
 export interface OpportunityDto {
+  runIn?: RunLocation[];
+  allListings?: boolean;
   id: string;
   title: string;
   topic: string;

@@ -39,6 +39,7 @@ import type { AiModule } from '../ai/ai.routes';
 import type { AiActor } from '../ai/runtime/tenant';
 import { crmViewer } from '../crm/access';
 import { ContentBriefService } from './briefs.service';
+import { enforceSourceApprovalInStudio } from '../objectives/content-eligibility';
 import { ContentStudioService } from './content.service';
 
 const P = PERMISSIONS;
@@ -52,6 +53,7 @@ const versionBody = z.object({ version: z.number().int().min(0) }).strict();
  */
 export function createContentStudioRouter(ctx: AppContext, ai: AiModule) {
   const service = new ContentStudioService(ctx, ai);
+  enforceSourceApprovalInStudio();
   const briefs = new ContentBriefService(ctx, service);
   const router = Router();
   router.use(authenticate(ctx), requireOrganization(ctx), requirePermission(P.CONTENT_READ));

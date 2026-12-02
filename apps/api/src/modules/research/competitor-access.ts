@@ -3,6 +3,7 @@ import type { CompetitorOverviewDto, CompetitorPatternsDto } from '@mp/types';
 import { Errors } from '../../lib/errors';
 import { computeAdStats } from '../intelligence/ad-stats';
 import { CompetitorAdModel, CompetitorAnalysisModel, CompetitorModel, CompetitorSnapshotModel, type AnalysisFinding, type Competitor, type CompetitorAd, type CompetitorAnalysis, type CompetitorSnapshot } from '../intelligence/models';
+import { CONFIRMED_DISCOVERY } from '../intelligence/confirmed';
 
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
 const top = (values: string[], n = 8) => {
@@ -18,7 +19,7 @@ const top = (values: string[], n = 8) => {
  * a shape any objective can use. Only confirmed, tracked competitors are exposed.
  */
 export class CompetitorAccess {
-  private readonly tracked = { discoveryStatus: 'CONFIRMED', status: 'TRACKED' } as const;
+  private readonly tracked = { discoveryStatus: CONFIRMED_DISCOVERY, status: 'TRACKED' } as const;
 
   async overview(org: Types.ObjectId): Promise<CompetitorOverviewDto> {
     const competitors = await CompetitorModel.find({ organizationId: org, ...this.tracked }).sort({ name: 1 }).limit(100).lean<Competitor[]>();

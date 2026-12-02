@@ -36,38 +36,33 @@ import { ContentStudioService } from '../content-studio/content.service';
 import { ContentAssetModel, ContentItemModel, ContentReviewModel, type ContentItem } from '../content-studio/models';
 import { attachOpportunityToStep } from '../objectives/attach-opportunity';
 import { ObjectiveService, type Actor as ObjectiveActor } from '../objectives/objective.service';
-import { sopOf } from '../remotion/agent';
 import { ResearchService, type ResearchActor } from '../research/research.service';
 import { IntegrationHealthService } from '../settings/integration-health';
 import { UserModel } from '../users/user.model';
-import { rendererDir } from '../video/renderer';
+import { ArtifactApprovals } from '../objectives/artifact-approval';
+import { approvalDetail, contentArtifact, decisionEffect, followContentStatus, leaveCalendar, objectiveItem } from '../objectives/content-artifact';
 import { linkedinEditInputSchema, linkedinStrategyInputSchema, sourceTextOf } from './agent';
-import { buildPdf, buildZip, createProcessStillsRenderer, jpegInfo, type SlidePageProps, type StillsRenderer } from './carousel';
+import { buildPdf, buildZip } from './carousel';
+import { brandFor, carouselPages, designFor, postBody, renderCapability, renderPages, type DesignRecord, type PostBody } from './carousel-export';
 import { LinkedInOpportunityModel, type LinkedInOpportunity } from './models';
 import { LinkedInOpportunityGenerator } from './opportunities';
+import { aboutLabel, runInLabel } from '@mp/shared';
+import { audienceWhere, subjectWords } from '../objectives/targeting';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const NUMBER = /\d[\d.,]*\s?%?/g;
 const digits = (s: string) => new Set((s.match(NUMBER) ?? []).map((n) => n.replace(/[^\d.]/g, '').replace(/[.,]$/, '')).filter((n) => n.length >= 2 || n.includes('.')));
-const DEFAULT_BRAND = { name: '', primary: '#1f4e8c', secondary: '#f0b429', text: '#14213d', background: '#f8fafc', fontFamily: 'Arial, Helvetica, sans-serif' };
-const EXPORT_TIMEOUT_MS = 5 * 60_000;
-
 export type LinkedInActor = ResearchActor;
 
-/** Test seam: replaces the page renderer (tests never launch a browser). Pass undefined to restore the default. */
-let stillsOverride: StillsRenderer | null | undefined;
-export const setStillsRenderer = (r: StillsRenderer | null | undefined) => {
-  stillsOverride = r;
-};
-type Body = { hook: string; caption: string; cta: string; hashtags: string[]; slides: Array<{ title: string; text: string; visual: string }>; imagePrompt?: string };
-type DesignRecord = { version: number; slides: LinkedInSlideDesign[]; updatedAt: string };
+export { setStillsRenderer } from './carousel-export';
+type Body = PostBody;
 
 /** Compact copy of an opportunity kept on the objective's step (the full record stays in its own collection). */
 function compact(o: LinkedInOpportunity) {
   return {
-    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, source: o.source, format: o.format, purpose: o.purpose, country: o.country, city: o.city, university: o.university, audience: o.audience, segment: o.segment,
+    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, source: o.source, format: o.format, purpose: o.purpose, country: o.country, city: o.city, university: o.university, runIn: o.runIn ?? [], allListings: o.allListings ?? false, audience: o.audience, segment: o.segment,
     intake: o.intake, angle: o.angle, rationale: o.rationale, competitorGap: o.competitorGap, ivyhutsRelevance: o.ivyhutsRelevance, evidence: o.evidence.slice(0, 6), libraryOverlap: o.libraryOverlap, previousObjectives: o.previousObjectives,
     researchSessionIds: o.researchSessionIds, support: o.support, unavailable: o.unavailable.slice(0, 6), generatedAt: iso(o.generatedAt),
   };
@@ -90,32 +85,28 @@ export class LinkedInService {
   readonly content: ContentStudioService;
   readonly objectives: ObjectiveService;
   private readonly generator: LinkedInOpportunityGenerator;
-  private static listening = false;
+  private readonly approvals: ArtifactApprovals;
   private static exporting = new Set<string>();
-  private readonly stills: StillsRenderer | null;
 
-  constructor(private readonly ctx: AppContext, private readonly ai: AiModule, options: { stills?: StillsRenderer | null } = {}) {
+  constructor(private readonly ctx: AppContext, private readonly ai: AiModule) {
     this.research = new ResearchService(ctx, ai);
     this.content = new ContentStudioService(ctx, ai);
     this.objectives = new ObjectiveService(ctx);
     this.generator = new LinkedInOpportunityGenerator(this.research);
-    const dir = rendererDir(ctx.config.media.videoRendererDir);
-    this.stills = options.stills !== undefined ? options.stills : dir ? createProcessStillsRenderer(dir) : null;
-    if (!LinkedInService.listening) {
-      LinkedInService.listening = true;
+    this.approvals = new ArtifactApprovals(this.objectives);
+    this.approvals.register({
+      type: 'LINKEDIN_CONTENT', kind: 'POST', noun: 'post', minDecisionVersion: 1,
+      load: (actor, objectiveId) => contentArtifact(actor.tenant.organizationId, objectiveId),
       // Approval needs the platform blockers cleared, whoever decides it.
-      ObjectiveService.approvalGuards.push(async (e) => {
-        if (e.type !== 'LINKEDIN_CONTENT' || e.subject.kind !== 'DELIVERABLE') return;
-        const item = await ContentItemModel.findOne({ organizationId: e.actor.tenant.organizationId, 'objectiveLink.objectiveId': new Types.ObjectId(e.objectiveId), archivedAt: null }).lean<ContentItem>();
-        if (!item) return;
-        const blockers = (await this.checksFor(e.actor.tenant.organizationId, item, null)).checks.filter((c) => !c.ok && c.severity === 'BLOCKER');
+      check: async (actor, objectiveId) => {
+        const item = await objectiveItem(actor.tenant.organizationId, objectiveId);
+        if (!item || item.generation?.status === 'PENDING') throw Errors.conflict('The post is still being generated.');
+        const blockers = (await this.checksFor(actor.tenant.organizationId, item, null)).checks.filter((c) => !c.ok && c.severity === 'BLOCKER');
         if (blockers.length) throw Errors.conflict(`The post cannot be approved yet: ${blockers.map((b) => b.label).join('; ')}.`);
-      });
-      ObjectiveService.reviewListeners.push(async (e) => {
-        if (e.type !== 'LINKEDIN_CONTENT' || e.subject.kind !== 'DELIVERABLE') return;
-        await this.onReview(e.objectiveId, e.outcome, e.comment, e.actor);
-      });
-    }
+      },
+      decided: (e) => this.onReview(e.objectiveId, e.outcome, e.comment, e.actor),
+    });
+    followContentStatus(this.approvals);
   }
 
   // ── Actors and guards ──────────────────────────────────────────────────
@@ -146,16 +137,15 @@ export class LinkedInService {
     return item;
   }
   private bodyOf(item: ContentItem): Body {
-    const b = item.body as Record<string, unknown>;
-    return { hook: String(b.hook ?? ''), caption: String(b.caption ?? ''), cta: String(b.cta ?? ''), hashtags: ((b.hashtags as string[] | undefined) ?? []).map(String), slides: ((b.slides as Body['slides'] | undefined) ?? []).map((s) => ({ title: String(s.title ?? ''), text: String(s.text ?? ''), visual: String(s.visual ?? '') })), imagePrompt: String(b.imagePrompt ?? '') };
+    return postBody(item.body);
   }
 
   // ── Opportunities ──────────────────────────────────────────────────────
 
   async generateOpportunities(req: Request, a: LinkedInActor, target: LinkedInTargetInput) {
     this.assertContent(a, P.CONTENT_CREATE);
-    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, { countries: target.countries, cities: target.cities, universities: target.universities, intake: target.intake ?? null, context: target.context ?? null, repurpose: target.repurpose });
-    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.LINKEDIN_OPPORTUNITIES, resourceType: 'LinkedInOpportunity', resourceId: docs[0]?._id ?? new Types.ObjectId(), metadata: { count: docs.length, repurposed: docs.filter((d) => d.source.kind !== 'THEME').length, places: target.countries.length + target.cities.length + target.universities.length } });
+    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, target);
+    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.LINKEDIN_OPPORTUNITIES, resourceType: 'LinkedInOpportunity', resourceId: docs[0]?._id ?? new Types.ObjectId(), metadata: { count: docs.length, repurposed: docs.filter((d) => d.source.kind !== 'THEME').length, places: target.runLocations.length + target.aboutLocations.length } });
     return { batchId: docs[0]?.batchId ?? null, items: docs.map(opportunityDto) };
   }
 
@@ -230,12 +220,15 @@ export class LinkedInService {
     const opp = this.out(o, 'opportunity').opportunity as Compact | undefined;
     if (!opp) throw Errors.conflict('Select an opportunity first.');
     const availability = await this.research.availability(a);
-    const place = opp.university ?? opp.city ?? opp.country ?? '';
+    const place = aboutLabel(opp);
+    const subject = subjectWords(opp);
+    const audienceAt = runInLabel(opp) || place;
     const kind: ResearchKind = opp.university ? 'UNIVERSITY_MARKET' : opp.city ? 'CITY' : 'COUNTRY';
     const wanted: Array<{ type: ResearchKind; title: string; context: Record<string, unknown> }> = [
-      { type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { country: opp.country ?? undefined, city: opp.city ?? undefined, university: opp.university ?? undefined, topic: opp.topic } },
-      { type: 'AUDIENCE', title: `Audience: ${opp.audience}`.slice(0, 160), context: { topic: `${opp.audience} (${place})`.slice(0, 200), country: opp.country ?? undefined, city: opp.city ?? undefined } },
-      { type: 'COMPETITOR_CONTENT', title: `Competitor content: ${opp.topic} (${place})`.slice(0, 160), context: { topic: `${opp.topic} ${place}`.trim(), country: opp.country ?? undefined, city: opp.city ?? undefined } },
+      // Research on one place needs a place; an idea about all listings has none.
+      ...(opp.allListings ? [] : [{ type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { country: opp.country ?? undefined, city: opp.city ?? undefined, university: opp.university ?? undefined, topic: opp.topic } }]),
+      { type: 'AUDIENCE', title: `Audience: ${opp.audience}`.slice(0, 160), context: { topic: `${opp.audience} (${audienceAt})`.slice(0, 200), ...audienceWhere(opp) } },
+      { type: 'COMPETITOR_CONTENT', title: `Competitor content: ${opp.topic} (${place})`.slice(0, 160), context: { topic: `${opp.topic} ${subject}`.trim(), country: opp.country ?? undefined, city: opp.city ?? undefined } },
     ];
     if (opp.intake && (opp.country || opp.university)) wanted.push({ type: 'INTAKE', title: `Intake: ${opp.university ?? opp.country}`, context: { country: opp.country ?? undefined, university: opp.university ?? undefined } });
     const existing = await this.research.list(a, { objectiveId, stepId: 'research', page: 1, limit: 50, sort: undefined } as never).catch(() => ({ items: [] as Array<{ title: string }> }));
@@ -363,7 +356,7 @@ export class LinkedInService {
         researchSessionIds: sessions.items.map((s) => s.id).slice(0, 6), clientRequestId: `linkedin-${objectiveId}`,
         ...(src && { reference: `[Existing ${src.kind.toLowerCase()} "${src.title}". Write a NEW LinkedIn-native post from its facts; do not copy its sentences or structure.]\n${src.text}`.slice(0, 7900) }),
       };
-      const res = await this.content.generate(req, actor, 'SOCIAL', input as never);
+      const res = await this.content.generate(req, actor, 'SOCIAL', input as never, { objectiveId: new Types.ObjectId(objectiveId), stepId: 'creation' });
       contentId = res.item.id;
       taskId = res.taskId;
     } else {
@@ -408,20 +401,11 @@ export class LinkedInService {
     return { checks, blockers: checks.filter((c) => !c.ok && c.severity === 'BLOCKER').length, warnings: checks.filter((c) => !c.ok && c.severity === 'WARNING').length };
   }
 
-  /** An approval that no longer matches the post (it was reopened or changed in Content Studio) is withdrawn from the objective. */
-  private async reconcileApproval(a: LinkedInActor, o: ObjectiveDto, item: ContentItem) {
-    const approval = this.out(o, 'review').approval;
-    if (!approval || ['APPROVED', 'SCHEDULED', 'PUBLISHED'].includes(item.status)) return;
-    const did = this.deliverableId(o, String(item._id));
-    if (did) await this.objectives.resetDeliverableApproval(this.objActor(a), o.id, did).catch(() => undefined);
-    await this.objectives.recordStepOutput(null, this.objActor(a), o.id, 'review', { approval: null }).catch(() => undefined);
-  }
-
   async contentOf(a: LinkedInActor, objectiveId: string) {
     const o = await this.liObjective(a, objectiveId);
     const item = await this.itemOf(a, objectiveId);
     if (!item) return { contentId: null, status: null };
-    await this.reconcileApproval(a, o, item);
+    await this.approvals.reconcile(this.objActor(a), o.id, { bySystem: true });
     const dto = await this.content.dto(this.aiActor(a), item);
     const c = await this.checksFor(a.tenant.organizationId, item, null);
     return {
@@ -531,26 +515,12 @@ export class LinkedInService {
 
   // ── Visual design ──────────────────────────────────────────────────────
 
-  private async brandOf(a: LinkedInActor): Promise<{ brand: SlidePageProps['brand']; source: 'SOP' | 'DEFAULT' }> {
-    try {
-      const sop = await sopOf(a.tenant.organizationId);
-      return { brand: sop.brand as SlidePageProps['brand'], source: 'SOP' };
-    } catch {
-      return { brand: { ...DEFAULT_BRAND, name: a.tenant.organization.name ?? 'Your brand' }, source: 'DEFAULT' };
-    }
+  private brandOf(a: LinkedInActor) {
+    return brandFor(a.tenant.organizationId, a.tenant.organization.name);
   }
 
   private designOf(o: ObjectiveDto, slideCount: number): DesignRecord {
-    const d = this.out(o, 'design').design as DesignRecord | undefined;
-    const defaults = defaultSlideDesigns(slideCount);
-    if (!d) return { version: 0, slides: defaults, updatedAt: '' };
-    return { ...d, slides: Array.from({ length: slideCount }, (_, i) => d.slides[i] ?? defaults[i]!) };
-  }
-
-  private renderCapability() {
-    if (!this.ctx.config.media.videoRenderEnabled) return { available: false, reason: 'Page rendering is disabled on this server (VIDEO_RENDER_ENABLED). Carousel pages cannot be exported as a PDF or images here.' };
-    if (!(stillsOverride !== undefined ? stillsOverride : this.stills)) return { available: false, reason: 'The page renderer (apps/video) was not found on this server.' };
-    return { available: true, reason: null as string | null };
+    return designFor(this.out(o, 'design').design, slideCount);
   }
 
   async design(a: LinkedInActor, objectiveId: string) {
@@ -566,7 +536,7 @@ export class LinkedInService {
       contentId: item ? String(item._id) : null, format: item?.format ?? null, contentVersion: item?.version ?? null, editable: o.allowed.edit && Boolean(dto?.allowed.edit), size: LINKEDIN_CAROUSEL_SIZE,
       slides: (body?.slides ?? []).map((s, i) => ({ index: i, title: s.title, text: s.text, layout: design.slides[i]!.layout, theme: design.slides[i]!.theme })),
       design: { version: design.version, saved: design.version > 0 }, versions: ((out.designVersions as Array<{ number: number; at: string; reason: string }> | undefined) ?? []).map((v) => ({ number: v.number, at: v.at, reason: v.reason })).reverse(),
-      brand: brand.brand, brandSource: brand.source, capability: this.renderCapability(), image: media?.image ?? null,
+      brand: brand.brand, brandSource: brand.source, capability: renderCapability(this.ctx), image: media?.image ?? null,
       exports: ((out.exports as unknown[] | undefined) ?? []).slice(-LINKEDIN_LIMITS.exportsKept).reverse(),
     };
   }
@@ -631,7 +601,7 @@ export class LinkedInService {
     if (format === 'text') return { contentType: 'text/plain', filename: `${name}.txt`, content: Buffer.from(this.plainExport(item, 'text'), 'utf8') };
     if (format === 'markdown') return { contentType: 'text/markdown', filename: `${name}.md`, content: Buffer.from(this.plainExport(item, 'markdown'), 'utf8') };
     if (item.format !== 'CAROUSEL') throw Errors.conflict('Only carousel posts have pages to export.');
-    const cap = this.renderCapability();
+    const cap = renderCapability(this.ctx);
     if (!cap.available) throw new AppError(409, 'CONFLICT', cap.reason!);
     const body = this.bodyOf(item);
     if (body.slides.length < LINKEDIN_LIMITS.slidesMin) throw Errors.conflict('Write the carousel slides before exporting pages.');
@@ -641,10 +611,9 @@ export class LinkedInService {
     try {
       const { brand } = await this.brandOf(a);
       const design = this.designOf(o, body.slides.length);
-      const pages: SlidePageProps[] = body.slides.map((s, i) => ({ size: LINKEDIN_CAROUSEL_SIZE, brand, slide: { layout: design.slides[i]!.layout, theme: design.slides[i]!.theme, title: s.title, text: s.text, index: i + 1, total: body.slides.length } }));
-      const r = await (stillsOverride !== undefined ? stillsOverride! : this.stills!)(pages, { timeoutMs: EXPORT_TIMEOUT_MS });
-      if (!r.ok) throw new AppError(502, 'INTERNAL_ERROR', r.error ?? 'The pages could not be rendered.');
-      if (r.images.length !== pages.length || r.images.some((b) => !jpegInfo(b))) throw new AppError(502, 'INTERNAL_ERROR', 'The renderer returned pages that could not be checked.');
+      const pages = carouselPages(body, brand, design);
+      const r = await renderPages(this.ctx, pages);
+      if (!r.ok) throw new AppError(502, 'INTERNAL_ERROR', r.error);
       const file = format === 'pdf' ? buildPdf(r.images) : buildZip(r.images.map((b, i) => ({ name: `${name}-slide-${String(i + 1).padStart(2, '0')}.jpg`, data: b })));
       const by = (await UserModel.findById(a.userId, { name: 1 }).lean<{ name: string }>())?.name ?? null;
       const record = { at: new Date().toISOString(), format, pages: pages.length, bytes: file.length, contentVersion: item.version, designVersion: design.version, by };
@@ -687,13 +656,16 @@ export class LinkedInService {
   /** Mirrors an objective review decision onto the post. Approval records a decision only; it never publishes. */
   private async onReview(objectiveId: string, outcome: 'approved' | 'rejected' | 'withdrawn', comment: string | null, actor: ObjectiveActor) {
     const org = actor.tenant.organizationId;
-    const item = await ContentItemModel.findOne({ organizationId: org, 'objectiveLink.objectiveId': new Types.ObjectId(objectiveId), archivedAt: null }).lean<ContentItem>();
-    if (!item || item.status !== 'PENDING_REVIEW') return;
-    if (outcome === 'approved') await this.setContentStatus(item, 'APPROVED', 'APPROVED', actor.userId, comment);
-    else if (outcome === 'rejected') await this.setContentStatus(item, 'CHANGES_REQUESTED', 'CHANGES_REQUESTED', actor.userId, comment);
-    else await this.setContentStatus(item, 'DRAFT', 'REOPENED', actor.userId, 'Review withdrawn');
+    const item = await objectiveItem(org, objectiveId);
+    if (!item) return;
+    const effect = decisionEffect(item.status, outcome);
+    if (effect === 'ignore') return;
+    if (effect !== 'record') {
+      await leaveCalendar(item);
+      await this.setContentStatus(item, effect, effect === 'DRAFT' ? 'REOPENED' : (effect as 'APPROVED' | 'CHANGES_REQUESTED'), actor.userId, effect === 'DRAFT' ? 'Review withdrawn' : comment);
+    }
     const reviewer = (await UserModel.findById(actor.userId, { name: 1 }).lean<{ name: string }>())?.name ?? null;
-    await this.objectives.recordStepOutput(null, actor, objectiveId, 'review', outcome === 'approved' ? { approval: { approvedAt: new Date().toISOString(), reviewer, comment, contentVersion: item.version + 1 } } : { approval: null }).catch(() => undefined);
+    await this.objectives.recordStepOutput(null, actor, objectiveId, 'review', outcome === 'approved' ? { approval: { approvedAt: new Date().toISOString(), reviewer, comment, contentVersion: effect === 'record' ? item.version : item.version + 1 } } : { approval: null }).catch(() => undefined);
   }
 
   /** Approved content must be reopened to be changed; this also withdraws the approval on the objective and flags what rested on it. */
@@ -701,6 +673,10 @@ export class LinkedInService {
     const o = await this.liObjective(a, objectiveId);
     const item = await this.requireItem(a, objectiveId);
     await this.content.review(req, this.aiActor(a), String(item._id), { action: 'reopen', version: item.version });
+    if (o.workflow.version >= 2) {
+      await this.approvals.reconcile(this.objActor(a), o.id);
+      return this.objectives.get(this.objActor(a), objectiveId);
+    }
     const did = this.deliverableId(o, String(item._id));
     if (did) await this.objectives.resetDeliverableApproval(this.objActor(a), objectiveId, did);
     await this.objectives.recordStepOutput(null, this.objActor(a), objectiveId, 'review', { approval: null }).catch(() => undefined);
@@ -710,9 +686,11 @@ export class LinkedInService {
   // ── Publishing ─────────────────────────────────────────────────────────
 
   async publishing(a: LinkedInActor, objectiveId: string) {
-    const o = await this.liObjective(a, objectiveId);
+    await this.liObjective(a, objectiveId);
     const item = await this.requireItem(a, objectiveId);
-    await this.reconcileApproval(a, o, item);
+    await this.approvals.reconcile(this.objActor(a), objectiveId, { bySystem: true });
+    const o = await this.liObjective(a, objectiveId);
+    const approved = await this.approvals.holds(this.objActor(a), objectiveId);
     const dto = await this.content.dto(this.aiActor(a), item);
     const c = await this.checksFor(a.tenant.organizationId, item, null);
     const health = await new IntegrationHealthService(this.ctx).registry(a.tenant.organizationId).catch(() => []);
@@ -722,7 +700,7 @@ export class LinkedInService {
     const design = this.out(o, 'design');
     const exports = ((design.exports as Array<{ contentVersion: number; format: string; at: string }> | undefined) ?? []);
     const readiness: LinkedInCheck[] = [
-      { id: 'approved', label: 'Approved by a reviewer', ok: ['APPROVED', 'SCHEDULED', 'PUBLISHED'].includes(item.status), severity: 'BLOCKER', detail: `Status: ${item.status.toLowerCase().replace('_', ' ')}.` },
+      { id: 'approved', label: 'Approved by a reviewer', ok: approved, severity: 'BLOCKER', detail: approvalDetail(item.status, approved) },
       ...c.checks.filter((x) => x.severity === 'BLOCKER' || !x.ok),
     ];
     if (item.format === 'CAROUSEL') {
@@ -757,6 +735,7 @@ export class LinkedInService {
     await this.liObjective(a, objectiveId);
     const item = await this.requireItem(a, objectiveId);
     if (input.version !== item.version) throw Errors.conflict('The post changed. Reload and try again.');
+    if (!(await this.approvals.holds(this.objActor(a), objectiveId))) throw Errors.conflict('The post has not been approved in its current form. Ask for a review first.');
     const updated = await this.content.review(req, this.aiActor(a), String(item._id), { action: 'record_publication', ...(input.url && { publishedUrl: input.url }), ...(input.publishedAt && { publishedAt: input.publishedAt }), ...(input.note && { note: input.note }), version: item.version });
     const pub = updated.publication!;
     await this.objectives.recordStepOutput(req, this.objActor(a), objectiveId, 'publishing', { publication: { publishedAt: pub.publishedAt, url: pub.url, method: 'MANUAL_RECORD', recordedAt: iso(pub.recordedAt) } }, { type: 'STEP_SAVED', text: `Recorded publication${pub.url ? `: ${pub.url}` : ''}` });

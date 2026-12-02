@@ -79,7 +79,11 @@ describe('loadServerConfig', () => {
 
   it('rejects partially configured credential groups', () => {
     const error = issuesFor({ ...VALID, TOKEN_ENCRYPTION_KEY: KEY, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' });
-    expect(error.issues.map((i) => i.variable).sort()).toEqual(['GOOGLE_DEVELOPER_TOKEN', 'GOOGLE_REDIRECT_URI']);
+    expect(error.issues.map((i) => i.variable).sort()).toEqual(['GOOGLE_REDIRECT_URI']);
+    // OAuth credentials alone configure Google Ads: there is no developer token.
+    const ads = loadServerConfig({ ...VALID, TOKEN_ENCRYPTION_KEY: KEY, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret', GOOGLE_REDIRECT_URI: 'http://localhost:4000/api/v1/integrations/google-ads/callback' }).integrations.googleAds;
+    expect(ads).toMatchObject({ configured: true, clientId: 'id' });
+    expect(ads).not.toHaveProperty('developerToken');
     expect(issuesFor({ ...VALID, SMTP_USER: 'user' }).issues.map((i) => i.variable)).toContain('SMTP_PASSWORD');
     expect(issuesFor({ ...VALID, STORAGE_PROVIDER: 's3' }).issues).toHaveLength(4);
   });

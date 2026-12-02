@@ -1,6 +1,6 @@
 import { Queue, type JobsOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
-import type { IntegrationProvider, SyncResource } from '@mp/shared';
+import { DRIVE_LIMITS, type IntegrationProvider, type SyncResource } from '@mp/shared';
 import type { SyncTrigger } from '../modules/integrations/models/sync-state.schema';
 import type { PerformanceJobData } from '../modules/performance/sync/performance-sync.service';
 
@@ -23,13 +23,17 @@ export const INTEGRATION_QUEUES = {
   REPORTS: 'report-runs',
   /** Meta Ad Library collection for confirmed competitors (one job per collection run). */
   COMPETITOR_ADS: 'competitor-ad-collection',
+  /** Copies of finished files to an organization's Google Drive (one job per file revision). */
+  DRIVE: 'drive-uploads',
+  /** Copies of Ivyhuts Insight datasets (one job per synchronization run). */
+  INSIGHT: 'ivyhuts-insight-sync',
   SCHEDULER: 'integration-sync-scheduler',
 } as const;
 
 export type IntegrationQueueName = (typeof INTEGRATION_QUEUES)[keyof typeof INTEGRATION_QUEUES];
 export type SyncQueueName = Exclude<
   IntegrationQueueName,
-  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS | typeof INTEGRATION_QUEUES.AI | typeof INTEGRATION_QUEUES.OPTIMIZATION | typeof INTEGRATION_QUEUES.REPORTS | typeof INTEGRATION_QUEUES.COMPETITOR_ADS
+  typeof INTEGRATION_QUEUES.SCHEDULER | typeof INTEGRATION_QUEUES.GOOGLE_PERFORMANCE | typeof INTEGRATION_QUEUES.META_PERFORMANCE | typeof INTEGRATION_QUEUES.LEADS | typeof INTEGRATION_QUEUES.AI | typeof INTEGRATION_QUEUES.OPTIMIZATION | typeof INTEGRATION_QUEUES.REPORTS | typeof INTEGRATION_QUEUES.COMPETITOR_ADS | typeof INTEGRATION_QUEUES.DRIVE | typeof INTEGRATION_QUEUES.INSIGHT
 >;
 
 /** Lead jobs carry identifiers only; payloads stay (encrypted) in MongoDB. */
@@ -64,6 +68,22 @@ export interface AdCollectionJobData {
   runId: string;
   dispatch: number;
 }
+
+/** One file upload: identifiers only. The record holds progress; `dispatch` distinguishes later re-runs. */
+export interface DriveUploadJobData {
+  organizationId: string;
+  uploadId: string;
+  dispatch: number;
+}
+
+/** Insight synchronization: identifiers only; the run record holds progress, and credentials stay encrypted in MongoDB. */
+export interface InsightSyncJobData {
+  organizationId: string;
+  runId: string;
+  dispatch: number;
+}
+
+export const driveJobId = (data: DriveUploadJobData) => `drive-upload__${data.uploadId}__${data.dispatch}`;
 
 export interface LeadPollJobData {
   organizationId: string;
@@ -133,9 +153,11 @@ export interface IntegrationQueueOptions {
 export class IntegrationQueues {
   readonly queues: Record<IntegrationQueueName, Queue>;
   readonly prefix: string | undefined;
+  private readonly insightBackoff: JobsOptions['backoff'];
 
   constructor(connection: Redis, options: IntegrationQueueOptions = {}) {
     this.prefix = options.prefix;
+    this.insightBackoff = options.jobOptions?.backoff ?? { type: 'exponential', delay: 30_000 };
     const defaultJobOptions = { ...SYNC_JOB_OPTIONS, ...options.jobOptions };
     this.queues = Object.fromEntries(
       Object.values(INTEGRATION_QUEUES).map((name) => [
@@ -251,6 +273,49 @@ export class IntegrationQueues {
     await scheduler.upsertJobScheduler('competitor-ads-scheduler', { every: 30 * 60_000 }, { name: 'competitor-ads-scheduler', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } });
   }
 
+  /** The job ID is derived from the upload record, so repeated dispatches never create a second job while one exists. */
+  async enqueueDriveUpload(data: DriveUploadJobData, delayMs = 0): Promise<void> {
+    await this.queues[INTEGRATION_QUEUES.DRIVE].add('upload-file', data, {
+      jobId: driveJobId(data),
+      delay: delayMs,
+      attempts: DRIVE_LIMITS.maxAttempts,
+      backoff: { type: 'exponential', delay: 30_000 },
+      removeOnComplete: { age: 24 * 3600, count: 5_000 },
+      removeOnFail: { age: 7 * 24 * 3600, count: 5_000 },
+    });
+  }
+
+  /** Whether a job for this dispatch is still waiting, delayed or running. */
+  async driveJobAlive(data: DriveUploadJobData): Promise<boolean> {
+    const job = await this.queues[INTEGRATION_QUEUES.DRIVE].getJob(driveJobId(data));
+    if (!job) return false;
+    return !['completed', 'failed', 'unknown'].includes(await job.getState());
+  }
+
+  /** One job per synchronization run and dispatch; temporary failures are retried with exponential backoff. */
+  async enqueueInsightSync(data: InsightSyncJobData, delayMs = 0): Promise<void> {
+    await this.queues[INTEGRATION_QUEUES.INSIGHT].add('sync-run', data, {
+      jobId: `insight-sync__${data.runId}__${data.dispatch}`,
+      delay: delayMs,
+      attempts: 4,
+      backoff: this.insightBackoff,
+      removeOnComplete: { age: 24 * 3600, count: 2_000 },
+      removeOnFail: { age: 7 * 24 * 3600, count: 2_000 },
+    });
+  }
+
+  /** Due Insight datasets and interrupted runs, checked every 5 minutes. */
+  async ensureInsightSchedule(): Promise<void> {
+    const scheduler = this.queues[INTEGRATION_QUEUES.SCHEDULER];
+    await scheduler.upsertJobScheduler('insight-scheduler', { every: 5 * 60_000 }, { name: 'insight-scheduler', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } });
+  }
+
+  /** Recovery of interrupted or missed uploads, every 5 minutes. */
+  async ensureDriveSchedule(): Promise<void> {
+    const scheduler = this.queues[INTEGRATION_QUEUES.SCHEDULER];
+    await scheduler.upsertJobScheduler('drive-sweep', { every: 5 * 60_000 }, { name: 'drive-sweep', data: {}, opts: { removeOnComplete: true, removeOnFail: { age: 24 * 3600 } } });
+  }
+
   async enqueueLeadEvent(data: LeadEventJobData): Promise<void> {
     await this.queues[INTEGRATION_QUEUES.LEADS].add('process-event', data, { jobId: `lead-event__${data.eventId}`, attempts: 6, backoff: { type: 'exponential', delay: 15_000 } });
   }
@@ -268,7 +333,7 @@ export class IntegrationQueues {
   async failedJobs(organizationId: string, limit = 50): Promise<FailedSyncJob[]> {
     const results: FailedSyncJob[] = [];
     for (const [key, name] of Object.entries(INTEGRATION_QUEUES)) {
-      if (key === 'SCHEDULER' || key === 'LEADS' || key === 'OPTIMIZATION' || key === 'REPORTS' || key === 'COMPETITOR_ADS') continue;
+      if (key === 'SCHEDULER' || key === 'LEADS' || key === 'OPTIMIZATION' || key === 'REPORTS' || key === 'COMPETITOR_ADS' || key === 'DRIVE' || key === 'INSIGHT') continue;
       const jobs = await this.queues[name].getFailed(0, 200);
       for (const job of jobs) {
         const data = job.data as SyncJobData & { mode?: string };

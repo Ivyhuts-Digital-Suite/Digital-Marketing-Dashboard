@@ -39,11 +39,12 @@ import { AnalyticsService } from '../../performance/analytics/analytics.service'
 import { mergeTotals } from '../../performance/analytics/aggregation';
 import { CampaignIntelligenceService } from '../campaign-intelligence.service';
 import { adStatsByCompetitor, type CompetitorIntelService } from '../competitor-intel.service';
-import { CompetitorModel } from '../models';
+import { CompetitorModel , type Competitor } from '../models';
 import { buildFindings, buildRecommendations } from './analyse-findings';
 import { buildCoverage } from './analyse-coverage';
 import { analyseState } from './analyse-state';
 import { changePct, pctOf } from './analyse-math';
+import { isConfirmed } from '../confirmed';
 
 const P = PERMISSIONS;
 const DAY = 86_400_000;
@@ -454,8 +455,8 @@ export class AnalyseService {
     const org = actor.tenant.organizationId;
     const unavailableMetrics = ['Competitor spend', 'Impressions and reach', 'Click-through rate', 'Conversions and ROAS', 'Audience targeting', 'Revenue'];
     if (!has(actor.tenant, P.INTELLIGENCE_READ)) return { available: false, reason: 'You do not have access to competitor intelligence.', tracked: 0, confirmed: 0, totalAds: 0, activeAds: 0, lastCollectedAt: null, analysis: null, unavailableMetrics, hypotheses: [] };
-    const tracked = await CompetitorModel.find({ organizationId: org, status: 'TRACKED' }, { _id: 1, discoveryStatus: 1 }).lean<Array<{ _id: Types.ObjectId; discoveryStatus: string }>>();
-    const confirmedIds = tracked.filter((c) => c.discoveryStatus === 'CONFIRMED').map((c) => c._id);
+    const tracked = await CompetitorModel.find({ organizationId: org, status: 'TRACKED' }, { _id: 1, discoveryStatus: 1 }).lean<Array<Pick<Competitor, '_id' | 'discoveryStatus'>>>();
+    const confirmedIds = tracked.filter((c) => isConfirmed(c)).map((c) => c._id);
     const stats = await adStatsByCompetitor(org, confirmedIds);
     let totalAds = 0;
     let activeAds = 0;

@@ -46,8 +46,9 @@ activity and reviews. Visual design can be skipped (a text post needs no visual)
   image provider is connected; nothing is pretended to be generated). Text post: not needed.
 - **Review and approval** – the Phase 2 review bridged to the post's status. Blockers (hook, body, 3,000-character limit, 5 hashtags,
   carousel structure, banned phrases) stop both the review request and the approval. Approval never publishes. An approved or in-review
-  post and its design are locked; reopening withdraws the approval. If the post is reopened in Content Studio instead, the objective's
-  approval is withdrawn the next time it is read.
+  post and its design are locked; reopening withdraws the approval. Reopening or archiving the post in Content Studio withdraws the
+  objective's approval at once. Only a review of the post itself changes the post (see "What a content approval covers" in
+  [OBJECTIVE_WORKFLOWS.md](OBJECTIVE_WORKFLOWS.md)).
 - **Publishing** – readiness checks, a text preview, copy and export (text, Markdown, carousel PDF, page images), planning a date on the
   internal calendar, and a manual publication record (URL and date; future dates are refused). The page says plainly that no LinkedIn
   publishing integration exists.

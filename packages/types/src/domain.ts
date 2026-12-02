@@ -1,6 +1,7 @@
 import type {
   AdAccountStatus,
   AuditAction,
+  ConnectionIssue,
   ConnectionState,
   AuditResourceType,
   IntegrationProvider,
@@ -116,6 +117,15 @@ export interface IntegrationDto {
   accountSync: SyncStateDto;
   accounts: { discovered: number; selected: number };
   lastSyncedAt: IsoDate | null;
+  /** Derived from the stored sync states; no provider call is made to compute it. */
+  health: {
+    issue: ConnectionIssue | null;
+    message: string | null;
+    /** The oldest last-successful performance sync among the selected accounts. */
+    dataAsOf: IsoDate | null;
+    /** A selected account has no performance data newer than the organization's staleness limit. */
+    stale: boolean;
+  };
   createdAt: IsoDate;
 }
 

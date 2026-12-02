@@ -89,7 +89,7 @@ export function InstanceList({ type }: { type: ObjectiveType }) {
                     <span className="mt-1 block text-[11px] text-subtle">{o.progress.requiredCompleted} of {o.progress.requiredTotal} required steps</span>
                   </span>
                   <span className="flex items-center gap-2">
-                    <ObjectiveStatusBadge status={o.status} />
+                    <ObjectiveStatusBadge status={o.status} type={o.type} />
                     <ArrowRight className="hidden size-4 text-subtle transition-transform group-hover:translate-x-0.5 sm:block" aria-hidden />
                   </span>
                 </Link>

@@ -18,8 +18,11 @@ import { ErrorState, LoadingState } from '@/components/ui/states';
 import { ConfirmDialog, dateTimeShort, errorMessage } from '@/features/crm/presentation';
 import { useCollections, useCs, useCsMutation, useItem, useOverview } from './api';
 import { ImageAssets } from './assets';
-import { countWords, HtmlPreview, RichText } from './rich-text';
+import { DriveRecordPanel } from '@/features/drive/uploads';
+import { cleanHtml, countWords, HtmlPreview, RichText } from './rich-text';
 import { ContentNoAccess, ContentStatusBadge, dateShort, EvidenceList, GenerationStatus, GeneratorNotice, Section, textarea, Warning } from './shared';
+import { CopyButton, DownloadText } from '@/components/ui/outputs';
+import { contentOutput, fileName } from '@/components/ui/outputs-text';
 
 type Body = Record<string, unknown>;
 interface Draft {
@@ -223,6 +226,13 @@ function Workspace({ item, embedded }: { item: ContentItemDto; embedded?: Embedd
           <Alert tone="info">This content is {item.status === 'PENDING_REVIEW' ? 'in review' : item.status.toLowerCase()} and read-only.{item.allowed.reopen ? ' Reopen it as a draft to edit.' : ''}</Alert>
         )}
         {item.archivedAt && <Alert tone="warning" title="Archived">Restore it to edit or schedule it.</Alert>}
+        {item.sourceApproval?.objective && !item.archivedAt && (
+          <Alert tone={item.sourceApproval.eligible ? 'info' : 'warning'} title={item.sourceApproval.eligible ? 'Approved for its objective' : 'Not approved for its objective'}>
+            {item.sourceApproval.eligible
+              ? `The objective “${item.sourceApproval.objective.title}” approves this content as it is now.`
+              : `${item.sourceApproval.reason} Approval here in Content Studio does not allow scheduling, recording publication or using it in a campaign.`}
+          </Alert>
+        )}
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
         {item.allowed.generate && item.inputs && <GeneratorNotice compact />}
 
@@ -258,6 +268,7 @@ function Workspace({ item, embedded }: { item: ContentItemDto; embedded?: Embedd
             {!embedded && <ReviewPanel item={item} version={version} dirty={dirty} act={act} busy={post.isPending} />}
             {!embedded && <Lineage item={item} draft={draft} editable={editable} onCollections={(ids) => update({ collectionIds: ids })} />}
             <ImageAssets item={item} />
+            {!embedded && <DriveRecordPanel target={{ contentId: item.id }} />}
             {!embedded && (<Section title="Actions">
               <div className="flex flex-wrap gap-2">
                 {item.allowed.generate && generatorOk && item.inputs && item.type === 'SOCIAL' && (
@@ -539,11 +550,20 @@ function BlogSources({ body }: { body: Body }) {
 }
 
 function Preview({ item, body, title }: { item: ContentItemDto; body: Body; title: string }) {
+  const out = contentOutput(item.type, title, body as Record<string, unknown>, cleanHtml);
+  const outputs = (
+    <div role="group" aria-label="Copy and download" className="mb-3 flex flex-wrap items-center gap-1">
+      <CopyButton text={out.text} label="Copy text" />
+      <DownloadText text={out.text} name={fileName(`${title}.txt`, 'text/plain')} label="Download text" />
+      {out.html && <><CopyButton text={out.html} label="Copy HTML" what="HTML" /><DownloadText text={out.html} name={fileName(`${title}.html`, 'text/html')} type="text/html" label="Download HTML" /></>}
+    </div>
+  );
   if (item.type === 'BLOG') {
     const sections = arr<{ id: string; level: 2 | 3; heading: string; html: string }>(body.sections);
     const html = [str(body.introduction), ...sections.map((s) => `<h${s.level}>${s.heading.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</h${s.level}>${s.html}`), str(body.conclusion)].join('');
     return (
       <Section title="Article preview" description={`Search result: ${str(body.seoTitle) || title} — ${str(body.metaDescription) || 'no meta description'}`}>
+        {outputs}
         <article>
           <h1 className="mb-3 text-xl font-semibold">{title}</h1>
           <HtmlPreview html={html} />
@@ -566,6 +586,7 @@ function Preview({ item, body, title }: { item: ContentItemDto; body: Body; titl
   const scenes = arr<{ timing: string; visual: string; voiceover: string; onScreenText: string }>(body.scenes);
   return (
     <Section title={`${CONTENT_PLATFORM_LABELS[item.platform]} preview`} description="Text preview — visuals are prompts, not generated media.">
+      {outputs}
       <div className="mx-auto max-w-md space-y-3 rounded-xl border border-border p-4 text-sm">
         {slides.length > 0 && (
           <ol className="flex snap-x gap-2 overflow-x-auto pb-2">

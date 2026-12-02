@@ -10,6 +10,18 @@ import { PERMISSIONS as P, type Permission } from '../rbac/permissions';
 export const OBJECTIVE_TYPES = ['REMOTION_VIDEO', 'UGC_VIDEO', 'BLOG', 'META_CAMPAIGN', 'LINKEDIN_CONTENT', 'GOOGLE_ADS'] as const;
 export type ObjectiveType = (typeof OBJECTIVE_TYPES)[number];
 
+/** Objective types that take an uploaded standard operating procedure. */
+export const OBJECTIVE_SOP_TYPES = ['BLOG', 'REMOTION_VIDEO', 'UGC_VIDEO', 'LINKEDIN_CONTENT'] as const;
+export const OBJECTIVE_SOP_LIMITS = { fileBytes: 5 * 1024 * 1024, unpackedBytes: 10 * 1024 * 1024, minChars: 50, chars: 30_000 } as const;
+export interface ObjectiveSopDto {
+  fileName: string;
+  sizeBytes: number;
+  characters: number;
+  uploadedAt: string;
+  /** The text as it was read from the file, which is what the AI is given. */
+  text: string;
+}
+
 export interface ObjectiveTypeDef {
   type: ObjectiveType;
   /** The Phase 1 route slug (/objectives/<slug>). */
@@ -305,6 +317,42 @@ export const OBJECTIVE_STATUS_LABELS: Record<ObjectiveStatus, string> = {
   ARCHIVED: 'Archived',
 };
 
+// ── What "approved" means ────────────────────────────────────────────────────────────────────
+
+export interface ApprovalRequirement {
+  key: 'content' | 'campaign' | 'budget';
+  label: string;
+  /** The deliverable that carries this approval: by kind for content, by the plan step for advertising. */
+  kind?: DeliverableKind;
+  stepId?: string;
+}
+const ADS_REQUIREMENTS: readonly ApprovalRequirement[] = [{ key: 'campaign', label: 'Campaign', stepId: 'builder' }, { key: 'budget', label: 'Budget', stepId: 'budget' }];
+/**
+ * The approvals that must all hold before an objective reads as approved. Anything else a person approves (a strategy, a
+ * script, a step) is recorded, but never makes the objective approved. Approval never publishes, launches or spends.
+ */
+export const OBJECTIVE_APPROVAL_REQUIREMENTS: Record<ObjectiveType, readonly ApprovalRequirement[]> = {
+  BLOG: [{ key: 'content', label: 'Article', kind: 'BLOG_ARTICLE' }],
+  LINKEDIN_CONTENT: [{ key: 'content', label: 'Post', kind: 'POST' }],
+  REMOTION_VIDEO: [{ key: 'content', label: 'Video', kind: 'VIDEO_RENDER' }],
+  UGC_VIDEO: [{ key: 'content', label: 'Video', kind: 'VIDEO_RENDER' }],
+  META_CAMPAIGN: ADS_REQUIREMENTS,
+  GOOGLE_ADS: ADS_REQUIREMENTS,
+};
+/** Workflows from this version on have the linked deliverables the requirements describe; older ones keep their own rules. */
+export const REQUIREMENTS_FROM_VERSION = 2;
+export const meetsRequirement = (r: ApprovalRequirement, d: { kind: string; stepId: string | null }) => (r.kind ? d.kind === r.kind : d.stepId === r.stepId);
+
+export const APPROVAL_READINESS = ['NOT_APPROVED', 'PENDING', 'APPROVED', 'REJECTED', 'OUTDATED'] as const;
+export type ApprovalReadiness = (typeof APPROVAL_READINESS)[number];
+export const APPROVAL_READINESS_LABELS: Record<ApprovalReadiness, string> = { NOT_APPROVED: 'Not approved', PENDING: 'Waiting for review', APPROVED: 'Approved', REJECTED: 'Sent back', OUTDATED: 'Approval outdated' };
+
+/** The status label for one objective type: "approved" always says what was approved. */
+export function objectiveStatusLabel(status: ObjectiveStatus, type?: ObjectiveType): string {
+  if (status !== 'APPROVED' || !type) return OBJECTIVE_STATUS_LABELS[status];
+  return type === 'META_CAMPAIGN' || type === 'GOOGLE_ADS' ? 'Campaign and budget approved' : 'Content approved';
+}
+
 /** Every legal move between statuses (the engine rejects anything else). */
 export const OBJECTIVE_TRANSITIONS: Record<ObjectiveStatus, readonly ObjectiveStatus[]> = {
   DRAFT: ['IN_PROGRESS', 'PAUSED', 'CANCELLED', 'ARCHIVED'],
@@ -363,7 +411,7 @@ export const OBJECTIVE_ACTIVITY_TYPES = [
   'CREATED', 'UPDATED', 'STARTED', 'PAUSED', 'RESUMED', 'COMPLETED', 'CANCELLED', 'ARCHIVED', 'RESTORED', 'REOPENED', 'FAILED',
   'STEP_STARTED', 'STEP_SAVED', 'STEP_COMPLETED', 'STEP_SKIPPED', 'STEP_REOPENED', 'STEP_INVALIDATED', 'STEP_CONFIRMED', 'STEP_FAILED', 'STEP_RETRIED',
   'EVIDENCE_ATTACHED', 'EVIDENCE_REMOVED', 'RESEARCH_LINKED', 'RESEARCH_REFRESHED', 'DELIVERABLE_ADDED', 'DELIVERABLE_REMOVED',
-  'REVIEW_REQUESTED', 'REVIEW_APPROVED', 'REVIEW_REJECTED', 'REVIEW_WITHDRAWN',
+  'REVIEW_REQUESTED', 'REVIEW_APPROVED', 'REVIEW_REJECTED', 'REVIEW_WITHDRAWN', 'APPROVAL_INVALIDATED',
 ] as const;
 export type ObjectiveActivityType = (typeof OBJECTIVE_ACTIVITY_TYPES)[number];
 

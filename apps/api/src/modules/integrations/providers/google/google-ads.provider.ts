@@ -22,7 +22,6 @@ export interface GoogleAdsProviderConfig {
   clientId: string;
   clientSecret: string;
   redirectUri: string;
-  developerToken: string;
   apiVersion: string;
 }
 
@@ -186,7 +185,7 @@ export class GoogleAdsProvider implements AdvertisingProvider {
 
   constructor(config: GoogleAdsProviderConfig, fetchImpl: FetchLike = fetch) {
     this.oauth = new GoogleOAuthClient(config, fetchImpl);
-    this.ads = new GoogleAdsClient({ developerToken: config.developerToken, apiVersion: config.apiVersion }, fetchImpl);
+    this.ads = new GoogleAdsClient({ apiVersion: config.apiVersion }, fetchImpl);
     this.reporter = new GoogleAdsReporter(this.ads, config.apiVersion);
     this.writer = new GoogleCampaignWriter(this.ads);
   }

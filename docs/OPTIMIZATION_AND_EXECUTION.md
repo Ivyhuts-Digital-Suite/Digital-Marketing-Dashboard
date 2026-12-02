@@ -118,5 +118,5 @@ dailyBudget?, reason?, source?}` · `POST /actions/:id/approve` `{version, ackno
 
 Provider writes were tested **only against simulated Google Ads and Meta backends** (request
 shapes, dry runs, rejections, timeouts, lost responses, reconciliation). No live campaign was
-changed. Live verification requires a Google Ads developer token with write access to a test
+changed. Live verification requires Google Ads API access with write access to a test
 account and, for Meta, an app with `ads_management` approved.

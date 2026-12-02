@@ -14,8 +14,10 @@ import { FreshnessBadge, KindBadge } from '@/features/research/badges';
 import type { StepSurfaceProps } from '@/features/objectives/instances/step-surfaces';
 import { useBlogQuery, type OpportunityDto } from './api';
 import { arr, Panel, rec, str, TEXTAREA, useBlogRun } from './ui';
+import { ReadFirst, readable, type SummaryRows } from '@/features/objectives/recommended';
+import { targetLabel, type TargetedPlace } from '@mp/shared';
 
-const placeOf = (o: { country?: string | null; city?: string | null; university?: string | null }) => [o.university, o.city, o.country].filter(Boolean).join(', ');
+const placeOf = (o: TargetedPlace) => targetLabel(o);
 
 // ── Opportunity ─────────────────────────────────────────────────────────────
 
@@ -205,7 +207,7 @@ export function StrategySurface({ objective, step, editable, saveOutput }: StepS
         <Panel title="No strategy yet" description="The strategy turns your research into a plan for the article.">
           <div className="flex flex-wrap items-center gap-2">
             {editable && <Button size="sm" disabled={busy || !opp.id} loading={busy} onClick={() => void run({ path: `/${objective.id}/strategy/generate`, method: 'POST' }, 'Strategy requested')}><Sparkles className="size-3.5" aria-hidden />Generate from research</Button>}
-            {editable && <Button size="sm" variant="secondary" disabled={!opp.id} onClick={() => void saveOutput({ ...step.output, strategy: seed() })}>Write it myself</Button>}
+            {editable && <Button size="sm" variant="secondary" disabled={!opp.id} onClick={() => { const start = seed(); void saveOutput({ ...step.output, strategy: start }); setDraft(start); }}>Write it myself</Button>}
             {!opp.id && <span className="text-xs text-muted">Select an opportunity first.</span>}
           </div>
           {meta.status === 'FAILED' && <Alert tone="danger" title="The last attempt failed" className="mt-3">{meta.error ?? 'The strategy could not be generated.'}</Alert>}
@@ -215,6 +217,11 @@ export function StrategySurface({ objective, step, editable, saveOutput }: StepS
 
       {hasStrategy && (
         <>
+          {!draft ? (
+            <ReadFirst title="Strategy" description={strategy.source === 'ai' ? 'Recommended by AI from your research. Edit anything that is wrong.' : 'Saved by a person.'} canEdit={editable} onEdit={() => setDraft({ ...strategy })}
+              action={<Button size="sm" variant="ghost" disabled={busy || pending} onClick={() => void run({ path: `/${objective.id}/strategy/generate`, method: 'POST' }, 'Strategy requested')}><Sparkles className="size-3.5" aria-hidden />Regenerate</Button>}
+              rows={([['Objective', readable(strategy.objective)], ['Primary keyword', readable(strategy.primaryKeyword)], ['Search intent', readable(strategy.searchIntent)], ['Secondary keywords', readable(strategy.secondaryKeywords)], ['Angle', readable(strategy.angle)], ['Differentiation', readable(strategy.differentiation)], ['Call to action', readable(strategy.ctaStrategy)], ['Tone', readable(strategy.tone)], ['Length (words)', readable(strategy.lengthWords)], ['Structure', readable(strategy.structure)], ['SEO strategy', readable(strategy.seoStrategy)], ['Internal linking ideas', readable(strategy.internalLinkIdeas)]] as SummaryRows)} />
+          ) : (
           <Panel
             title="Strategy"
             description={strategy.source === 'ai' ? `Generated${meta.at ? ` ${new Date(meta.at).toLocaleString()}` : ''}${meta.provider ? ` by ${meta.provider}` : ''}. Edit anything that is wrong.` : strategy.source === 'ai-edited' ? 'Generated and edited by a person.' : 'Written by hand.'}
@@ -254,6 +261,8 @@ export function StrategySurface({ objective, step, editable, saveOutput }: StepS
               </div>
             )}
           </Panel>
+          )}
+
 
           <Panel title="Evidence behind the strategy" description="Only sources and findings from this objective’s research are cited.">
             {arr<{ kind: string; label: string; url: string | null }>(strategy.evidence).length ? (

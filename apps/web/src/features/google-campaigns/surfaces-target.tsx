@@ -10,7 +10,7 @@ import { downloadFile } from '@/features/linkedin/ui';
 import type { StepSurfaceProps } from '@/features/objectives/instances/step-surfaces';
 import { useWorkspace } from '@/lib/session';
 import type { WorkspaceDto } from './api';
-import { clean, draftActions, grid, ListField, money, newId, options, Panel, PartChecks, Proposals, TEXTAREA, useDraft, useGoogleRun, Versions, WithPlan } from './ui';
+import { clean, draftActions, grid, ListField, money, newId, options, Panel, PartChecks, PlanCard, Proposals, TEXTAREA, useDraft, useGoogleRun, useRecommendations, Versions, WithPlan } from './ui';
 
 // ── Ad groups and negative keywords ──────────────────────────────────────────
 
@@ -40,6 +40,7 @@ function GroupingEditor({ id, w, editable }: { id: string; w: WorkspaceDto; edit
     }
     set({ groups: [...g.groups, ...[...buckets].map(([name, ids]) => ({ ...blankGroup(name.slice(0, 120), ids), intent: keywords.find((k) => k.id === ids[0])!.intent }))].slice(0, GOOGLE_LIMITS.adGroups) });
   };
+  const recommendations = useRecommendations(id);
   const addNegative = () => {
     const text = neg.text.trim();
     const problem = keywordProblem(text, true) ?? (neg.level === 'AD_GROUP' && !neg.groupKey ? 'Choose the ad group.' : null);
@@ -57,6 +58,18 @@ function GroupingEditor({ id, w, editable }: { id: string; w: WorkspaceDto; edit
       </li>
     );
   };
+  if (!d.dirty) {
+    return (
+      <>
+        <PlanCard title="Ad groups" saved={w.grouping} recommendation={recommendations.data?.grouping} canEdit={canEdit} busy={busy || d.busy} onAccept={(v) => void d.accept(v)} onEdit={(v) => d.setDraft(structuredClone(v))}
+          rows={(v) => [...v.groups.map((x): [string, string] => [x.name || x.key, x.keywordIds.map((k) => byId.get(k)?.text).filter(Boolean).join(', ') || 'No keywords']), ['Negative keywords', v.negatives.map((n) => n.text).join(', ') || 'None']]} />
+        {canEdit && w.grouping && <Button size="sm" disabled={busy || !w.canUseAi || !keywords.length} onClick={() => void run({ path: `/${id}/negatives/ideas`, method: 'POST' })}><Sparkles className="size-3.5" aria-hidden />Suggest negatives</Button>}
+        <Proposals objectiveId={id} kind="negatives" version={w.grouping?.version ?? 0} canEdit={canEdit} dirty={false} render={(i) => <><span className="font-medium">{i.text}</span> <span className="text-xs text-muted">{GOOGLE_MATCH_TYPES[i.matchType as 'BROAD']} · {i.reason}</span></>} />
+        <PartChecks title="Grouping and negative checks" checks={w.checks} areas={['GROUPING']} />
+        <Versions objectiveId={id} part="grouping" data={w.grouping} canEdit={canEdit} dirty={false} />
+      </>
+    );
+  }
   return (
     <>
       {keywords.length === 0 && <Alert tone="info">Save keywords in the keyword research step first.</Alert>}
@@ -133,6 +146,17 @@ function AudienceEditor({ id, w, editable }: { id: string; w: WorkspaceDto; edit
   const loc = (i: number, p: Partial<GoogleAudience['locations'][number]>) => set({ locations: a.locations.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const seg = (i: number, p: Partial<GoogleAudience['segments'][number]>) => set({ segments: a.segments.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const toggle = (list: string[], v: string, on: boolean) => (on ? [...list, v] : list.filter((x) => x !== v));
+  const recommendations = useRecommendations(id);
+  if (!d.dirty) {
+    return (
+      <>
+        <PlanCard title="Audience and geography" saved={w.audience} recommendation={recommendations.data?.audience} canEdit={canEdit} busy={d.busy} complete={(v) => v.locations.length > 0} onAccept={(v) => void d.accept(v)} onEdit={(v) => d.setDraft(structuredClone(v))}
+          rows={(v) => [['Locations', v.locations.map((l) => (l.excluded ? `not ${l.value}` : l.value)).join(', ')], ['Who counts', GOOGLE_PRESENCE[v.presence]], ['Languages', v.languages.join(', ')], ['Audience references', v.segments.map((x) => x.label).join(', ') || 'None'], ['Funnel stage', GOOGLE_FUNNEL_STAGES[v.funnelStage]]]} />
+        <PartChecks title="Targeting and policy checks" checks={w.checks} areas={['AUDIENCE', 'POLICY']} />
+        <Versions objectiveId={id} part="audience" data={w.audience} canEdit={canEdit} dirty={false} />
+      </>
+    );
+  }
   return (
     <>
       <Panel title={w.audience ? `Audience and geography · version ${w.audience.version}` : 'Audience and geography'} description="Proposed targeting. Nothing here is verified against your Google Ads account." action={draftActions(d, canEdit)}>
@@ -191,22 +215,30 @@ export function AudienceSurface(p: StepSurfaceProps) {
 
 // ── Budget and forecast ──────────────────────────────────────────────────────
 
-const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
-
 function BudgetEditor({ id, w, editable }: { id: string; w: WorkspaceDto; editable: boolean }) {
   const canEdit = editable && w.editable;
-  const empty = (): GoogleBudget => ({
-    currency: w.accounts.find((a) => a.currency)?.currency ?? 'EUR', budgetType: 'DAILY', amount: 0, startDate: inDays(14), endDate: inDays(27),
-    allocations: w.grouping?.value.groups.length ? w.grouping.value.groups.slice(0, 20).map((g, i, all) => ({ key: g.key, name: g.name, sharePct: i === 0 ? 100 - Math.floor(100 / all.length) * (all.length - 1) : Math.floor(100 / all.length) })) : [{ key: 'all', name: 'Whole campaign', sharePct: 100 }],
-    scenarios: [], rationale: '', assumptions: [], risks: [], assumedMetrics: { cpc: null, ctrPct: null, conversionRatePct: null },
-  });
   const d = useDraft<GoogleBudget | null>(id, w.budget, null, 'budget', 'budget', 'Budget', (b) => b && { ...b, currency: b.currency.toUpperCase(), assumptions: clean(b.assumptions), risks: clean(b.risks) });
   const form = d.value;
-  if (!form) {
+  const recommendations = useRecommendations(id);
+  if (!d.dirty || !form) {
+    const saved = w.budget ? w.budgetSummary : null;
     return (
-      <Panel title="Plan the budget" description="Nothing is spent from here. The budget is approved separately and entered in Google Ads by hand.">
-        {canEdit ? <Button size="sm" onClick={() => d.setDraft(empty())}><Plus className="size-3.5" aria-hidden />Start a budget plan</Button> : <p className="text-sm text-muted">No budget has been planned.</p>}
-      </Panel>
+      <>
+        <PlanCard title="Budget" saved={w.budget} recommendation={recommendations.data?.budget} canEdit={canEdit} busy={d.busy} complete={(v) => v.amount > 0} onAccept={(v) => void d.accept(v)} onEdit={(v) => d.setDraft(structuredClone(v))}
+          rows={(v) => [
+            [v.budgetType === 'DAILY' ? 'Average per day' : 'Campaign total', v.amount ? money(Math.round(v.amount * 100), v.currency) : 'To be entered'], ['Dates', `${v.startDate} to ${v.endDate}`],
+            ['Planned split', v.allocations.map((a) => `${a.name} ${a.sharePct}%`).join(', ')], ['Other amounts to compare', v.scenarios.map((x) => `${x.name}: ${money(Math.round(x.amount * 100), v.currency)} a day`).join(', ') || 'None'],
+            ['Rationale', v.rationale], ['Risks', v.risks.join(' ')],
+            ...(saved && w.budget?.value === v ? ([['Total planned spend', `${money(saved.totalMinor, v.currency)} over ${saved.days ?? '—'} days`]] as Array<[string, string]>) : []),
+          ]} />
+        {w.budget && w.forecast && (
+          <Panel title="Forecast">
+            <ul className="space-y-1 text-sm">{w.forecast.map((l) => <li key={l.metric}><span className="font-medium">{l.label}:</span> {l.available ? `about ${l.value!.toLocaleString()}` : 'cannot be calculated'}<span className="block text-xs text-muted">{l.basis}</span></li>)}</ul>
+          </Panel>
+        )}
+        <PartChecks title="Budget checks" checks={w.checks} areas={['BUDGET']} />
+        <Versions objectiveId={id} part="budget" data={w.budget} canEdit={canEdit} dirty={false} />
+      </>
     );
   }
   const set = (p: Partial<GoogleBudget>) => d.setDraft({ ...form, ...p });

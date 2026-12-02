@@ -16,11 +16,13 @@ import { setMediaProbe } from '../src/modules/remotion/ugc.service';
 import { AuditLogModel, CompetitorAdModel, CompetitorModel, ContentItemModel, ResearchSessionModel, UgcFootageModel, VideoAiSuggestionModel, VideoOpportunityModel, VideoProjectModel } from '../src/models';
 import { FakeFetch, json } from './fakes/fake-fetch';
 import { failObjectiveWrite, holdObjectiveWrite } from './fakes/hold-write';
+import { describeApprovalIntegrity } from './fakes/approval-integrity';
 import { describeStrategyCompletion } from './fakes/strategy-completion';
 import { createAiModule } from '../src/modules/ai/ai.routes';
 import { AiTaskModel } from '../src/modules/ai/models/runtime.models';
 import { describeVersionOneAttach } from './fakes/version-one-attach';
 import { TEST_TOKEN_KEY, addMember, buildApp, createOrganization, registerUser, testConfig, useTestDatabase, type TestUser } from './helpers';
+import { sendToDrive } from './fakes/drive-eligibility';
 
 /**
  * Phase 6: the UGC video objective. External services are mocked (fake search, fake Ivyhuts HTTP, the deterministic AI test
@@ -135,7 +137,7 @@ const waitProject = async (u: TestUser, id: string, ok: (p: any) => boolean) => 
   return p;
 };
 
-const TARGET = { countries: ['Germany'], cities: ['Berlin'], universities: [], intake: 'September' };
+const TARGET = { runLocations: ['India'], aboutLocations: ['Germany', 'Berlin'], intake: 'September' };
 async function newObjective(user = analyst, pick = 0) {
   const gen = await as(user).post('/ugc/opportunities/generate', TARGET);
   expect(gen.status, JSON.stringify(gen.body)).toBe(201);
@@ -260,7 +262,7 @@ beforeEach(() => {
 describe('opportunity discovery', () => {
   it('generates UGC opportunities with creator type, message, hook and CTA, marks unavailable data and invents no metrics', async () => {
     useSearch(false);
-    const res = await as(analyst).post('/ugc/opportunities/generate', { countries: ['Germany'], cities: ['Munich'], universities: [] });
+    const res = await as(analyst).post('/ugc/opportunities/generate', { runLocations: ['India'], aboutLocations: ['Germany', 'Munich'] });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const items = res.body.data.items as any[];
     expect(items.length).toBeGreaterThan(6);
@@ -307,7 +309,7 @@ describe('opportunity discovery', () => {
     expect((await as(analyst).post(`/ugc/opportunities/${second.id}/attach`, { objectiveId: other.id })).status).toBe(200);
     const wrong = (await as(analyst).post('/objectives', { type: 'REMOTION_VIDEO', title: 'Not UGC' })).body.data.objective;
     expect((await as(analyst).post(`/ugc/opportunities/${second.id}/attach`, { objectiveId: wrong.id })).status).toBeGreaterThanOrEqual(400);
-    expect((await as(analyst).post('/ugc/opportunities/generate', { countries: [] })).status).toBe(400);
+    expect((await as(analyst).post('/ugc/opportunities/generate', { runLocations: [] })).status).toBe(400);
   });
 });
 
@@ -936,7 +938,7 @@ describe('security', () => {
     const u = await registerUser(strictApp, 'Limit Owner');
     const org = (await createOrganization(u, 'Limit Org')).id;
     const gen: number[] = [];
-    for (let i = 0; i < 14; i += 1) gen.push((await u.agent.post('/api/v1/ugc/opportunities/generate').set(ORGANIZATION_HEADER, org).send({ countries: ['Germany'] })).status);
+    for (let i = 0; i < 14; i += 1) gen.push((await u.agent.post('/api/v1/ugc/opportunities/generate').set(ORGANIZATION_HEADER, org).send({ runLocations: ['India'], aboutLocations: ['Germany'] })).status);
     expect(gen.slice(0, 12).every((s) => s === 201)).toBe(true);
     expect(gen.slice(12)).toContain(429);
     const up: number[] = [];
@@ -999,4 +1001,147 @@ describeVersionOneAttach({
   patch: (path, body) => as(manager).patch(path, body),
   get: (path) => as(manager).get(path),
   opportunity: async () => (await as(manager).post('/ugc/opportunities/generate', TARGET)).body.data.items[0],
+});
+
+describeApprovalIntegrity({
+  noun: 'video',
+  base: 'ugc',
+  kind: 'VIDEO_RENDER',
+  pending: 'IN_REVIEW',
+  editable: 'RENDERED',
+  orgId: () => orgId,
+  otherOrg: () => otherOrg,
+  users: () => ({ analyst, manager, viewer, outsider }),
+  as: (u, org) => as(u, org),
+  ready: () => withRender(),
+  artifactStatus: async (id) => (await project(analyst, id)).status,
+  studio: async (id, action) => {
+    const p = await project(analyst, id);
+    const r = await as(action === 'submit' ? analyst : manager).post(`/video/projects/${p.id}/review`, { action: action === 'submit' ? 'submit' : 'request_changes', note: 'From Video production', checklist: [], version: p.version });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  },
+  prepareDecision: async (id) => {
+    const items: string[] = ((await project(manager, id)).qaChecklist ?? []).flatMap((g: any) => g.items);
+    expect((await as(manager).post(`/ugc/${id}/review/checklist`, { items })).status).toBe(200);
+  },
+  revise: async (id) => {
+    // Rendered again from Video production, which works while the objective's request is still open.
+    const p = await project(analyst, id);
+    const r = await as(analyst).post(`/video/projects/${p.id}/render`, {});
+    expect(r.status, JSON.stringify(r.body)).toBe(202);
+    await waitProject(analyst, id, (x) => x.status === 'RENDERED');
+  },
+  publish: async (id) => as(manager).post(`/ugc/${id}/publishing/publication`, { destination: 'INSTAGRAM_REELS', url: 'https://example.com/published', version: (await project(manager, id)).version }),
+  outside: [],
+  reset: () => clearRenders(),
+  studioApprove: async (id) => {
+    const p = await project(manager, id);
+    const items: string[] = (p.qaChecklist ?? []).flatMap((g: any) => g.items);
+    const r = await as(manager).post(`/video/projects/${p.id}/review`, { action: 'approve', checklist: items.length ? items : ['watched', 'facts', 'brand'], version: p.version });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  },
+  // The video project and its one Content Library entry stand for the same video.
+  records: async (id) => {
+    const filter = { organizationId: oid(), 'objectiveLink.objectiveId': new Types.ObjectId(id) };
+    return [...(await VideoProjectModel.find(filter).lean()), ...(await ContentItemModel.find(filter).lean())];
+  },
+  drift: async (id) => {
+    await VideoProjectModel.updateOne({ organizationId: oid(), 'objectiveLink.objectiveId': new Types.ObjectId(id) }, { $set: { status: 'RENDERED' } });
+  },
+});
+
+/** Earlier tests' renders count toward the organization's monthly limit; each approval test starts from none. */
+const clearRenders = () => VideoProjectModel.updateMany({ organizationId: oid() }, { $set: { renders: [] } });
+
+describe('the approval is bound to the reviewed render', () => {
+  beforeEach(async () => {
+    await clearRenders();
+  });
+  const requestReview = (id: string) => as(analyst).post(`/ugc/${id}/review/request`, {});
+  const prep = (id: string, renderIndex: number | null) => as(analyst).put(`/ugc/${id}/publishing/prep`, { destination: 'INSTAGRAM_REELS', caption: 'Start early.', description: '', cta: 'Explore student accommodation with IVYHUTS.', hashtags: [], thumbnailAssetId: null, scheduledDate: null, renderIndex });
+  const record = async (id: string) => as(manager).post(`/ugc/${id}/publishing/publication`, { destination: 'INSTAGRAM_REELS', url: 'https://example.com/v', version: (await project(manager, id)).version });
+  const items = (p: any): string[] => (p.qaChecklist ?? []).flatMap((g: any) => g.items);
+
+  it('refuses to submit or approve a video whose content changed after the render', async () => {
+    const o = await withRender();
+    await VideoProjectModel.updateOne({ organizationId: oid(), 'objectiveLink.objectiveId': new Types.ObjectId(o.id) }, { $set: { 'ugc.clipsUpdatedAt': new Date(Date.now() + 1000) } });
+    const r = await requestReview(o.id);
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(r.body.error.message).toMatch(/changed after this video was rendered/);
+    // The same rule applies when it was submitted from Video production and reviewed through the generic endpoint.
+    const p = await project(analyst, o.id);
+    expect((await as(analyst).post(`/video/projects/${p.id}/review`, { action: 'submit', checklist: [], version: p.version })).status).toBe(200);
+    const deliverableId = (await objective(analyst, o.id)).deliverables.find((d: any) => d.kind === 'VIDEO_RENDER').id;
+    expect((await as(analyst).post(`/objectives/${o.id}/reviews`, { kind: 'DELIVERABLE', deliverableId })).status).toBe(201);
+    await as(manager).post(`/ugc/${o.id}/review/checklist`, { items: items(p) });
+    const rid = (await objective(manager, o.id)).reviews.find((x: any) => x.status === 'PENDING').id;
+    const dec = await as(manager).post(`/objectives/${o.id}/reviews/${rid}/decision`, { decision: 'APPROVE' });
+    expect(dec.status, JSON.stringify(dec.body)).toBe(409);
+    expect((await project(analyst, o.id)).status).toBe('IN_REVIEW');
+  });
+
+  it('publishes only the render that was reviewed', async () => {
+    const o = await withRender();
+    const p = await project(analyst, o.id);
+    expect((await as(analyst).post(`/ugc/${o.id}/production/render`, { version: p.version })).status).toBe(202);
+    await waitProject(analyst, o.id, (x) => x.status === 'RENDERED');
+    expect((await prep(o.id, 0)).status).toBe(200);
+    expect((await requestReview(o.id)).status).toBe(200);
+    expect((await approve(o)).status).toBe(200);
+    expect(step(await objective(analyst, o.id), 'review').output.approval).toMatchObject({ renderIndex: 1 });
+    // The older render chosen before the review is not covered by the approval.
+    const refused = await record(o.id);
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect((await as(analyst).get(`/ugc/${o.id}/publishing`)).body.data.checks.find((c: any) => c.id === 'render').ok).toBe(false);
+    expect((await prep(o.id, 0)).status).toBe(409);
+    expect((await prep(o.id, 1)).status).toBe(200);
+    const done = await record(o.id);
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+  });
+
+  it('does not count an approval given only in Video production as the objective approval', async () => {
+    const o = await inReview();
+    const p = await project(manager, o.id);
+    const checklist = items(p).length ? items(p) : ['watched', 'facts', 'brand'];
+    const direct = await as(manager).post(`/video/projects/${p.id}/review`, { action: 'approve', checklist, version: p.version });
+    expect(direct.status, JSON.stringify(direct.body)).toBe(200);
+    expect((await objective(analyst, o.id)).deliverables.find((d: any) => d.kind === 'VIDEO_RENDER').approval).toBe('PENDING');
+    expect((await record(o.id)).status).toBe(409);
+  });
+});
+
+describe('Google Drive copies', () => {
+  it('copies the approved UGC render only, never footage or intermediates', async () => {
+    await VideoProjectModel.updateMany({ organizationId: oid() }, { $set: { renders: [] } });
+    const o = await inReview();
+    expect(await sendToDrive(ctx, orgId, o.id)).toMatchObject({ queued: 0, paths: [], approvalsUnchanged: true });
+    const items: string[] = ((await project(manager, o.id)).qaChecklist ?? []).flatMap((g: any) => g.items);
+    await as(manager).post(`/ugc/${o.id}/review/checklist`, { items });
+    const rid = (await objective(analyst, o.id)).reviews[0].id;
+    expect((await as(manager).post(`/objectives/${o.id}/reviews/${rid}/decision`, { decision: 'APPROVE' })).status).toBe(200);
+    const sent = await sendToDrive(ctx, orgId, o.id);
+    expect(sent).toMatchObject({ failedFirst: 1, statuses: ['UPLOADED'], approvalsUnchanged: true });
+    expect(sent.paths.map((p) => p.split('/').pop())).toEqual(['final-video.mp4']);
+    expect(sent.paths[0]).toMatch(/^Pulse Grow\/Videos\/UGC\//);
+  });
+});
+
+describe('ideas about all listings', () => {
+  it('treats an empty second location as all Ivyhuts listings, and keeps where the output runs separate', async () => {
+    const gen = await as(analyst).post('/ugc/opportunities/generate', { runLocations: ['India'] });
+    expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+    const items = gen.body.data.items as any[];
+    expect(items.length).toBeGreaterThan(0);
+    for (const o of items) expect(o).toMatchObject({ allListings: true, country: null, city: null, university: null, runIn: [{ type: 'COUNTRY', value: 'India' }] });
+    expect(items.map((o) => o.title).join(' ')).not.toMatch(/\{place\}|undefined|null/);
+    const idea = items.find((o) => !o.source || o.source.kind === 'THEME')!;
+    const created = await as(analyst).post(`/ugc/opportunities/${idea.id}/objective`);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const research = await as(analyst).post(`/ugc/${created.body.data.objective.id}/research`);
+    expect(research.status, JSON.stringify(research.body)).toBeLessThan(300);
+    const types = (research.body.data.started as any[]).map((x) => x.type);
+    expect(types.length).toBeGreaterThan(0);
+    // There is no single place to research.
+    expect(types.filter((t) => ['COUNTRY', 'CITY', 'UNIVERSITY_MARKET'].includes(t))).toEqual([]);
+  });
 });

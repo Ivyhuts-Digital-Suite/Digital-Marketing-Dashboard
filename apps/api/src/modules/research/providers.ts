@@ -6,6 +6,13 @@ import { CompetitorModel, type Competitor } from '../intelligence/models';
 import { CompetitorAccess } from './competitor-access';
 import { IvyhutsInsightClient } from './ivyhuts-insight';
 import type { ResearchSession } from './models';
+import { CONFIRMED_DISCOVERY } from '../intelligence/confirmed';
+import { INSIGHT_CAVEAT, INSIGHT_DATASET_LABELS, INSIGHT_PRICE_CAVEAT, provenanceNote, type InsightProvenance } from '@mp/shared';
+import { InsightQueryService } from '../ivyhuts-insight/query.service';
+import { FLOW_CAVEAT, FLOW_SOURCE, INCOME_SOURCE } from '@mp/shared';
+import type { SourceMarketService } from '../market-flows/flows.service';
+import { countryId, type InsightMarket } from '../ivyhuts-insight/query.service';
+import { sourceMarkets } from '../ivyhuts-insight/source-markets';
 
 /**
  * Research providers. A query asks for a CAPABILITY; the registry picks among the providers that
@@ -26,6 +33,7 @@ export interface SourceInput {
   excerpt: string | null;
   reliability: { tier: ReliabilityTier; note: string };
   flagged: boolean;
+  provenance?: InsightProvenance[];
 }
 
 export interface FindingInput {
@@ -171,6 +179,69 @@ class IvyhutsInsightProvider implements ResearchProvider {
   }
 }
 
+// ── Synchronized Ivyhuts Insight data ─────────────────────────────────────────────────────────
+
+class InsightMarketProvider implements ResearchProvider {
+  readonly id = 'ivyhuts-insight-api';
+  readonly label = 'Ivyhuts Insight';
+  readonly capabilities = ['insight_market'] as const;
+  readonly cost = 'free' as const;
+  readonly reliability = 0.95;
+  private readonly query = new InsightQueryService();
+  constructor(private readonly flows: SourceMarketService) {}
+
+  /** The typical intakes of the destination, and where its students come from. */
+  private async timing(market: InsightMarket, country: string | null): Promise<ProviderOutput> {
+    const none = { sources: [], findings: [], resultCount: 0 };
+    if (!country) return none;
+    const sources: SourceInput[] = [];
+    const findings: FindingInput[] = [];
+    const rows = market.intakeRecords().filter((r) => countryId(r.country) === countryId(country));
+    if (rows.length) {
+      const first = rows[0]!;
+      const provenance = rows.map((r) => market.provenance(r));
+      sources.push({ key: `insight:intake-dates:${country}`, url: null, title: 'Ivyhuts Insight: Intake dates', publisher: 'Ivyhuts Insight', publishedAt: provenance[0]!.sourceCapturedAt, type: 'FIRST_PARTY', flagged: false, provenance, excerpt: 'Typical months only; no years, dates or deadlines.', reliability: { tier: 'first_party', note: first.data.status === 'placeholder' ? 'Typical windows that Insight has not yet verified.' : 'Typical windows kept in Insight.' } });
+      findings.push({ kind: 'OBSERVATION', text: `Typical intakes in ${first.country}: ${rows.map((r) => `${String(r.data.intakeName)} (starts in month ${(r.data.startMonths as number[] | null)?.join(' or ') ?? 'unknown'}; applications typically in months ${(r.data.applicationMonths as number[] | null)?.join(', ') ?? 'unknown'})`).join('; ')}. These are unverified typical windows, not dates.`, confidence: 'LOW', sourceKeys: [`insight:intake-dates:${country}`], basis: 'Ivyhuts Insight intake calendar' });
+    }
+    const m = await this.flows.markets(country);
+    const top = m.markets.slice(0, 8);
+    if (top.length) {
+      sources.push({ key: `flows:${m.destinationCode}`, url: 'https://databrowser.uis.unesco.org/', title: FLOW_SOURCE, publisher: 'UNESCO', publishedAt: null, type: 'FIRST_PARTY', flagged: false, excerpt: `Reference year ${m.studentYear}. ${FLOW_CAVEAT}`, reliability: { tier: 'public_record', note: 'Official international statistics.' } });
+      findings.push({ kind: 'PROVIDER_METRIC', text: `Largest sources of international students in ${country} (${m.studentYear}): ${top.map((x) => `${x.country} ${x.students.toLocaleString('en')}`).join(', ')}. Recommended by income per person: ${m.markets.filter((x) => x.recommended).map((x) => x.country).join(' and ') || 'none'}.`, confidence: 'MEDIUM', sourceKeys: [`flows:${m.destinationCode}`], basis: `${FLOW_SOURCE}; ${INCOME_SOURCE}. ${FLOW_CAVEAT}` });
+    }
+    return { sources, findings, resultCount: findings.length };
+  }
+
+  async availability(org: Types.ObjectId): Promise<Availability> {
+    const reason = await this.query.unavailableReason(org);
+    return { available: !reason, reason };
+  }
+
+  /** Reads only what bears on the place asked about, from the copy already stored. */
+  async run(req: QueryRequest): Promise<ProviderOutput> {
+    const market = await this.query.market(req.org);
+    if (!market) return { sources: [], findings: [], resultCount: 0 };
+    const c = req.context;
+    const facts = market.forPlace({ scope: c.university ? 'university' : c.city ? 'city' : c.country ? 'country' : 'all', country: c.country ?? null, city: c.city ?? null });
+    const sources = new Map<string, SourceInput>();
+    const findings: FindingInput[] = facts.map((f) => {
+      const p = f.provenance;
+      const key = `insight:${p.dataset}:${c.country ?? ''}:${c.city ?? ''}`;
+      const source = sources.get(key) ?? {
+        key, url: null, title: `Ivyhuts Insight: ${INSIGHT_DATASET_LABELS[p.dataset]}`, publisher: p.provider, publishedAt: p.sourceCapturedAt, type: 'FIRST_PARTY' as const, flagged: false, provenance: [],
+        excerpt: `Source captured ${p.sourceCapturedAt?.slice(0, 10) ?? 'on an unstated date'}; copied ${p.syncedAt.slice(0, 10)}${p.stale ? '; stale when used' : ''}. ${INSIGHT_CAVEAT}`,
+        reliability: { tier: 'first_party' as const, note: p.stale ? 'Your own Ivyhuts Insight data, stale when it was used.' : 'Your own Ivyhuts Insight data.' },
+      };
+      source.provenance = [...(source.provenance ?? []), p];
+      sources.set(key, source);
+      return { kind: 'PROVIDER_METRIC' as const, text: `${f.text}${p.stale ? ' (stale data)' : ''}`, confidence: p.stale ? ('LOW' as const) : ('MEDIUM' as const), sourceKeys: [key], ...(f.metric && { metric: f.metric }), basis: `${provenanceNote(p)}, dataset ${p.dataset}. ${INSIGHT_CAVEAT}` };
+    });
+    if (findings.length) findings.push({ kind: 'OBSERVATION', text: `About the Ivyhuts Insight figures: ${INSIGHT_CAVEAT} ${INSIGHT_PRICE_CAVEAT} Ivyhuts Insight holds no intake dates or student intake statistics.`, confidence: 'HIGH', sourceKeys: [...sources.keys()], basis: 'The definitions of the source data' });
+    const timing = await this.timing(market, c.country ?? null);
+    return { sources: [...sources.values(), ...timing.sources], findings: [...findings, ...timing.findings], resultCount: facts.length + timing.resultCount };
+  }
+}
+
 // ── Competitor Intelligence ──────────────────────────────────────────────────────────────────
 
 class CompetitorDataProvider implements ResearchProvider {
@@ -182,13 +253,13 @@ class CompetitorDataProvider implements ResearchProvider {
   constructor(private readonly access: CompetitorAccess) {}
 
   async availability(org: Types.ObjectId): Promise<Availability> {
-    const n = await CompetitorModel.countDocuments({ organizationId: org, discoveryStatus: 'CONFIRMED', status: 'TRACKED' });
+    const n = await CompetitorModel.countDocuments({ organizationId: org, discoveryStatus: CONFIRMED_DISCOVERY, status: 'TRACKED' });
     return n > 0 ? { available: true, reason: null } : { available: false, reason: 'No confirmed competitors yet. Add and confirm competitors under Competitor Intelligence.' };
   }
 
   private async selected(req: QueryRequest): Promise<Competitor[]> {
     const ids = req.context.competitorIds.map((i) => new Types.ObjectId(i));
-    const filter = { organizationId: req.org, discoveryStatus: 'CONFIRMED' as const, status: 'TRACKED' as const, ...(ids.length && { _id: { $in: ids } }) };
+    const filter = { organizationId: req.org, discoveryStatus: CONFIRMED_DISCOVERY, status: 'TRACKED' as const, ...(ids.length && { _id: { $in: ids } }) };
     return CompetitorModel.find(filter).sort({ name: 1 }).limit(ids.length ? 10 : 5).lean<Competitor[]>();
   }
 
@@ -263,7 +334,7 @@ export class ResearchProviderRegistry {
   constructor(ctx: AppContext, extra: ResearchProvider[] = []) {
     this.insight = new IvyhutsInsightClient(ctx);
     this.competitors = new CompetitorAccess();
-    this.providers = [new WebSearchProvider(ctx), new IvyhutsInsightProvider(this.insight), new CompetitorDataProvider(this.competitors), ...extra];
+    this.providers = [new WebSearchProvider(ctx), new IvyhutsInsightProvider(this.insight), new InsightMarketProvider(sourceMarkets(ctx)), new CompetitorDataProvider(this.competitors), ...extra];
   }
 
   /** Every provider that offers the capability, with whether it is available to this organization. */

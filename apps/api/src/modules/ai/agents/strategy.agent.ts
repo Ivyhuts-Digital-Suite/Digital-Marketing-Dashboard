@@ -222,7 +222,7 @@ async function runStrategy(ctx: AppContext | null, run: AgentRun, kind: AiTaskKi
       evidence.push({ id: `R${evidence.filter((e) => e.id.startsWith('R')).length + 1}`, label: `Research: ${r.topic}`, value: f.claim, source: src ? `${src.domain} (${src.url})` : 'Organization profile' });
     }
   }
-  const intel = ctx ? await intelligenceEvidence(ctx, run.actor) : { evidence: [], notes: [], refs: {} as Record<string, string> };
+  const intel = ctx ? await intelligenceEvidence(ctx, run.actor, [(rawInput as { title?: string }).title, input.objective, input.audience].filter(Boolean).join(' ')) : { evidence: [], notes: [], refs: {} as Record<string, string> };
   evidence.push(...intel.evidence);
   const brain = await brainForPrompt(run);
   const evidenceBlock = evidence.length ? evidence.map((e) => `${e.id}: ${e.label} = ${e.value} [${e.source}]`).join('\n') : 'No performance or CRM evidence is available.';
@@ -258,6 +258,7 @@ async function runStrategy(ctx: AppContext | null, run: AgentRun, kind: AiTaskKi
       '- KPI targets are estimates; explain the basis of each. Expected outcomes must be labeled ESTIMATE or HYPOTHESIS.',
       '- Budget allocation is a suggestion in shares/percentages; never add amounts across currencies.',
       '- Evidence prefixes: E = performance/CRM, R = research, F = campaign findings (your data), K = competitor observations (public sources), T = market trends (dated sources), A = audience insights, W = Brands to Ads workbook observations (dated; use them as patterns and inspiration, never as verified current market facts).',
+      '- I = Ivyhuts Insight figures (observed listed inventory and asking prices). State them as observations with their capture date, keep your recommendations separate, and never present them as student demand, intake or growth.',
       '- historicalPerformance must use F/E evidence; competitorAnalysis only K evidence (say so when there is none); industryOpportunities cite T or R evidence.',
       '- contentPillars, video, social and SEO recommendations must follow from the positioning, audiences and opportunities, and explain why. Never guarantee outcomes; do not invent search volumes or rankings.',
       '- reasoning: explain in plain business language why this strategy fits the evidence, and what remains uncertain.',

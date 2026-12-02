@@ -1,3 +1,4 @@
+import type { CampaignCreatedMark } from '@mp/shared';
 import { model, Schema, type Types } from 'mongoose';
 import {
   CONFIDENCE,
@@ -20,11 +21,15 @@ import {
 import { createSchema } from '../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../lib/mongoose/tenant-guard.plugin';
 import type { OpportunityTarget } from '../blogs/models';
+import type { RunLocation } from '@mp/shared';
+import type { InsightProvenance } from '@mp/shared';
 
 const M = Schema.Types.Mixed;
 const org = { type: Schema.Types.ObjectId, ref: 'Organization', required: true } as const;
 
 export interface GoogleEvidence {
+  /** For figures from Ivyhuts Insight: where and when each was captured, and whether it was stale then. */
+  provenance?: InsightProvenance[];
   label: string;
   kind: 'PERFORMANCE' | 'SEARCH_TERMS' | 'CRM' | 'INTAKE' | 'IVYHUTS' | 'COMPETITOR' | 'RESEARCH' | 'PREVIOUS' | 'CONTENT' | 'STRATEGY';
   note: string;
@@ -48,6 +53,10 @@ export interface GoogleOpportunity {
   country: string | null;
   city: string | null;
   university: string | null;
+  /** Where the output runs. */
+  runIn?: RunLocation[];
+  /** No place was named for what it is about, so it is about every listing. */
+  allListings?: boolean;
   audience: string;
   segment: string;
   intake: { name: string; kindLabel: string; estimated: boolean; window: string; sourceUrl: string | null } | null;
@@ -85,6 +94,8 @@ const opportunitySchema = createSchema<GoogleOpportunity>(
     country: { type: String, default: null },
     city: { type: String, default: null },
     university: { type: String, default: null },
+    runIn: { type: M, default: [] },
+    allListings: { type: Boolean, default: false },
     audience: { type: String, default: '' },
     segment: { type: String, default: '' },
     intake: { type: M, default: null },
@@ -164,6 +175,8 @@ export interface GoogleCampaignPlan {
   proposals: GoogleProposal[];
   preparations: GooglePreparation[];
   linkedCampaignIds: Types.ObjectId[];
+  /** Set by a person once they created the campaign in Google Ads. Results are shown only after it. */
+  created?: CampaignCreatedMark | null;
   measurementNotes: Array<{ id: string; at: string; observedOn: string | null; by: string | null; note: string; metrics: Record<string, number> | null }>;
   rev: number;
   createdBy: Types.ObjectId;
@@ -187,6 +200,7 @@ const planSchema = createSchema<GoogleCampaignPlan>(
     proposals: { type: M, default: [] },
     preparations: { type: M, default: [] },
     linkedCampaignIds: { type: [Schema.Types.ObjectId], default: [] },
+    created: { type: M, default: null },
     measurementNotes: { type: M, default: [] },
     rev: { type: Number, default: 0 },
     createdBy: { type: Schema.Types.ObjectId, required: true },

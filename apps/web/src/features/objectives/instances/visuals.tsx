@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertTriangle, Check, Circle, CircleDot, MinusCircle, RotateCcw } from 'lucide-react';
-import { OBJECTIVE_STATUS_LABELS, STEP_STATUS_LABELS, type ObjectiveStatus, type StepStatus } from '@mp/shared';
+import { objectiveStatusLabel, STEP_STATUS_LABELS, type ObjectiveStatus, type ObjectiveType, type StepStatus } from '@mp/shared';
 import type { ObjectiveDto, ObjectiveListItemDto, ObjectiveStepDto } from '@mp/types';
 import { Badge, type BadgeTone } from '@/components/ui/primitives';
 import { cn } from '@/lib/cn';
@@ -10,8 +10,8 @@ const STATUS_TONE: Record<ObjectiveStatus, BadgeTone> = {
   DRAFT: 'neutral', IN_PROGRESS: 'primary', WAITING_REVIEW: 'warning', APPROVED: 'success', EXECUTING: 'primary', COMPLETED: 'success', PAUSED: 'neutral', FAILED: 'danger', CANCELLED: 'neutral', ARCHIVED: 'neutral',
 };
 
-export function ObjectiveStatusBadge({ status, className }: { status: ObjectiveStatus; className?: string }) {
-  return <Badge tone={STATUS_TONE[status]} className={className}>{OBJECTIVE_STATUS_LABELS[status]}</Badge>;
+export function ObjectiveStatusBadge({ status, type, className }: { status: ObjectiveStatus; type: ObjectiveType; className?: string }) {
+  return <Badge tone={STATUS_TONE[status]} className={className}>{objectiveStatusLabel(status, type)}</Badge>;
 }
 
 /** Colour and icon for one step status. Colour is never the only signal: each has its own shape and label. */

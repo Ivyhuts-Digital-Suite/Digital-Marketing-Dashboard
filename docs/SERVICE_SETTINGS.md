@@ -11,7 +11,7 @@ Nothing in this page needs a server restart or a `.env` edit.
 | AI providers: Anthropic, OpenAI, Gemini — API key and model; the **active** provider | `MONGODB_URI`, `REDIS_URL` |
 | Web search (Tavily / Brave), Meta Ad Library token | `JWT_*` signing secrets, cookie settings |
 | Image generation (OpenAI), S3-compatible storage (bucket, region, endpoint, keys) | `TOKEN_ENCRYPTION_KEY` (the encryption master key) and previous keys |
-| Google Ads application (OAuth client ID/secret, developer token) | SMTP credentials, deployment credentials |
+| Google Ads application (OAuth client ID/secret) | SMTP credentials, deployment credentials |
 | Meta application (App ID, App secret) | `META_WEBHOOK_VERIFY_TOKEN`, OAuth redirect URLs, `STORAGE_LOCAL_DIR` |
 
 Infrastructure secrets are never accepted by the dashboard, never stored in the browser (no localStorage
@@ -45,7 +45,7 @@ or cookies hold credentials) and never put in a frontend bundle.
 | Error | The last test failed (generic category: auth, rate limit, unavailable, …) |
 
 Any edit resets the state. What a test proves is shown on each card (for example: one small real request to
-the model; the OAuth client is accepted by Google — the developer token is only proven by a first account
+the model; the OAuth client is accepted by Google — Google Ads API access is only proven by a first account
 sync; image keys are checked without generating or billing an image). Test messages never include provider
 error text or keys. Tests are rate limited (6/min per member).
 

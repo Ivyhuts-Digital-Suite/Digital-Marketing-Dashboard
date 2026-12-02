@@ -12,8 +12,10 @@ import type { StepSurfaceProps } from '@/features/objectives/instances/step-surf
 import { orgKey, useWorkspace } from '@/lib/session';
 import { useRemotionQuery, type VideoOpportunityDto } from './api';
 import { arr, Panel, rec, str, TEXTAREA, useVideoRun } from './ui';
+import { ReadFirst, readable, type SummaryRows } from '@/features/objectives/recommended';
+import { targetLabel, type TargetedPlace } from '@mp/shared';
 
-const place = (o: { country?: string | null; city?: string | null; university?: string | null }) => [o.university, o.city, o.country].filter(Boolean).join(', ');
+const place = (o: TargetedPlace) => targetLabel(o);
 
 export function VideoOpportunitySurface({ step }: StepSurfaceProps) {
   const opp = rec(step.output.opportunity) as unknown as VideoOpportunityDto & Record<string, unknown>;
@@ -104,7 +106,7 @@ export function VideoStrategySurface({ objective, step, editable, saveOutput }: 
         <Panel title="No strategy yet" description="The strategy turns your research into a plan for the video.">
           <div className="flex flex-wrap items-center gap-2">
             {editable && <Button size="sm" disabled={busy || !opp.id} loading={busy} onClick={() => void run({ path: `/${objective.id}/strategy/generate`, method: 'POST' }, 'Strategy requested')}><Sparkles className="size-3.5" aria-hidden />Generate from research</Button>}
-            {editable && <Button size="sm" variant="secondary" disabled={!opp.id} onClick={() => void saveOutput({ ...step.output, strategy: seed() })}>Write it myself</Button>}
+            {editable && <Button size="sm" variant="secondary" disabled={!opp.id} onClick={() => { const start = seed(); void saveOutput({ ...step.output, strategy: start }); setDraft(start); }}>Write it myself</Button>}
           </div>
           {meta.status === 'FAILED' && <Alert tone="danger" title="The last attempt failed">{meta.error ?? 'The strategy could not be generated.'}</Alert>}
         </Panel>
@@ -112,6 +114,11 @@ export function VideoStrategySurface({ objective, step, editable, saveOutput }: 
       {pending && <Alert tone="info" title="Writing the strategy"><span className="flex items-center gap-2"><LoaderCircle className="size-4 animate-spin" aria-hidden />This uses the research linked to this objective.</span></Alert>}
       {has && (
         <>
+          {!draft ? (
+            <ReadFirst title="Video strategy" description={strategy.source === 'ai' ? 'Recommended by AI from your research. Edit anything that is wrong.' : 'Saved by a person.'} canEdit={editable} onEdit={() => setDraft({ ...strategy })}
+              action={<Button size="sm" variant="ghost" disabled={busy || pending} onClick={() => void run({ path: `/${objective.id}/strategy/generate`, method: 'POST' }, 'Strategy requested')}><Sparkles className="size-3.5" aria-hidden />Regenerate</Button>}
+              rows={([['Marketing objective', readable(strategy.marketingObjective)], ['Platform', readable(strategy.platform)], ['Duration (seconds)', readable(strategy.durationSec)], ['Format', readable(strategy.format)], ['Creative angle', readable(strategy.creativeAngle)], ['Core message', readable(strategy.coreMessage)], ['Hook strategy', readable(strategy.hookStrategy)], ['Call to action', readable(strategy.cta)], ['Tone', readable(strategy.tone)], ['Ivyhuts selling points', readable(strategy.ivyhutsSellingPoints)], ['Visual direction', readable(strategy.visualDirection)], ['Story progression', readable(strategy.storyProgression)]] as SummaryRows)} />
+          ) : (
           <Panel
             title="Video strategy"
             description={strategy.source === 'ai' ? `Generated${meta.provider ? ` by ${meta.provider}` : ''}. Edit anything that is wrong.` : strategy.source === 'ai-edited' ? 'Generated and edited by a person.' : 'Written by hand.'}
@@ -144,6 +151,8 @@ export function VideoStrategySurface({ objective, step, editable, saveOutput }: 
             {editable && beats.length < 8 && <Button size="sm" variant="secondary" className="mt-2" onClick={() => set({ storyProgression: [...beats, { section: '', beat: '' }] })}><Plus className="size-3.5" aria-hidden />Add beat</Button>}
             {editable && draft && <div className="mt-4 flex gap-2 border-t border-border pt-3"><Button size="sm" loading={busy} onClick={() => void save()}>Save strategy</Button><Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Discard changes</Button></div>}
           </Panel>
+          )}
+
           <Panel title="Supporting facts" description="A fact needs a cited source from this objective’s research; otherwise it is shown as an inference.">
             {facts.length ? (
               <ul className="space-y-1.5 text-sm">{facts.map((f, i) => <li key={i}><Badge tone={f.basis === 'FACT' ? 'success' : 'warning'}>{f.basis === 'FACT' ? 'Fact' : 'Inference'}</Badge> {f.fact} {f.evidenceRefs.length > 0 && <span className="text-xs text-muted">({f.evidenceRefs.join(', ')})</span>}</li>)}</ul>

@@ -57,7 +57,9 @@ the same code; the Meta behaviour and tests are unchanged.
   source of truth. Shown as Campaign → Ad groups → Keywords → Ads, labelled a draft.
 - **Launch preparation** – readiness list; JSON configuration, keyword, negative, ad, budget, landing page and keyword research CSVs and
   a Markdown brief, each marked as a draft; a manual preparation record tied to approved versions.
-- **Measurement** – linked synchronized campaigns: spend, impressions, clicks, CTR, CPC, conversions, conversion value, CPA, ROAS,
+- **Measurement** – shown only after a person marks the campaign as created (Launch preparation, once preparation is
+  recorded). Synchronized campaigns with the same name (ignoring case and spacing) are found by themselves; others can be
+  linked by hand. For each: spend, impressions, clicks, CTR, CPC, conversions, conversion value, CPA, ROAS,
   comparison, ad groups, keywords, search terms, source and sync time; labelled manual notes.
 
 ## Budget approval

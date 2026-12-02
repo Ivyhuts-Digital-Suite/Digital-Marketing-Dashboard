@@ -1,7 +1,7 @@
 import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../../lib/logger';
-import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData, type LeadEventJobData, type LeadPollJobData , type AiTaskJobData, type OptimizationActionJobData, type ReportRunJobData, type AdCollectionJobData } from '../../../queues/integration-queues';
+import { INTEGRATION_QUEUES, type IntegrationQueues, type SyncJobData, type LeadEventJobData, type LeadPollJobData , type AiTaskJobData, type OptimizationActionJobData, type ReportRunJobData, type AdCollectionJobData, type DriveUploadJobData, type InsightSyncJobData } from '../../../queues/integration-queues';
 import type { AlertService } from '../../performance/alerts/alert.service';
 import { enqueuePerformanceSyncs } from '../../performance/sync/performance-scheduler';
 import type { PerformanceJobData, PerformanceSyncService } from '../../performance/sync/performance-sync.service';
@@ -85,6 +85,18 @@ export interface AdCollectionWorkerHandlers {
   tick: () => Promise<unknown>;
 }
 
+/** Google Drive uploads (module wiring lives in modules/drive). */
+export interface DriveWorkerHandlers {
+  process: (data: DriveUploadJobData, attempt: { isFinal: boolean }) => Promise<unknown>;
+  sweep: () => Promise<unknown>;
+}
+
+/** Ivyhuts Insight synchronization (module wiring lives in modules/ivyhuts-insight). */
+export interface InsightWorkerHandlers {
+  process: (data: InsightSyncJobData, attempt: { isFinal: boolean }) => Promise<unknown>;
+  tick: () => Promise<unknown>;
+}
+
 /** CRM scheduled jobs (module wiring lives in modules/crm). */
 export interface CrmWorkerHandlers {
   deliverReminders: () => Promise<unknown>;
@@ -103,10 +115,12 @@ export function startIntegrationWorkers(options: {
   optimization?: OptimizationWorkerHandlers;
   reports?: ReportWorkerHandlers;
   adCollection?: AdCollectionWorkerHandlers;
+  drive?: DriveWorkerHandlers;
+  insight?: InsightWorkerHandlers;
   queues: IntegrationQueues;
   logger: Logger;
 }): Worker[] {
-  const { connection, engine, performance, alerts, leads, crm, ai, optimization, reports, adCollection, queues, logger } = options;
+  const { connection, engine, performance, alerts, leads, crm, ai, optimization, reports, adCollection, drive, insight, queues, logger } = options;
   const prefix = queues.prefix ? { prefix: queues.prefix } : {};
   const newWorker = <D>(name: string, processor: (job: Job<D>, token?: string) => Promise<unknown>, concurrency: number, lockMinutes: number) => {
     const worker = new Worker<D>(name, processor, {
@@ -165,6 +179,16 @@ export function startIntegrationWorkers(options: {
     );
   }
 
+  if (drive) {
+    // The upload record's claim, not the job lock, guards against two workers sending the same file.
+    workers.push(newWorker(INTEGRATION_QUEUES.DRIVE, createProcessor<DriveUploadJobData>((data, attempt) => drive.process(data, attempt)), 2, 15));
+  }
+
+  if (insight) {
+    // The run's lease guards against two workers on one run; two organizations may synchronize at a time.
+    workers.push(newWorker(INTEGRATION_QUEUES.INSIGHT, createProcessor<InsightSyncJobData>((data, attempt) => insight.process(data, attempt)), 2, 15));
+  }
+
   workers.push(
     newWorker(
       INTEGRATION_QUEUES.SCHEDULER,
@@ -179,6 +203,8 @@ export function startIntegrationWorkers(options: {
         if (job.name === 'optimization-maintenance') return optimization?.maintenance();
         if (job.name === 'report-scheduler') return reports?.tick();
         if (job.name === 'competitor-ads-scheduler') return adCollection?.tick();
+        if (job.name === 'drive-sweep') return drive?.sweep();
+        if (job.name === 'insight-scheduler') return insight?.tick();
         if (job.name === 'enqueue-performance-syncs') {
           const summary = await enqueuePerformanceSyncs(queues, logger);
           const staleAccounts = alerts ? await alerts.evaluateStaleness() : 0;

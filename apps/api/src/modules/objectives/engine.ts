@@ -1,5 +1,9 @@
 import {
   canTransition,
+  meetsRequirement,
+  OBJECTIVE_APPROVAL_REQUIREMENTS,
+  REQUIREMENTS_FROM_VERSION,
+  type ObjectiveType,
   OBJECTIVE_LIMITS,
   type ObjectiveAction,
   type ObjectiveActivityType,
@@ -167,9 +171,92 @@ export function invalidateDownstream(state: EngineState, stepId: string, reason:
   }
   // An approval of work that rested on the changed step no longer stands.
   for (const d of state.deliverables) {
-    if (d.approval === 'APPROVED' && d.stepId && (d.stepId === stepId || affected.has(d.stepId))) d.approval = 'NONE';
+    if (d.approval === 'APPROVED' && d.stepId && (d.stepId === stepId || affected.has(d.stepId))) dropApproval(state, d, `${source.label} ${reason}`, at, events);
   }
   return touched;
+}
+
+// ── Approvals ────────────────────────────────────────────────────────────────────────────────
+
+/** Deliverables that are the content itself: the review step records their approval. */
+const ARTIFACT_KINDS: ReadonlySet<string> = new Set(['BLOG_ARTICLE', 'POST', 'VIDEO_RENDER']);
+/** Step output keys holding a written plan whose approval covers only what it said at the time. */
+const DOCUMENT_KEYS = ['strategy', 'script', 'brief'] as const;
+
+function dropApproval(state: EngineState, d: EngineState['deliverables'][number], reason: string, now: Date, events: EngineEvent[]): void {
+  d.approval = 'NONE';
+  if (ARTIFACT_KINDS.has(d.kind)) clearRecordedApproval(state, now);
+  events.push({ type: 'APPROVAL_INVALIDATED', stepId: d.stepId, summary: `Approval of ${d.title.slice(0, 120)} no longer stands because ${reason}` });
+}
+
+/**
+ * Whether the deliverables carry every approval the objective needs. Null when the workflow has no such requirements
+ * (older versions), where any approval keeps its earlier meaning.
+ */
+export function requirementsMet(o: { type: ObjectiveType; workflow: { version: number }; deliverables: Array<{ kind: string; stepId: string | null; approval: string }> }): boolean | null {
+  if (o.workflow.version < REQUIREMENTS_FROM_VERSION) return null;
+  return OBJECTIVE_APPROVAL_REQUIREMENTS[o.type].every((r) => o.deliverables.some((d) => meetsRequirement(r, d) && d.approval === 'APPROVED'));
+}
+
+/** An objective cannot stay approved once a required approval is gone. */
+export function settleApproval(state: EngineState & { type: ObjectiveType; workflow: { version: number } }): void {
+  if (requirementsMet(state) !== false) return;
+  if (state.status === 'APPROVED') move(state, 'IN_PROGRESS');
+  if (state.resumeStatus === 'APPROVED') state.resumeStatus = 'IN_PROGRESS';
+}
+
+/** Removes the approval recorded on an approval step (earlier values stay in the step's history). */
+function clearRecordedApproval(state: EngineState, now: Date, stepId = 'review'): boolean {
+  const review = state.steps.find((s) => s.id === stepId);
+  if (!review || !('approval' in review.output)) return false;
+  snapshot(review, null, now);
+  const { approval: _gone, ...rest } = review.output;
+  review.output = rest;
+  review.revision += 1;
+  return true;
+}
+
+/** A strategy, script or brief that changes is no longer what a reviewer approved. */
+function dropDocumentApprovals(state: EngineState, step: StoredStep, before: Record<string, unknown>, now: Date, events: EngineEvent[]): void {
+  if (!DOCUMENT_KEYS.some((k) => stable(before[k]) !== stable(step.output[k]))) return;
+  for (const d of state.deliverables) {
+    if (d.stepId === step.id && d.approval === 'APPROVED' && !ARTIFACT_KINDS.has(d.kind)) dropApproval(state, d, `${step.label} was changed`, now, events);
+  }
+}
+
+/**
+ * System-driven: the artifact behind these deliverables is no longer what was approved. Clears the approval, reopens the
+ * review step and flags what rested on it. Works in any state (it records a fact, it is not an edit by a person) and
+ * leaves review records and history untouched. Returns no events when there was nothing to withdraw.
+ */
+export function withdrawApproval(state: EngineState, deliverableIds: string[], reason: string, now: Date, stepId = 'review'): EngineEvent[] {
+  const events: EngineEvent[] = [];
+  let changed = false;
+  for (const d of state.deliverables) {
+    if (!deliverableIds.includes(d.id) || d.approval !== 'APPROVED') continue;
+    dropApproval(state, d, reason, now, events);
+    changed = true;
+  }
+  if (clearRecordedApproval(state, now, stepId)) changed = true;
+  if (!changed) return [];
+  if (!events.length) events.push({ type: 'APPROVAL_INVALIDATED', stepId, summary: `The recorded approval no longer stands because ${reason}` });
+  if (state.status === 'CANCELLED') return events;
+  const review = state.steps.find((s) => s.id === stepId);
+  if (review && (review.status === 'COMPLETED' || review.status === 'NEEDS_REVIEW')) {
+    review.status = 'IN_PROGRESS';
+    review.completedAt = null;
+    review.staleBecause = null;
+    events.push({ type: 'STEP_REOPENED', stepId, summary: `Reopened ${review.label}` });
+    invalidateDownstream(state, stepId, 'was reopened', events);
+  }
+  // Approved or finished work goes back in progress, including the state a paused or archived objective returns to.
+  const settled = (s: string | null) => s === 'APPROVED' || s === 'COMPLETED';
+  if (settled(state.status)) {
+    move(state, 'IN_PROGRESS');
+    events.push({ type: 'REOPENED', stepId: null, summary: 'Back in progress because an approval no longer stands' });
+  } else if (settled(state.resumeStatus)) state.resumeStatus = 'IN_PROGRESS';
+  recompute(state);
+  return events;
 }
 
 function snapshot(step: StoredStep, by: ObjectId | null, now: Date) {
@@ -222,11 +309,13 @@ export function saveStep(state: EngineState, stepId: string, patch: SavePatch, b
   const events: EngineEvent[] = [];
   openForEditing(state, events);
   snapshot(step, by, now);
+  const before = step.output;
   step.config = nextConfig;
   step.output = nextOutput;
   step.revision += 1;
   state.currentStepId = stepId;
   events.push({ type: 'STEP_SAVED', stepId, summary: `Saved ${step.label}` });
+  dropDocumentApprovals(state, step, before, now, events);
 
   if (step.status === 'PENDING') {
     step.status = 'IN_PROGRESS';
@@ -254,9 +343,11 @@ export function completeStep(state: EngineState, stepId: string, output: Record<
   openForEditing(state, events);
   if (output && stable(output) !== stable(step.output)) {
     snapshot(step, by, now);
+    const before = step.output;
     step.output = output;
     step.revision += 1;
     events.push({ type: 'STEP_SAVED', stepId, summary: `Saved ${step.label}` });
+    dropDocumentApprovals(state, step, before, now, events);
   }
   const wasDone = step.status === 'COMPLETED';
   step.status = 'COMPLETED';
@@ -345,7 +436,7 @@ export function flagStep(state: EngineState, stepId: string, reason: string, now
  * For things that happen after a decision (an approval, a recorded publication, a measurement note):
  * they must not look like someone re-editing approved work. A null value removes the key.
  */
-export function recordOutput(state: EngineState, stepId: string, patch: Record<string, unknown>, by: ObjectId | null, now: Date): void {
+export function recordOutput(state: EngineState, stepId: string, patch: Record<string, unknown>, by: ObjectId | null, now: Date): EngineEvent[] {
   if (state.status === 'CANCELLED' || state.status === 'ARCHIVED') throw Errors.conflict('This objective is closed.');
   const step = stepOf(state, stepId);
   const next: Record<string, unknown> = { ...step.output };
@@ -353,11 +444,15 @@ export function recordOutput(state: EngineState, stepId: string, patch: Record<s
     if (v === null) delete next[k];
     else next[k] = v;
   }
-  if (stable(next) === stable(step.output)) return;
+  if (stable(next) === stable(step.output)) return [];
   if (JSON.stringify(next).length > OBJECTIVE_LIMITS.stepOutputBytes) throw Errors.badRequest('This step holds too much data to add more.');
   snapshot(step, by, now);
+  const before = step.output;
   step.output = next;
   step.revision += 1;
+  const events: EngineEvent[] = [];
+  dropDocumentApprovals(state, step, before, now, events);
+  return events;
 }
 
 export function setCurrentStep(state: EngineState, stepId: string): void {

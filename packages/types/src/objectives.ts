@@ -1,4 +1,4 @@
-import type {
+import type { ApprovalReadiness,
   ApprovalState,
   DeliverableKind,
   ObjectiveActivityType,
@@ -130,6 +130,13 @@ export interface ObjectiveDto extends ObjectiveListItemDto {
   archivedAt: IsoDate | null;
   /** Optimistic-concurrency token: send it back with edits. */
   version: number;
+  /** The approvals this objective needs, computed by the server from the records that hold them. */
+  readiness: {
+    /** Empty for older workflow versions, which have no linked deliverables to check. */
+    requirements: Array<{ key: 'content' | 'campaign' | 'budget'; label: string; state: ApprovalReadiness }>;
+    /** Every requirement is approved. It never authorizes publishing, launching or spending. */
+    approved: boolean;
+  };
 }
 
 export interface ObjectiveActivityDto {

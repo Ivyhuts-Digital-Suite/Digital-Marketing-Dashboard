@@ -31,9 +31,10 @@ Content Studio `ContentItem` (one record, shared with the Content Library), link
   status. Approval never publishes. Reopening an approved article withdraws the approval.
 - An article can be approved only if it is written, not being generated, still waiting for review or approved, and has not been
   submitted again since this request: any edit requires leaving review, so the decision covers the text that was submitted.
-- The review step can be completed only while an objective approval covers the article as it is now. Reopening and changing the
-  article in Content Studio outdates the approval; it is withdrawn from the objective the next time the blog's article or
-  publishing view is read. Reviews of other deliverables do not change the article. Version 1 objectives are unaffected.
+- The review step can be completed only while an objective approval covers the article as it is now. Reopening or archiving the
+  article in Content Studio withdraws the approval from the objective at once (see "What a content approval covers" in
+  [OBJECTIVE_WORKFLOWS.md](OBJECTIVE_WORKFLOWS.md)). Reviews of other deliverables do not change the article. Version 1
+  objectives are unaffected.
 - If registering the article stops part way, creating the draft again completes it without a second article.
 - Publishing: export (HTML, Markdown, text, JSON), copy, optional calendar date, and a manual publication record. No integration exists.
 

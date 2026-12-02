@@ -7,8 +7,8 @@ import {
   campaignChecks,
   forecast,
   META_AD_OBJECTIVES,
+  META_ALL_LISTINGS,
   META_CONVERSION_LOCATIONS,
-  META_CTAS,
   META_LAUNCH_CONFIRMATIONS,
   META_LIMITS,
   META_OPTIMIZATION_GOALS,
@@ -50,11 +50,14 @@ import { ObjectiveService, type Actor as ObjectiveActor } from '../objectives/ob
 import { AnalyticsService } from '../performance/analytics/analytics.service';
 import { ResearchService, type ResearchActor } from '../research/research.service';
 import { UserModel } from '../users/user.model';
+import { metaCopyCsv, metaFileStem } from './export';
 import { metaStrategyInputSchema } from './agent';
 import { availableAssets, creativeReadiness, metaHistory } from './data';
 import { MetaCampaignPlanModel, MetaOpportunityModel, type MetaApprovalScope, type MetaCampaignPlan, type MetaOpportunity } from './models';
 import { MetaOpportunityGenerator } from './opportunities';
+import { recommendPlan } from './recommend';
 import { APPROVAL_STEP, budgetHash, budgetMaterial, budgetTerms, campaignHash, ensurePlan, getPlan, scopeHash, writePart, writeStrategy, type ApprovalState, type PlanPartName } from './plan';
+import { sameCampaignName } from '@mp/shared';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -64,7 +67,7 @@ export type MetaActor = ResearchActor;
 /** Compact copy of an opportunity kept on the objective's step (the full record stays in its own collection). */
 function compact(o: MetaOpportunity) {
   return {
-    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, campaignType: o.campaignType, objective: o.objective, funnel: o.funnel, country: o.country, city: o.city, university: o.university, audience: o.audience, segment: o.segment, intake: o.intake,
+    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, campaignType: o.campaignType, objective: o.objective, funnel: o.funnel, country: o.country, city: o.city, university: o.university, runIn: o.runIn ?? [], allListings: o.allListings ?? false, audience: o.audience, segment: o.segment, intake: o.intake,
     suggestion: o.suggestion, rationale: o.rationale, evidence: o.evidence.slice(0, 8), hasPerformanceEvidence: o.hasPerformanceEvidence, missing: o.missing.slice(0, 8), limitations: o.limitations, researchSessionIds: o.researchSessionIds, support: o.support, generatedAt: iso(o.generatedAt),
   };
 }
@@ -72,12 +75,6 @@ type Compact = ReturnType<typeof compact>;
 export function opportunityDto(o: MetaOpportunity) {
   return { ...compact(o), evidence: o.evidence, missing: o.missing, status: o.status, objectiveId: o.objectiveId ? String(o.objectiveId) : null, supportScore: o.supportScore, batchId: o.batchId, target: o.target };
 }
-
-/** A CSV cell that cannot be read as a formula by a spreadsheet. */
-const csvCell = (v: unknown) => {
-  const s = String(v ?? '');
-  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
-};
 
 /**
  * The Meta campaign objective service. It plans a campaign as a LOCAL DRAFT (strategy, audiences, budget, creatives and
@@ -137,7 +134,7 @@ export class MetaCampaignService {
 
   async generateOpportunities(req: Request, a: MetaActor, target: MetaTargetInput) {
     this.assert(a, P.CAMPAIGNS_UPDATE);
-    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, { countries: target.countries, cities: target.cities, universities: target.universities, intake: target.intake ?? null, context: target.context ?? null }, { leads: has(a.tenant, P.LEADS_READ) }, this.today(a.tenant));
+    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, target, { leads: has(a.tenant, P.LEADS_READ) }, this.today(a.tenant));
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.META_OPPORTUNITIES, resourceType: 'MetaOpportunity', resourceId: docs[0]?._id ?? new Types.ObjectId(), metadata: { count: docs.length } });
     return { batchId: docs[0]?.batchId ?? null, items: docs.map(opportunityDto) };
   }
@@ -214,14 +211,20 @@ export class MetaCampaignService {
     const opp = this.out(o, 'opportunity').opportunity as Compact | undefined;
     if (!opp) throw Errors.conflict('Select an opportunity first.');
     const availability = await this.research.availability(a);
-    const place = opp.university ?? opp.city ?? opp.country ?? '';
+    const about = opp.university ?? opp.city ?? opp.country ?? '';
+    const place = opp.allListings ? META_ALL_LISTINGS : about;
     const kind: ResearchKind = opp.university ? 'UNIVERSITY_MARKET' : opp.city ? 'CITY' : 'COUNTRY';
     const where = { country: opp.country ?? undefined, city: opp.city ?? undefined };
+    // The audience is studied where the ads run; everything else is about what they advertise.
+    const runIn = opp.runIn ?? [];
+    const audienceWhere = runIn.length ? { country: runIn.find((r) => r.type === 'COUNTRY')?.value, city: runIn.find((r) => r.type === 'CITY')?.value } : where;
+    const audienceFor = runIn.length ? `in ${runIn.map((r) => r.value).join(', ')}; about ${place}` : place;
     const wanted: Array<{ type: ResearchKind; title: string; context: Record<string, unknown> }> = [
-      { type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { ...where, university: opp.university ?? undefined, topic: opp.topic } },
-      { type: 'AUDIENCE', title: `Audience: ${opp.audience} (${place})`, context: { topic: `${opp.audience} (${place})`.slice(0, 200), ...where } },
-      { type: 'COMPETITOR_ADS', title: `Competitor Meta ads: ${place}`, context: { topic: `student accommodation ${place}`.trim(), ...where } },
-      { type: 'CAMPAIGN', title: `Campaign intelligence: ${opp.title}`, context: { topic: `${opp.topic} ${place}`.trim(), ...where } },
+      // A campaign about all listings has no single market to research.
+      ...(opp.allListings ? [] : [{ type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { ...where, university: opp.university ?? undefined, topic: opp.topic } }]),
+      { type: 'AUDIENCE', title: `Audience: ${opp.audience} (${audienceFor})`, context: { topic: `${opp.audience} (${audienceFor})`.slice(0, 200), ...audienceWhere } },
+      { type: 'COMPETITOR_ADS', title: `Competitor Meta ads: ${place}`, context: { topic: `student accommodation ${about}`.trim(), ...where } },
+      { type: 'CAMPAIGN', title: `Campaign intelligence: ${opp.title}`, context: { topic: `${opp.topic} ${about}`.trim(), ...where } },
     ];
     if (opp.intake && (opp.country || opp.university)) wanted.push({ type: 'INTAKE', title: `Intake: ${opp.university ?? opp.country}`, context: { country: opp.country ?? undefined, university: opp.university ?? undefined } });
     const existing = await this.research.list(a, { objectiveId, stepId: 'research', page: 1, limit: 50, sort: undefined } as never).catch(() => ({ items: [] as Array<{ title: string }> }));
@@ -390,7 +393,9 @@ export class MetaCampaignService {
     const org = tenant.organizationId;
     const creatives = plan?.creatives?.value ?? [];
     const [readiness, settings, pack, accounts] = await Promise.all([creativeReadiness(org, creatives), new ContentContextBuilder(this.ctx).settings(org).catch(() => null), buildEvidencePack(org, objectiveId, 'META_CAMPAIGN'), this.accounts(org)]);
-    const evidenceText = [JSON.stringify(plan?.strategy?.value ?? {}), JSON.stringify(pack?.opportunity ?? {}), ...(pack?.sources.map((s) => `${s.title} ${s.excerpt ?? ''}`) ?? []), ...(pack?.findings.map((f) => f.text) ?? []), ...(pack?.intake.map((i) => i.window) ?? [])].join(' ');
+    // Competitor ad text is left out: a figure in someone else's ad does not support a figure in ours.
+    const recorded = ((pack?.opportunity?.evidence ?? []) as Array<{ kind?: string }>).filter((e) => e.kind !== 'AD_LIBRARY');
+    const evidenceText = [JSON.stringify(plan?.strategy?.value ?? {}), JSON.stringify({ ...pack?.opportunity, evidence: recorded }), ...(pack?.sources.map((s) => `${s.title} ${s.excerpt ?? ''}`) ?? []), ...(pack?.findings.map((f) => f.text) ?? []), ...(pack?.intake.map((i) => i.window) ?? [])].join(' ');
     const checks = campaignChecks(
       { strategy: plan?.strategy?.value ?? null, audiences: plan?.audiences?.value ?? [], budget: plan?.budget?.value ?? null, creatives, configuration: plan?.configuration?.value ?? null },
       { today: this.today(tenant), readiness, bannedPhrases: settings?.bannedPhrases ?? [], evidenceText },
@@ -433,6 +438,14 @@ export class MetaCampaignService {
       approvals: { campaign: approvalDto(approvals.campaign), budget: approvalDto(approvals.budget) },
       research: research.items.map((s) => ({ id: s.id, title: s.title, status: s.status })),
     };
+  }
+
+  /** A prepared proposal for each planning step, from the saved plan and recorded data. Saves nothing. */
+  async recommendations(a: MetaActor, objectiveId: string) {
+    const o = await this.metaObjective(a, objectiveId);
+    const org = a.tenant.organizationId;
+    const [plan, accounts] = await Promise.all([getPlan(org, objectiveId), this.accounts(org)]);
+    return recommendPlan({ org, today: this.today(a.tenant), title: o.title, opportunity: (this.out(o, 'opportunity').opportunity as Record<string, unknown> | undefined) ?? null, plan, accountCurrency: accounts.find((x) => x.currency)?.currency ?? null, canReadContent: has(a.tenant, P.CONTENT_READ) });
   }
 
   // ── Review and budget approval ─────────────────────────────────────────
@@ -517,6 +530,8 @@ export class MetaCampaignService {
       approvals: { campaign: approvalDto(r.approvals.campaign), budget: approvalDto(r.approvals.budget) },
       versions: { configuration: plan?.configuration?.version ?? 0, budget: plan?.budget?.version ?? 0 },
       canRecord: o.allowed.edit && has(a.tenant, P.CAMPAIGNS_UPDATE),
+      created: plan?.created ?? null,
+      campaignName: plan?.configuration?.value.campaign.name || o.title,
       notice: 'Nothing here creates or launches a campaign, and no money is spent. Create the campaign yourself in Meta Ads Manager.',
     };
   }
@@ -537,6 +552,33 @@ export class MetaCampaignService {
     return this.launch(a, objectiveId);
   }
 
+  /** Records that a person created the campaign in Meta Ads Manager. Nothing is created or verified here. */
+  async markCreated(req: Request, a: MetaActor, objectiveId: string, campaignName: string) {
+    await this.editable(a, objectiveId);
+    const org = a.tenant.organizationId;
+    const plan = await getPlan(org, objectiveId);
+    const r = await this.readiness(a.tenant, objectiveId, plan);
+    if (!plan || !r.preparation?.current) throw Errors.conflict('Record launch preparation for the approved versions first.');
+    const byName = (await UserModel.findById(a.userId, { name: 1 }).lean<{ name: string }>())?.name ?? null;
+    const created = { at: new Date().toISOString(), byName, campaignName };
+    await MetaCampaignPlanModel.updateOne({ _id: plan._id, organizationId: org }, { $set: { created: created }, $inc: { rev: 1 } });
+    await this.objectives.recordStepOutput(req, this.objActor(a), objectiveId, 'launch', { created: { ...created }, createdInMeta: true }, { type: 'STEP_SAVED', text: `Marked “${campaignName.slice(0, 120)}” as created in Meta Ads Manager` });
+    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.META_PREPARATION, resourceType: 'MetaCampaignPlan', resourceId: plan._id, metadata: { event: 'marked_created' } });
+    return this.launch(a, objectiveId);
+  }
+
+  async unmarkCreated(req: Request, a: MetaActor, objectiveId: string) {
+    await this.editable(a, objectiveId);
+    const org = a.tenant.organizationId;
+    const plan = await getPlan(org, objectiveId);
+    if (plan?.created) {
+      await MetaCampaignPlanModel.updateOne({ _id: plan._id, organizationId: org }, { $set: { created: null }, $inc: { rev: 1 } });
+      await this.objectives.recordStepOutput(req, this.objActor(a), objectiveId, 'launch', { created: null, createdInMeta: false }, { type: 'STEP_SAVED', text: 'Removed the “created” mark' });
+      await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.META_PREPARATION, resourceType: 'MetaCampaignPlan', resourceId: plan._id, metadata: { event: 'unmarked_created' } });
+    }
+    return this.launch(a, objectiveId);
+  }
+
   async export(req: Request, a: MetaActor, objectiveId: string, kind: 'configuration' | 'copy' | 'brief') {
     const o = await this.metaObjective(a, objectiveId);
     const org = a.tenant.organizationId;
@@ -544,7 +586,7 @@ export class MetaCampaignService {
     const c = plan?.configuration?.value;
     if (!plan || !c) throw Errors.conflict('Build the campaign before exporting it.');
     const approvals = await this.approvals(org, plan, objectiveId);
-    const name = (c.campaign.name || o.title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'meta-campaign';
+    const name = metaFileStem(c.campaign.name || o.title);
     const approved = approvals.campaign.status === 'APPROVED' && approvals.budget.status === 'APPROVED';
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.META_EXPORT, resourceType: 'MetaCampaignPlan', resourceId: plan._id, metadata: { kind, approved } });
     const header = { notice: 'LOCAL DRAFT exported from Pulse Grow. It has NOT been created in Meta Ads Manager. Create it there by hand.', approvals: { campaign: approvals.campaign.status, budget: approvals.budget.status, budgetApprovedBy: approvals.budget.status === 'APPROVED' ? approvals.budget.record?.approverName : null }, versions: { configuration: plan.configuration!.version, budget: plan.budget?.version ?? 0 }, exportedAt: new Date().toISOString() };
@@ -553,10 +595,7 @@ export class MetaCampaignService {
       const body = { ...header, createdInMeta: false, campaign: c.campaign, budget: plan.budget ? { ...budgetTerms(plan), totalPlanned: total === null ? null : total / 100 } : null, adSets: c.adSets.map((s) => ({ ...s, audience: plan.audiences?.value.find((x) => x.key === s.audienceKey) ?? null, ads: c.ads.filter((x) => x.adSetKey === s.key).map((x) => ({ ...x, trackedUrl: trackedUrl(x.destinationUrl, x.utm), creative: plan.creatives?.value.find((y) => y.key === x.creativeKey) ?? null })) })) };
       return { contentType: 'application/json', filename: `${name}-draft.json`, content: JSON.stringify(body, null, 2) };
     }
-    if (kind === 'copy') {
-      const rows = [['Campaign', 'Ad set', 'Ad', 'Primary text', 'Headline', 'Description', 'Call to action', 'Destination URL with tracking', 'Creative', 'Status'], ...c.ads.map((x) => [c.campaign.name, c.adSets.find((s) => s.key === x.adSetKey)?.name ?? '', x.name, x.primaryText, x.headline, x.description, META_CTAS[x.cta], trackedUrl(x.destinationUrl, x.utm), plan.creatives?.value.find((y) => y.key === x.creativeKey)?.name ?? '', approved ? 'Approved draft, not created in Meta' : 'NOT APPROVED draft'])];
-      return { contentType: 'text/csv', filename: `${name}-copy.csv`, content: rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n' };
-    }
+    if (kind === 'copy') return { contentType: 'text/csv', filename: `${name}-copy.csv`, content: metaCopyCsv(plan, approved) };
     const readiness = await creativeReadiness(org, plan.creatives?.value ?? []);
     const lines = [
       `# ${c.campaign.name || o.title}`, '', `> ${header.notice}`, '', `Campaign approval: ${header.approvals.campaign}. Budget approval: ${header.approvals.budget}${header.approvals.budgetApprovedBy ? ` by ${header.approvals.budgetApprovedBy}` : ''}. Configuration v${header.versions.configuration}, budget v${header.versions.budget}.`, '',
@@ -575,16 +614,23 @@ export class MetaCampaignService {
     const org = a.tenant.organizationId;
     const plan = await getPlan(org, objectiveId);
     const available = await CampaignModel.find({ organizationId: org, provider: 'META_ADS', removedAt: null }, { name: 1, objective: 1, status: 1, lastSyncedAt: 1 }).sort({ lastSyncedAt: -1 }).limit(100).lean<Campaign[]>();
+    // Nothing is measured until a person says the campaign exists. Then campaigns with its name are found by themselves.
+    const created = plan?.created ?? null;
+    const matched = created ? (await CampaignModel.find({ organizationId: org, provider: 'META_ADS', removedAt: null }, { name: 1 }).limit(2000).lean<Array<Pick<Campaign, '_id' | 'name'>>>()).filter((c) => sameCampaignName(c.name, created.campaignName)).map((c) => c._id) : [];
     const linked = (plan?.linkedCampaignIds ?? []).filter((id) => available.some((c) => String(c._id) === String(id)));
+    const shown = created ? [...new Set([...matched, ...linked].map(String))].slice(0, 10) : [];
+    // A matched campaign can be older than the ones listed for linking.
+    const missing = shown.filter((x) => !available.some((c) => String(c._id) === x));
+    if (missing.length) available.push(...(await CampaignModel.find({ organizationId: org, _id: { $in: missing.map((x) => new Types.ObjectId(x)) } }).lean<Campaign[]>()));
     const query = { preset: q.preset, compare: q.compare === 'true', ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
     const results = [];
-    for (const id of linked) {
+    for (const id of shown) {
       const d = await this.analytics.campaignDetail(a.tenant, String(id), query as never);
       results.push({ campaignId: String(id), name: d.campaign.name, status: d.campaign.status, objective: d.campaign.objective, accountName: d.campaign.accountName, currency: d.kpis.currency, current: d.kpis.current, previous: d.kpis.previous, range: d.range, previousRange: d.previousRange, adSets: d.adGroups.slice(0, 20), ads: d.ads.slice(0, 40), lastSyncedAt: d.campaign.lastSyncedAt, metricsSyncedAt: d.campaign.metricsSyncedAt });
     }
     return {
       available: available.map((c) => ({ id: String(c._id), name: c.name, objective: c.objective, status: c.status, lastSyncedAt: iso(c.lastSyncedAt) })),
-      linked: linked.map(String), results, notes: plan?.measurementNotes ?? [],
+      created, matched: matched.map(String), linked: linked.map(String), results, notes: plan?.measurementNotes ?? [],
       source: available.length ? 'Synchronized from the connected Meta ad account.' : 'No Meta campaigns are synchronized. Connect a Meta ad account in Integrations to see results here.',
       editable: o.allowed.edit && has(a.tenant, P.CAMPAIGNS_UPDATE),
     };

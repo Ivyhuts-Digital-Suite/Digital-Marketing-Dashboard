@@ -14,11 +14,13 @@ import { useToast } from '@/components/ui/toast';
 import { useObjectiveList } from '@/features/objectives/instances/api';
 import { useWorkspace } from '@/lib/session';
 import { useLiMutation, useLiOpportunities, type LinkedInTarget, type OpportunityDto } from './api';
+import { targetLabel } from '@mp/shared';
+import { EMPTY_TARGET, targetBody, TargetFields, useRecommendedTarget } from '@/features/objectives/target-fields';
+import { RecommendationsPanel } from '@/features/insight/recommendations';
 
 const SUPPORT_TONE: Record<OpportunityDto['support'], BadgeTone> = { HIGH: 'success', MEDIUM: 'primary', LOW: 'neutral' };
 const GAP_LABEL = { GAP: 'Not seen in competitor website scans', COVERED: 'Competitors cover this', UNKNOWN: 'Competitor coverage unknown' } as const;
-const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
-export const placeOf = (o: Pick<OpportunityDto, 'country' | 'city' | 'university'>) => [o.university, o.city, o.country].filter(Boolean).join(', ');
+export const placeOf = targetLabel;
 
 /**
  * Opportunity discovery for LinkedIn: posts and carousels a LinkedIn audience would find useful, built from the market
@@ -32,7 +34,8 @@ export function LinkedInDiscoverPage() {
   const router = useRouter();
   const toast = useToast();
   const mutate = useLiMutation();
-  const [target, setTarget] = useState({ countries: '', cities: '', universities: '', intake: '', context: '', repurpose: true });
+  const [target, setTarget] = useState({ ...EMPTY_TARGET, repurpose: true });
+  useRecommendedTarget((patch) => setTarget((t) => ({ ...t, ...patch })));
   const [filters, setFilters] = useState({ country: '', city: '', support: '', status: '', format: '', source: '', q: '', sort: 'support', batchId: '' });
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
@@ -44,8 +47,8 @@ export function LinkedInDiscoverPage() {
 
   if (!canRead) return <PageContainer><EmptyState icon={BriefcaseBusiness} title="LinkedIn opportunities are not available to your role" description="Ask an organization admin for access to content." /></PageContainer>;
 
-  const body: LinkedInTarget = { countries: list(target.countries), cities: list(target.cities), universities: list(target.universities), repurpose: target.repurpose, ...(target.intake.trim() && { intake: target.intake.trim() }), ...(target.context.trim() && { context: target.context.trim() }) };
-  const hasTarget = body.countries.length + body.cities.length + body.universities.length > 0;
+  const body: LinkedInTarget = { ...targetBody(target), repurpose: target.repurpose };
+  const hasTarget = body.runLocations.length > 0;
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setError(null);
@@ -77,17 +80,10 @@ export function LinkedInDiscoverPage() {
       <Link href="/objectives/linkedin-content" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground"><ArrowLeft className="size-4" aria-hidden />LinkedIn Content</Link>
       <PageHeader title="LinkedIn opportunities" description="Posts and carousels worth writing, built from your market and the data you already hold. No LinkedIn analytics are connected, so nothing here predicts reach or engagement." />
 
+      {canCreate && <RecommendationsPanel objective={'linkedin'} onUse={(c) => { setTarget((t) => ({ ...t, ...c })); document.querySelector('[aria-label="Choose the locations"]')?.scrollIntoView({ behavior: 'smooth' }); }} />}
       {canCreate && (
-        <section aria-label="Choose the market" className="rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5">
-          <h2 className="text-sm font-semibold">Market</h2>
-          <p className="mt-0.5 text-xs text-muted">Name at least one country, city or university. Separate several with commas.</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <Field label="Countries">{(p) => <Input {...p} placeholder="Germany, Ireland" value={target.countries} onChange={(e) => setTarget({ ...target, countries: e.target.value })} />}</Field>
-            <Field label="Cities">{(p) => <Input {...p} placeholder="Berlin" value={target.cities} onChange={(e) => setTarget({ ...target, cities: e.target.value })} />}</Field>
-            <Field label="Universities">{(p) => <Input {...p} placeholder="Technical University of Berlin" value={target.universities} onChange={(e) => setTarget({ ...target, universities: e.target.value })} />}</Field>
-            <Field label="Intake">{(p) => <Input {...p} placeholder="September" value={target.intake} onChange={(e) => setTarget({ ...target, intake: e.target.value })} />}</Field>
-            <Field label="Context (optional)">{(p) => <Input {...p} maxLength={600} placeholder="What matters this season" value={target.context} onChange={(e) => setTarget({ ...target, context: e.target.value })} />}</Field>
-          </div>
+        <section aria-label="Choose the locations" className="rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5">
+          <TargetFields noun="posts" value={target} onChange={(patch) => setTarget({ ...target, ...patch })} />
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Button onClick={() => void generate()} disabled={!hasTarget || busy} loading={busy && !attach}><Sparkles className="size-4" aria-hidden />{data?.items.length ? 'Refresh opportunities' : 'Find opportunities'}</Button>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={target.repurpose} onChange={(e) => setTarget({ ...target, repurpose: e.target.checked })} />Include existing blog and video content to repurpose</label>

@@ -1,5 +1,5 @@
 import { createHash, createHmac } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** Binary object storage for generated media (images, rendered videos). Keys are server-generated. */
@@ -8,6 +8,10 @@ export interface ObjectStorage {
   put(key: string, data: Buffer, contentType: string): Promise<void>;
   get(key: string): Promise<{ data: Buffer; contentType: string } | null>;
   delete(key: string): Promise<void>;
+  /** Size in bytes, or null when there is no such object. */
+  size(key: string): Promise<number | null>;
+  /** Exactly `length` bytes from `start`, so large files are never held whole in memory. */
+  readRange(key: string, start: number, length: number): Promise<Buffer>;
 }
 
 const SAFE_KEY = /^[a-z0-9][a-z0-9/_.-]{0,300}$/i;
@@ -43,6 +47,29 @@ export class LocalStorage implements ObjectStorage {
       return null;
     }
   }
+  async size(key: string) {
+    const f = this.file(key);
+    try {
+      return (await stat(f)).size;
+    } catch {
+      return null;
+    }
+  }
+  async readRange(key: string, start: number, length: number) {
+    const handle = await open(this.file(key), 'r');
+    try {
+      const out = Buffer.alloc(length);
+      let done = 0;
+      while (done < length) {
+        const { bytesRead } = await handle.read(out, done, length - done, start + done);
+        if (!bytesRead) throw new Error('Storage read ended early');
+        done += bytesRead;
+      }
+      return out;
+    } finally {
+      await handle.close();
+    }
+  }
   async delete(key: string) {
     const f = this.file(key);
     await rm(f, { force: true });
@@ -67,7 +94,7 @@ export class S3Storage implements ObjectStorage {
   ) {}
 
   /** Builds a signed request (exposed for tests). */
-  sign(method: 'GET' | 'PUT' | 'DELETE', key: string, body: Buffer | null, contentType?: string, extra: Record<string, string> = {}) {
+  sign(method: 'GET' | 'PUT' | 'DELETE' | 'HEAD', key: string, body: Buffer | null, contentType?: string, extra: Record<string, string> = {}) {
     assertKey(key);
     const base = this.cfg.endpoint ? new URL(this.cfg.endpoint) : new URL(this.cfg.region === "us-east-1" ? `https://${this.cfg.bucket}.s3.amazonaws.com` : `https://${this.cfg.bucket}.s3.${this.cfg.region}.amazonaws.com`);
     const canonicalUri = `${this.cfg.endpoint ? `${base.pathname.replace(/\/$/, '')}/${encodeSegment(this.cfg.bucket)}` : ''}/${key.split('/').map(encodeSegment).join('/')}`;
@@ -99,6 +126,24 @@ export class S3Storage implements ObjectStorage {
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Storage download failed (${res.status})`);
     return { data: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? 'application/octet-stream' };
+  }
+  async size(key: string) {
+    const r = this.sign('HEAD', key, null);
+    const res = await this.fetchImpl(r.url, { method: 'HEAD', headers: r.headers, signal: AbortSignal.timeout(30_000) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Storage lookup failed (${res.status})`);
+    const length = Number(res.headers.get('content-length'));
+    return Number.isFinite(length) ? length : null;
+  }
+  async readRange(key: string, start: number, length: number) {
+    if (!length) return Buffer.alloc(0);
+    const r = this.sign('GET', key, null, undefined, { range: `bytes=${start}-${start + length - 1}` });
+    const res = await this.fetchImpl(r.url, { headers: r.headers, signal: AbortSignal.timeout(120_000) });
+    // A 200 would be the whole object: refuse it rather than upload the wrong bytes.
+    if (res.status !== 206) throw new Error(`Storage download failed (${res.status})`);
+    const data = Buffer.from(await res.arrayBuffer());
+    if (data.length !== length) throw new Error('Storage read ended early');
+    return data;
   }
   async delete(key: string) {
     const r = this.sign('DELETE', key, null);

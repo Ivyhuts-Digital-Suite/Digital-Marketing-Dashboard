@@ -5,6 +5,7 @@ import type { UgcBriefInput } from '@mp/validators';
 import type { QaCheck, UgcData, UgcSceneRecord, VideoAsset, VideoProject, VideoSop } from '../video/models';
 import type { UgcFootage } from './models';
 import { figuresOf, type EvidenceItem, type StrategyLike } from './script';
+import { aboutLabel } from '@mp/shared';
 
 type Sop = Pick<VideoSop, 'durationRange' | 'brand' | 'format' | 'bannedElements' | 'captionMaxCharsPerLine' | 'safeArea'> & { policy?: VideoSop['policy'] };
 type Meta = UgcFootage['meta'];
@@ -40,7 +41,7 @@ export function recordingDefaults(): UgcBriefInput['recording'] {
 
 /** A starting brief built from the strategy only (no AI): every field is traceable to the strategy or the SOP. */
 export function briefFromStrategy(strategy: StrategyLike & Record<string, unknown>, opp: Record<string, unknown>, sop: Sop, title: string): UgcBriefInput {
-  const place = [opp.university, opp.city, opp.country].filter(Boolean).join(', ');
+  const place = aboutLabel(opp);
   const points = Array.isArray(strategy.talkingPoints) ? (strategy.talkingPoints as string[]) : [];
   const facts = (Array.isArray(strategy.supportingFacts) ? (strategy.supportingFacts as Array<{ fact: string; evidenceRefs: string[]; basis: string }>) : []).filter((f) => f.basis === 'FACT' && f.evidenceRefs?.length);
   return {

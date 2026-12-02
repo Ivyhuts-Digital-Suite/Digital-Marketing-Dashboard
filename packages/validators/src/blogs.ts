@@ -1,16 +1,16 @@
 import { z } from 'zod';
 import { BLOG_AI_ACTIONS, BLOG_EXPORT_FORMATS, BLOG_LIMITS, BLOG_OPPORTUNITY_STATUSES, CONFIDENCE } from '@mp/shared';
 import { objectIdSchema } from './common';
+import { discoveryFields, hasRunLocation, NEEDS_RUN_LOCATION } from './targeting';
 
 const text = (max: number) => z.string().trim().max(max, `Must be at most ${max} characters`);
 const blank = (v: unknown) => (v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v);
 const optionalText = (max: number) => z.preprocess(blank, text(max).optional());
-const place = (max = 80) => z.array(text(max).min(1)).max(BLOG_LIMITS.targetItems);
 
 export const blogTargetSchema = z
-  .object({ countries: place().default([]), cities: place().default([]), universities: place(160).default([]), intake: optionalText(60), context: optionalText(BLOG_LIMITS.contextChars) })
+  .object({ ...discoveryFields(BLOG_LIMITS) })
   .strict()
-  .refine((t) => t.countries.length + t.cities.length + t.universities.length > 0, 'Name at least one country, city or university');
+  .refine(hasRunLocation, NEEDS_RUN_LOCATION);
 
 export const blogOpportunityListSchema = z
   .object({

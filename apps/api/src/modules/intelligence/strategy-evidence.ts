@@ -7,6 +7,8 @@ import { documentAccess, has, type AiActor } from '../ai/runtime/tenant';
 import { competitorContextItems } from './competitor-context';
 import { CampaignIntelligenceService } from './campaign-intelligence.service';
 import { CompetitorModel, CompetitorSnapshotModel, MarketTrendModel, type CompetitorSnapshot } from './models';
+import { INSIGHT_CAVEAT, INSIGHT_PRICE_CAVEAT, provenanceNote } from '@mp/shared';
+import { InsightQueryService } from '../ivyhuts-insight/query.service';
 
 /**
  * Unified intelligence as citable strategy evidence. Prefixes: F = campaign intelligence finding
@@ -14,7 +16,7 @@ import { CompetitorModel, CompetitorSnapshotModel, MarketTrendModel, type Compet
  * (dated sources), A = audience insight, W = Brands to Ads workbook observation (dated, unverified as
  * current market truth). Values come from stored data, never from the model.
  */
-export async function intelligenceEvidence(ctx: AppContext, actor: AiActor): Promise<{ evidence: EvidenceItem[]; notes: string[]; /** Evidence id of an approved recommendation (P…) to its stored record. */ refs: Record<string, string> }> {
+export async function intelligenceEvidence(ctx: AppContext, actor: AiActor, /** What the strategy is about, to pick the places it names. */ topic = ''): Promise<{ evidence: EvidenceItem[]; notes: string[]; /** Evidence id of an approved recommendation (P…) to its stored record. */ refs: Record<string, string> }> {
   const org = actor.tenant.organizationId;
   const evidence: EvidenceItem[] = [];
   const notes: string[] = [];
@@ -48,6 +50,21 @@ export async function intelligenceEvidence(ctx: AppContext, actor: AiActor): Pro
     const workbook = await new IntelligenceContextService(ctx).collect(actor, { topic: '', sources: ['WORKBOOK'] }).catch(() => null);
     for (const i of workbook?.items.slice(0, 8) ?? []) push('W', `Workbook: ${i.label}`, i.text, i.asOf ? `Brands to Ads workbook, imported ${i.asOf.toISOString().slice(0, 10)} — dated observations, not verified as current` : 'Brands to Ads workbook — dated observations');
     if (!workbook?.items.length) notes.push('No Brands to Ads workbook has been imported; market and competitor patterns from the workbook are not available.');
+  }
+
+  // I: synchronized Ivyhuts Insight figures for the places the strategy names, or for all listings.
+  if (has(actor.tenant, PERMISSIONS.INTELLIGENCE_READ)) {
+    const market = await new InsightQueryService().market(org);
+    if (market) {
+      const named = market.mentioned(topic);
+      const facts = (named.length ? named.flatMap((s) => market.forPlace(s).slice(0, 4)) : market.forPlace({ scope: 'all', country: null, city: null })).slice(0, 10);
+      for (const f of facts) {
+        push('I', `Ivyhuts Insight (observed)${f.provenance.city ? `: ${f.provenance.city}` : f.provenance.country ? `: ${f.provenance.country}` : ''}`, f.text, `${provenanceNote(f.provenance)}, dataset ${f.provenance.dataset}`);
+        evidence.at(-1)!.provenance = f.provenance;
+      }
+      if (facts.length) notes.push(`${INSIGHT_CAVEAT} ${INSIGHT_PRICE_CAVEAT} There are no intake dates or student intake statistics.`);
+      if (facts.some((f) => f.provenance.stale)) notes.push('Some Ivyhuts Insight figures are stale; say so wherever they are used.');
+    }
   }
 
   // N: what the Analyse stage's AI analysis observed. Only the computed observation is used, never the model's explanation.

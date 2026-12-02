@@ -22,3 +22,5 @@ export * from './ugc';
 export * from './linkedin';
 export * from './meta-campaigns';
 export * from './google-campaigns';
+export * from './drive';
+export * from './insight';

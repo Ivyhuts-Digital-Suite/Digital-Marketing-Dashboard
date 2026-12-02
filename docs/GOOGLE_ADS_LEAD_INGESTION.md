@@ -66,7 +66,7 @@ rejected, the query is retried without it; ingestion stays idempotent either way
 
 Requires a Google Ads account with a lead form asset, the API publicly reachable over
 HTTPS, and, for polling, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-`GOOGLE_DEVELOPER_TOKEN` and `GOOGLE_REDIRECT_URI` in `.env`.
+and `GOOGLE_REDIRECT_URI` in `.env`.
 
 1. Create the Google source; paste URL + key into the lead form; **Send test data** → the source shows a test delivery.
 2. Submit the live form (Google's preview or a real ad click) → the lead appears with the campaign attributed.

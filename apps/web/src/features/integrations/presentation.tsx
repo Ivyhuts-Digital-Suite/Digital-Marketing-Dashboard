@@ -1,6 +1,6 @@
 import { CircleAlert, CircleCheck, CircleDashed, Clock, KeyRound, LoaderCircle, Search, Share2, Unplug, type LucideIcon } from 'lucide-react';
-import type { ConnectionState, IntegrationProvider, SyncStatus } from '@mp/shared';
-import type { SyncStateDto } from '@mp/types';
+import type { ConnectionIssue, ConnectionState, IntegrationProvider, SyncStatus } from '@mp/shared';
+import type { IntegrationDto, SyncStateDto } from '@mp/types';
 import { Badge, type BadgeTone } from '@/components/ui/primitives';
 
 export const PROVIDER_ICONS: Record<IntegrationProvider, LucideIcon> = { GOOGLE_ADS: Search, META_ADS: Share2 };
@@ -62,6 +62,30 @@ export function formatRelative(iso: string | null): string {
     if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
   }
   return seconds > 0 ? 'in a moment' : 'just now';
+}
+
+export const CONNECTION_ISSUE_UI: Record<ConnectionIssue, { label: string; tone: BadgeTone; help: string }> = {
+  REAUTH_REQUIRED: { label: 'Access expired', tone: 'danger', help: 'Reconnect the account to resume synchronization.' },
+  PERMISSION: { label: 'Permission refused', tone: 'danger', help: 'The provider refused access. Check the permissions of the authorized user and of this app.' },
+  RATE_LIMITED: { label: 'Rate limited', tone: 'warning', help: 'The provider asked us to wait. Synchronization resumes by itself.' },
+  PROVIDER_UNAVAILABLE: { label: 'Provider unavailable', tone: 'warning', help: 'The provider could not be reached. This is usually temporary.' },
+  SYNC_ERROR: { label: 'Sync error', tone: 'danger', help: 'The last synchronization did not complete.' },
+};
+
+/** What is wrong with a connection and how current its data is. Shows nothing when all is well. */
+export function ConnectionHealth({ health }: { health: IntegrationDto['health'] }) {
+  if (!health.issue && !health.stale) return null;
+  const issue = health.issue ? CONNECTION_ISSUE_UI[health.issue] : null;
+  return (
+    <div className="space-y-1 text-xs" aria-label="Connection health">
+      <p className="flex flex-wrap items-center gap-2">
+        {issue && <Badge tone={issue.tone}>{issue.label}</Badge>}
+        {health.stale && <Badge tone="warning">Stale data</Badge>}
+        <span className="text-muted">{health.dataAsOf ? `Performance data last updated ${formatRelative(health.dataAsOf)}.` : 'No complete performance sync yet.'}</span>
+      </p>
+      {issue && <p className="text-muted">{issue.help}{health.message ? ` ${health.message}` : ''}</p>}
+    </div>
+  );
 }
 
 /** Messages for `?error=` values the OAuth callback redirects with. */

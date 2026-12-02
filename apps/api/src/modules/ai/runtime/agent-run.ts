@@ -74,8 +74,12 @@ export class AgentRun {
     await AiExecutionModel.updateOne({ _id: this.executionId, organizationId: this.organizationId }, { $set: { usage: this.usage, attempts: this.attempts, toolCalls: this.toolCalls, provider: this.provider, model: this.model, fallbackFrom: this.fallbackFrom } });
   }
 
-  private async call(req: Omit<AiGenerateRequest, 'model' | 'timeoutMs' | 'maxOutputTokens' | 'signal' | 'temperature'>) {
+  /** The uploaded SOP of the objective this task works for. Every model call of the task carries it. */
+  procedure: string | null = null;
+
+  private async call(request: Omit<AiGenerateRequest, 'model' | 'timeoutMs' | 'maxOutputTokens' | 'signal' | 'temperature'>) {
     this.throwIfCancelled();
+    const req = this.procedure ? { ...request, system: `${request.system}\n\n${this.procedure}` } : request;
     if (!this.target) throw new AiProviderError('NOT_CONFIGURED', 'No AI provider is configured for this agent.');
     const chars = req.system.length + JSON.stringify(req.messages).length + JSON.stringify(req.tools ?? []).length;
     if (chars > AI_LIMITS.maxContextChars * 1.5) throw new AiProviderError('LIMIT_EXCEEDED', 'The request context is larger than the configured maximum.');

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Request } from 'express';
 import { Types } from 'mongoose';
-import { AUDIT_ACTIONS, PERMISSIONS, type AuditAction, type ObjectiveType } from '@mp/shared';
+import { AUDIT_ACTIONS, PERMISSIONS, type ApprovalReadiness, type AuditAction, type ObjectiveType } from '@mp/shared';
 import type { ObjectiveDto } from '@mp/types';
 import type { AppContext } from '../../app-context';
 import { Errors } from '../../lib/errors';
@@ -77,6 +77,15 @@ export class CampaignApprovalGate<Plan extends { _id: Types.ObjectId }> {
   register() {
     if (CampaignApprovalGate.registered.has(this.a.type)) return;
     CampaignApprovalGate.registered.add(this.a.type);
+    const readiness: Record<ApprovalStatus, ApprovalReadiness> = { NONE: 'NOT_APPROVED', REQUESTED: 'PENDING', APPROVED: 'APPROVED', STALE: 'OUTDATED', REJECTED: 'REJECTED' };
+    ObjectiveService.readinessProviders.set(this.a.type, async (org, doc) => {
+      const s = await this.states(org, await this.a.load(org, String(doc._id)), String(doc._id));
+      return { campaign: readiness[s.campaign.status], budget: readiness[s.budget.status] };
+    });
+    ObjectiveService.readReconcilers.push(async (actor, objectiveId) => {
+      const plan = await this.a.load(actor.tenant.organizationId, objectiveId);
+      if (plan) await this.reconcile(actor, objectiveId, plan, true);
+    });
     ObjectiveService.approvalGuards.push(async (e) => {
       if (e.type !== this.a.type || e.subject.kind !== 'DELIVERABLE') return;
       await this.guardApproval(e.objectiveId, e.subject.deliverableId!, e.actor);
@@ -181,8 +190,8 @@ export class CampaignApprovalGate<Plan extends { _id: Types.ObjectId }> {
   }
 
   /** Withdraws on the objective any approval the plan no longer matches. */
-  reconcile(actor: Actor, objectiveId: string, plan: Plan) {
-    return reconcileLedger(this.objectives, actor, objectiveId, this.a.approvalStep, (scope) => this.state(actor.tenant.organizationId, plan, objectiveId, scope));
+  reconcile(actor: Actor, objectiveId: string, plan: Plan, bySystem = false) {
+    return reconcileLedger(this.objectives, actor, objectiveId, this.a.approvalStep, (scope) => this.state(actor.tenant.organizationId, plan, objectiveId, scope), bySystem);
   }
 }
 
@@ -196,16 +205,15 @@ const INVALIDATION_AUDIT: Partial<Record<ObjectiveType, { actions: Record<Approv
  * Withdraws on the objective any approval that has gone stale, so nothing downstream keeps relying on it. A failure is
  * reported to the caller; the approval itself already reads as outdated, because it is computed from the content.
  */
-export async function reconcileLedger(objectives: ObjectiveService, actor: Actor, objectiveId: string, approvalStep: Record<ApprovalScope, string>, state: (scope: ApprovalScope) => Promise<ApprovalState>) {
+export async function reconcileLedger(objectives: ObjectiveService, actor: Actor, objectiveId: string, approvalStep: Record<ApprovalScope, string>, state: (scope: ApprovalScope) => Promise<ApprovalState>, bySystem = false) {
   for (const scope of ['CAMPAIGN', 'BUDGET'] as const) {
     const s = await state(scope);
     if (s.status !== 'STALE' || !s.record) continue;
     const o = await objectives.get(actor, objectiveId);
     const step = o.steps.find((x) => x.id === approvalStep[scope]);
     if (!(step?.output as { approval?: unknown } | undefined)?.approval) continue;
-    await objectives.resetDeliverableApproval(actor, objectiveId, s.record.deliverableId);
     const kind = INVALIDATION_AUDIT[o.type];
-    if (kind) await objectives.recordAudit({ organizationId: actor.tenant.organizationId, actorUserId: actor.userId, actorType: 'user', action: kind.actions[scope], resourceType: kind.resourceType, resourceId: s.record._id, metadata: { event: 'invalidated', version: s.record.version, objectiveId } });
-    await objectives.recordStepOutput(null, actor, objectiveId, approvalStep[scope], { approval: null });
+    if (kind) await objectives.recordAudit({ organizationId: actor.tenant.organizationId, actorUserId: bySystem ? null : actor.userId, actorType: bySystem ? 'system' : 'user', action: kind.actions[scope], resourceType: kind.resourceType, resourceId: s.record._id, metadata: { event: 'invalidated', version: s.record.version, objectiveId } });
+    await objectives.invalidateApproval(actor, objectiveId, [s.record.deliverableId], `the ${scope === 'BUDGET' ? 'budget' : 'campaign'}, or content it uses, changed after it was approved`, bySystem, approvalStep[scope]);
   }
 }

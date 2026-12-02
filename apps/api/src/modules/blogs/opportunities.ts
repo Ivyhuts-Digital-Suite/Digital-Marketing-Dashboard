@@ -1,34 +1,21 @@
 import { randomBytes } from 'node:crypto';
 import type { Types } from 'mongoose';
-import { BLOG_LIMITS, BLOG_THEMES, fillTemplate, INTAKE_SOURCE_LABELS, isOfficialIntake, type BlogTheme, type BlogThemeScope, type Confidence } from '@mp/shared';
+import { ALL_LISTINGS, BLOG_LIMITS, BLOG_THEMES, fillTemplate, INTAKE_SOURCE_LABELS, isOfficialIntake, type BlogTheme, type Confidence, type RunLocation } from '@mp/shared';
 import type { InsightInventoryDto, InsightLocationsDto } from '@mp/types';
 import { CompetitorModel, CompetitorSnapshotModel, type Competitor, type CompetitorSnapshot } from '../intelligence/models';
 import { ContentItemModel, type ContentItem } from '../content-studio/models';
-import { IntakeRecordModel, ResearchSessionModel, type IntakeRecord, type ResearchSession } from '../research/models';
+import { ResearchSessionModel, type IntakeRecord, type ResearchSession } from '../research/models';
 import type { ResearchService } from '../research/research.service';
 import { BlogOpportunityModel, type BlogOpportunity, type OpportunityEvidence, type OpportunityTarget } from './models';
+import { CONFIRMED_DISCOVERY } from '../intelligence/confirmed';
+import { ALL_LISTINGS_NO_INTAKE, appliesTo, listingsCoverage, phraseTemplate, placeWords, resolveTarget, type AboutPlace, type DiscoveryInput } from '../objectives/targeting';
+import { insightEvidence, loadInsightMarket } from '../ivyhuts-insight/evidence';
+import type { LoadedInsightMarket } from '../ivyhuts-insight/evidence';
+import { loadIntakeRows } from '../ivyhuts-insight/intakes';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const norm = (s: string) => s.trim().toLowerCase();
 const KEYWORD_UNAVAILABLE = 'No keyword data provider is connected, so search volume, difficulty and trends are not available. Suggested phrases are derived from the topic only.';
-
-interface Place {
-  scope: BlogThemeScope;
-  name: string;
-  country: string | null;
-  city: string | null;
-  university: string | null;
-}
-
-/** The market as a list of places, one per country, city and university given. */
-export function placesOf(t: OpportunityTarget): Place[] {
-  const single = t.countries.length === 1 ? t.countries[0]! : null;
-  return [
-    ...t.countries.map((c): Place => ({ scope: 'country', name: c, country: c, city: null, university: null })),
-    ...t.cities.map((c): Place => ({ scope: 'city', name: c, country: single, city: c, university: null })),
-    ...t.universities.map((u): Place => ({ scope: 'university', name: u, country: single, city: null, university: u })),
-  ];
-}
 
 export function intakeWindow(r: Pick<IntakeRecord, 'monthFrom' | 'monthTo' | 'startDate' | 'applicationDeadline'>): string {
   if (r.startDate) return `starts ${r.startDate}${r.applicationDeadline ? `, apply by ${r.applicationDeadline}` : ''}`;
@@ -44,8 +31,8 @@ export function intakeWindow(r: Pick<IntakeRecord, 'monthFrom' | 'monthTo' | 'st
 export class OpportunityGenerator {
   constructor(private readonly research: ResearchService) {}
 
-  async generate(org: Types.ObjectId, userId: Types.ObjectId, target: OpportunityTarget): Promise<BlogOpportunity[]> {
-    const places = placesOf(target);
+  async generate(org: Types.ObjectId, userId: Types.ObjectId, input: DiscoveryInput): Promise<BlogOpportunity[]> {
+    const marketData = await loadInsightMarket(org);
     const batchId = randomBytes(6).toString('hex');
     const now = new Date();
     const unavailableGlobal: string[] = [];
@@ -56,16 +43,17 @@ export class OpportunityGenerator {
     if (!hasIvy) unavailableGlobal.push('Ivyhuts data is not connected (Integrations).');
     const locations: InsightLocationsDto | null = hasIvy ? await insight.locations(org).catch(() => null) : null;
     if (hasIvy && !locations) unavailableGlobal.push('The Ivyhuts website could not be reached.');
+    const { places, runIn, target } = resolveTarget(input, locations);
     const inventory = new Map<string, InsightInventoryDto | null>();
-    const inventoryFor = async (p: Place) => {
-      if (!hasIvy) return null;
+    const inventoryFor = async (p: AboutPlace) => {
+      if (!hasIvy || p.scope === 'all') return null;
       const key = `${p.scope}:${norm(p.name)}`;
       if (!inventory.has(key)) inventory.set(key, await (p.scope === 'country' ? insight.inventory(org, { country: p.name }) : insight.inventory(org, { city: p.city ?? this.cityOfUniversity(locations, p.university) ?? p.name })).catch(() => null));
       return inventory.get(key)!;
     };
 
-    const intakeRows = await IntakeRecordModel.find({ organizationId: org, countryKey: { $in: [...new Set(places.map((p) => norm(p.country ?? '')).filter(Boolean))] } }).sort({ monthFrom: 1 }).lean<IntakeRecord[]>();
-    const competitors = await CompetitorModel.find({ organizationId: org, discoveryStatus: 'CONFIRMED', status: 'TRACKED' }).lean<Competitor[]>();
+    const intakeRows = await loadIntakeRows(org, [...new Set(places.map((p) => norm(p.country ?? '')).filter(Boolean))]);
+    const competitors = await CompetitorModel.find({ organizationId: org, discoveryStatus: CONFIRMED_DISCOVERY, status: 'TRACKED' }).lean<Competitor[]>();
     const snapshots = competitors.length ? await CompetitorSnapshotModel.find({ organizationId: org, competitorId: { $in: competitors.map((c) => c._id) }, kind: 'WEB_SCAN' }).sort({ capturedAt: -1 }).lean<CompetitorSnapshot[]>() : [];
     const latestByCompetitor = new Map<string, CompetitorSnapshot>();
     for (const s of snapshots) if (!latestByCompetitor.has(String(s.competitorId))) latestByCompetitor.set(String(s.competitorId), s);
@@ -77,7 +65,7 @@ export class OpportunityGenerator {
     const out: Array<Omit<BlogOpportunity, '_id' | 'createdAt' | 'updatedAt'>> = [];
     for (const place of places) {
       const inv = await inventoryFor(place);
-      for (const theme of BLOG_THEMES.filter((t) => t.scopes.includes(place.scope))) out.push(this.build({ org, userId, now, batchId, target, place, theme, inv, locations, intakeRows, competitors, latestByCompetitor, library, sessions, hasIvy, unavailableGlobal, keywordAvailable }));
+      for (const theme of BLOG_THEMES.filter((t) => appliesTo(t.scopes, place))) out.push(this.build({ org, userId, now, batchId, target, runIn, marketData, place, theme, inv, locations, intakeRows, competitors, latestByCompetitor, library, sessions, hasIvy, unavailableGlobal, keywordAvailable }));
     }
     // Strongest data support first; keep a spread across places so one place does not crowd out the rest.
     out.sort((a, b) => b.supportScore - a.supportScore || a.title.localeCompare(b.title));
@@ -97,7 +85,7 @@ export class OpportunityGenerator {
   }
 
   private build(c: {
-    org: Types.ObjectId; userId: Types.ObjectId; now: Date; batchId: string; target: OpportunityTarget; place: Place; theme: BlogTheme; inv: InsightInventoryDto | null; locations: InsightLocationsDto | null;
+    org: Types.ObjectId; marketData: LoadedInsightMarket | null; userId: Types.ObjectId; now: Date; batchId: string; target: OpportunityTarget; runIn: RunLocation[]; place: AboutPlace; theme: BlogTheme; inv: InsightInventoryDto | null; locations: InsightLocationsDto | null;
     intakeRows: IntakeRecord[]; competitors: Competitor[]; latestByCompetitor: Map<string, CompetitorSnapshot>; library: Array<Pick<ContentItem, '_id' | 'title' | 'status' | 'searchText'>>; sessions: ResearchSession[]; hasIvy: boolean; unavailableGlobal: string[]; keywordAvailable: boolean;
   }): Omit<BlogOpportunity, '_id' | 'createdAt' | 'updatedAt'> {
     const { place, theme } = c;
@@ -116,7 +104,7 @@ export class OpportunityGenerator {
         intake = { name: pick.name, kindLabel: INTAKE_SOURCE_LABELS[pick.kind], estimated: !isOfficialIntake(pick.kind), window: intakeWindow(pick), sourceUrl: pick.sourceUrl };
         score += isOfficialIntake(pick.kind) ? 2 : 1;
         evidence.push({ label: `${pick.name} (${INTAKE_SOURCE_LABELS[pick.kind].toLowerCase()})`, kind: 'INTAKE', note: `${intakeWindow(pick)}${isOfficialIntake(pick.kind) ? '' : '. An estimate, not an official date'}`, refModel: null, refId: String(pick._id), url: pick.sourceUrl });
-      } else unavailable.push(country ? `No intake information is on file for ${country}.` : 'No country was given, so intake could not be matched.');
+      } else unavailable.push(place.scope === 'all' ? ALL_LISTINGS_NO_INTAKE : country ? `No intake information is on file for ${country}.` : 'No country was given, so intake could not be matched.');
     }
 
     // Ivyhuts data.
@@ -129,6 +117,24 @@ export class OpportunityGenerator {
       if (theme.housing) score += 1;
       evidence.push({ label: 'Ivyhuts listings', kind: 'IVYHUTS', note: ivy.note, refModel: null, refId: null, url: null });
     } else if (c.hasIvy && c.inv && theme.housing) unavailable.push(`Ivyhuts has no listings for ${place.name}.`);
+    const coverage = place.scope === 'all' ? listingsCoverage(c.locations) : null;
+    if (coverage) {
+      Object.assign(ivy, { available: true, ...coverage });
+      if (theme.housing) score += 1;
+      evidence.push({ label: ALL_LISTINGS, kind: 'IVYHUTS', note: coverage.note, refModel: null, refId: null, url: null });
+    }
+
+    // Copied Ivyhuts Insight figures: aggregates with their capture date, never read as demand.
+    const market = insightEvidence(c.marketData, place);
+    if (market) {
+      if (market.sources) evidence.push(market.sources);
+      if (market.evidence) {
+        evidence.push(market.evidence);
+        if (theme.housing && !market.stale) score += 1;
+        Object.assign(ivy, { available: true, note: ivy.available ? ivy.note : 'Figures from Ivyhuts Insight (listed inventory, not demand).', metrics: [...ivy.metrics, ...market.metrics] });
+      }
+      unavailable.push(...market.missing);
+    }
 
     // Competitor gap, from stored scans only.
     const terms = theme.match.map(norm);
@@ -146,8 +152,10 @@ export class OpportunityGenerator {
     if (gap.competitors.length) evidence.push({ label: 'Competitor coverage', kind: 'COMPETITOR', note: gap.note, refModel: 'Competitor', refId: String(covering[0]!._id), url: covering[0]!.website });
 
     // Existing content.
-    const placeTokens = [place.name, place.city, place.country].filter(Boolean).map((x) => norm(x!));
-    const overlap = c.library.filter((l) => terms.some((t) => l.searchText.includes(t)) && placeTokens.some((p) => l.searchText.includes(p))).slice(0, 3);
+    const all = place.scope === 'all';
+    const placeTokens = all ? [] : [place.name, place.city, place.country].filter(Boolean).map((x) => norm(x!));
+    const here = (t: string) => all || placeTokens.some((p) => t.includes(p));
+    const overlap = c.library.filter((l) => terms.some((t) => l.searchText.includes(t)) && here(l.searchText)).slice(0, 3);
     if (overlap.length) {
       score -= 1;
       evidence.push({ label: 'Already in your content library', kind: 'LIBRARY', note: overlap.map((o) => `“${o.title}” (${o.status.toLowerCase().replace('_', ' ')})`).join('; '), refModel: 'ContentItem', refId: String(overlap[0]!._id), url: null });
@@ -163,11 +171,12 @@ export class OpportunityGenerator {
 
     const intakeName = intake?.name ?? c.target.intake;
     const support: Confidence = score >= 4 ? 'HIGH' : score >= 2 ? 'MEDIUM' : 'LOW';
-    const fill = (t: string) => fillTemplate(t, { place: place.name, intake: intakeName });
+    const fill = (t: string) => fillTemplate(t, { place: placeWords(t, place), intake: intakeName });
+    const phrase = (t: string) => fillTemplate(phraseTemplate(t, place), { place: place.name, intake: intakeName }).toLowerCase();
     return {
-      batchId: c.batchId, organizationId: c.org, themeId: theme.id, topic: theme.label, title: fill(theme.title), country: place.country, city: place.city ?? (place.scope === 'city' ? place.name : null), university: place.university,
+      batchId: c.batchId, organizationId: c.org, themeId: theme.id, topic: theme.label, title: fill(theme.title), country: place.country, city: place.city ?? (place.scope === 'city' ? place.name : null), university: place.university, runIn: c.runIn, allListings: all,
       audience: theme.audience, segment: theme.segment, intake, searchIntent: theme.intent, angle: theme.angle, rationale: theme.rationale, competitorGap: gap, ivyhutsRelevance: ivy,
-      keywords: theme.terms.map((t) => ({ term: fill(t).toLowerCase(), basis: 'Derived from the topic and place. No search volume is implied.' })),
+      keywords: theme.terms.map((t) => ({ term: phrase(t), basis: 'Derived from the topic and place. No search volume is implied.' })),
       keywordMetrics: { available: false, reason: KEYWORD_UNAVAILABLE }, evidence, libraryOverlap: overlap.map((o) => ({ contentId: String(o._id), title: o.title, status: o.status })),
       researchSessionIds: research.map((r) => String(r._id)), support, supportScore: score, unavailable: [...new Set(unavailable)], target: c.target, status: 'NEW', objectiveId: null, generatedAt: c.now, createdBy: c.userId,
     };

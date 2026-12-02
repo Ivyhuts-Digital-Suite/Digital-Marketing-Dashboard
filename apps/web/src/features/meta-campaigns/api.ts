@@ -1,7 +1,8 @@
 'use client';
 
+import type { CampaignCreatedMark } from '@mp/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Confidence, CreativeReadiness, MetaAudience, MetaBudget, MetaCheck, MetaConfiguration, MetaCreative, MetaForecastLine, MetaHistory, MetaStrategy } from '@mp/shared';
+import type { Confidence, CreativeReadiness, MetaAudience, MetaBudget, MetaCheck, MetaConfiguration, MetaCreative, MetaForecastLine, MetaHistory, MetaRunLocation, MetaStrategy } from '@mp/shared';
 import type { EntityPerformanceRowDto, KpiSet, ObjectiveDto, PaginationMeta } from '@mp/types';
 import { apiRequest, apiRequestWithMeta, type RequestOptions } from '@/lib/api-client';
 import { orgKey, useWorkspace } from '@/lib/session';
@@ -17,6 +18,8 @@ export interface OpportunityDto {
   country: string | null;
   city: string | null;
   university: string | null;
+  runIn?: MetaRunLocation[];
+  allListings?: boolean;
   audience: string;
   segment: string;
   intake: { name: string; kindLabel: string; window: string } | null;
@@ -72,6 +75,8 @@ export interface WorkspaceDto {
 export interface AssetsDto {
   content: Array<{ id: string; title: string; status: string; platform: string; format: string; images: number }>;
   videos: Array<{ id: string; title: string; kind: 'UGC' | 'REMOTION' }>;
+  /** Studio-approved records an objective does not currently approve, with the reason. */
+  blocked: Array<{ id: string; reason: string }>;
 }
 export interface LaunchDto {
   ready: boolean;
@@ -81,9 +86,15 @@ export interface LaunchDto {
   approvals: { campaign: ApprovalDto; budget: ApprovalDto };
   versions: { configuration: number; budget: number };
   canRecord: boolean;
+  created: CampaignCreatedMark | null;
+  campaignName: string;
   notice: string;
 }
 export interface MeasurementDto {
+  /** Results are shown only once a person marked the campaign as created. */
+  created: CampaignCreatedMark | null;
+  /** Synchronized campaigns found by the name. */
+  matched: string[];
   available: Array<{ id: string; name: string; objective: string | null; status: string; lastSyncedAt: string | null }>;
   linked: string[];
   results: Array<{ campaignId: string; name: string; status: string; objective: string | null; accountName: string; currency: string; current: KpiSet; previous: KpiSet | null; range: { from: string; to: string }; previousRange: { from: string; to: string } | null; adSets: EntityPerformanceRowDto[]; ads: EntityPerformanceRowDto[]; lastSyncedAt: string | null; metricsSyncedAt: string | null }>;

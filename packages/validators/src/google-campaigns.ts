@@ -26,6 +26,7 @@ import {
   keywordProblem,
 } from '@mp/shared';
 import { objectIdSchema } from './common';
+import { discoveryFields, hasRunLocation, NEEDS_RUN_LOCATION } from './targeting';
 
 const text = (max: number) => z.string().trim().max(max, `Must be at most ${max} characters`);
 const blank = (v: unknown) => (v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v);
@@ -46,9 +47,9 @@ const version = z.number().int().min(0);
 const unique = <T>(items: T[], key: (t: T) => string) => new Set(items.map(key)).size === items.length;
 
 export const googleTargetSchema = z
-  .object({ countries: list(GOOGLE_LIMITS.targetItems, 80), cities: list(GOOGLE_LIMITS.targetItems, 80), universities: list(GOOGLE_LIMITS.targetItems, 160), intake: optionalText(60), context: optionalText(GOOGLE_LIMITS.contextChars) })
+  .object({ ...discoveryFields(GOOGLE_LIMITS) })
   .strict()
-  .refine((t) => t.countries.length + t.cities.length + t.universities.length > 0, 'Name at least one country, city or university');
+  .refine(hasRunLocation, NEEDS_RUN_LOCATION);
 export const googleOpportunityListSchema = z
   .object({
     batchId: z.string().regex(/^[a-f0-9]{12}$/).optional(),
@@ -293,3 +294,5 @@ export type GoogleOpportunityListQuery = z.infer<typeof googleOpportunityListSch
 export type GoogleMeasurementQuery = z.infer<typeof googleMeasurementQuerySchema>;
 export type GoogleMeasurementNoteInput = z.infer<typeof googleMeasurementNoteSchema>;
 export type GoogleProposalDecision = z.infer<typeof googleProposalDecisionSchema>;
+
+export const googleCreatedSchema = z.object({ campaignName: z.string().trim().min(1, 'Enter the campaign name').max(256) }).strict();

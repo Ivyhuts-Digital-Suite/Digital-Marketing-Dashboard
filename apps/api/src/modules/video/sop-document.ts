@@ -11,12 +11,12 @@ const unescapePdf = (s: string) => s.replace(/\\([nrtbf()\\])/g, (_m, c: string)
  * strings, as produced by common document generators). It is NOT a general PDF reader: scanned or
  * font-encoded PDFs yield no text, which is reported as "not confirmed", never as a match.
  */
-export function probePdfText(data: Buffer, maxChars = 200_000): string {
+export function probePdfText(data: Buffer, maxChars = 200_000, maxStreams = 40): string {
   const raw = data.toString('latin1');
   const out: string[] = [];
   const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   let m: RegExpExecArray | null;
-  let budget = 40;
+  let budget = maxStreams;
   while ((m = streamRe.exec(raw)) && budget-- > 0 && out.join('').length < maxChars) {
     let content = m[1]!;
     try {

@@ -65,6 +65,58 @@ own request unless they also hold the manage permission. Withdrawal by the reque
 Deciding is claimed atomically, so two reviewers cannot both decide. **Approval records a decision and
 nothing else: it never publishes, launches, spends or calls an external service.**
 
+### What a content approval covers (Blog, LinkedIn, Remotion, UGC)
+
+The approval covers one artifact: the article, the post or the rendered video (`artifact-approval.ts`). Reviews of a
+strategy, script, brief, step or the objective record their own decision and change nothing on the artifact.
+
+- **Binding.** The review must be for the deliverable that points at the objective's current article, post or video, and
+  the artifact must not have been submitted again after that request. Changing a submitted artifact requires leaving review
+  and submitting again, so a decision never covers a later revision. A video must also have been rendered after the latest
+  script, footage or composition change, and only that render can be published.
+- **Completion.** On version 2 workflows the review and publishing steps can be completed, and a publication recorded from
+  the objective, only while the approval holds: the artifact is approved, its deliverable is approved, the latest decision
+  on it is an approval, and nothing was submitted since. `approval` and `publication` step values cannot be written by a
+  person.
+- **Invalidation.** Reopening or archiving in Content Studio, reopening a video, removing the approved deliverable, or
+  changing a step the artifact rests on withdraws the approval at once: the deliverable returns to "not approved", the
+  review step reopens, later steps are flagged, and an `APPROVAL_INVALIDATED` entry is added. Review records and step
+  history are kept. Opening an objective also corrects an approval that no longer holds (recorded as a system change).
+- A strategy, script or brief deliverable loses its approval when that text changes.
+- Images of an objective's content cannot be added, regenerated or removed while it is in review or approved.
+- An approval given only in Content Studio or Video production approves the content there, not for the objective.
+- Version 1 objectives have no completion rules of this kind.
+
+### What "approved" means
+
+An objective reads as approved only while every approval it requires holds (`OBJECTIVE_APPROVAL_REQUIREMENTS`):
+
+| Objective | Required | Status label |
+| --- | --- | --- |
+| Blog, LinkedIn, Remotion, UGC | the article, post or video | Content approved |
+| Meta campaign, Google Ads | the campaign and, separately, the budget | Campaign and budget approved |
+
+Approving a strategy, script, brief, step or the objective itself records that decision and leaves the status in progress.
+The API returns `readiness` (each requirement as approved, not approved, waiting, sent back or outdated), computed from the
+artifact and review records or the campaign approval ledger. Marking an approved step done returns the status to in
+progress while `readiness` still shows what holds. No approval authorizes publishing, launching or spending. Version 1
+workflows keep their earlier behaviour and report no requirements.
+
+### Three approval scopes
+
+| Scope | Given in | Covers |
+| --- | --- | --- |
+| Studio approval | Content Studio, Video production | the record in its studio |
+| Objective approval | the objective's review | that article, post or video, for the objective that made it |
+| Campaign and budget approval | the campaign objective | a campaign plan (including the content it links) and its money; never the content itself |
+
+Content made inside a content objective can be scheduled or recorded as published in Content Studio, offered as a Meta
+creative or Google landing-page content, and counted as ready, only while **both** its studio approval and its objective's
+approval hold (`content-eligibility.ts`). Content made in a studio on its own needs only its studio approval. Each campaign
+that reuses content keeps its own approvals; withdrawing the content's approval outdates every campaign approval that
+covers it, and a campaign objective corrects itself when opened. Cancelling the source objective makes its content
+ineligible; archiving it does not.
+
 ### Background generation and attached opportunities
 
 - A strategy generation writes its "pending" marker before the job is queued, and the job writes the step last. A failed
@@ -125,3 +177,25 @@ persistence/resume, archive/cancel, evidence, deliverables, approvals, activity,
 isolation, concurrency), `apps/web/src/features/objectives/instances/instances.test.ts`, and the
 browser reviews `e2e/objectives-review.mjs` and `e2e/<name>-review.mjs` on a throwaway database (see
 [DEVELOPMENT.md](DEVELOPMENT.md) for the isolated-review setup).
+
+## Objective SOP
+
+Blog, Remotion video, UGC video and LinkedIn objectives accept an uploaded procedure (`/objectives/:id/sop`: .docx, text PDF,
+.txt or .md; 5 MB; at most 30,000 characters, never truncated). Every AI task working for the objective (strategy, drafts,
+scripts, scenes, briefs, edits, research summaries) receives it in its instructions, below the safety rules. It does not
+change deterministic steps (opportunity discovery, script-to-scene conversion), fixed output structures such as the
+organization video SOP's sections, or automatic checks, and it does not rewrite existing work.
+
+## Opportunity discovery: two locations
+
+Blog, Remotion Video, UGC Video, LinkedIn Content, Meta Campaigns and Google Ads take the same two inputs
+(`runLocations`, `aboutLocations`, plus the optional intake and context):
+
+- **Where the output runs** (required): countries or cities where its audience is. It guides audience research,
+  strategy and, for ads, the proposed location targeting.
+- **What the output is about** (optional): countries, cities or universities. Each is recognised from the Ivyhuts
+  location data first. It drives topics, titles, keywords, evidence and research on the destination.
+- **Nothing named for the second** means all Ivyhuts listings. Ideas then cite coverage from the Ivyhuts location
+  data, match no single intake, skip research that needs one place, and leave out single-university topics.
+
+Opportunities saved before this change keep working: they only name what they are about.

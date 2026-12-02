@@ -11,6 +11,7 @@ import { errorMessage } from '@/features/crm/presentation';
 import { useMediaUrl } from '@/features/intelligence/media';
 import { useCs, useCsMutation } from './api';
 import { Section, textarea } from './shared';
+import { CopyButton, DownloadFile } from '@/components/ui/outputs';
 
 interface AssetsResponse {
   items: ContentAssetDto[];
@@ -69,7 +70,8 @@ export function ImageAssets({ item }: { item: ContentItemDto }) {
           {images.map((a) => (
             <li key={a.id} className="space-y-2 rounded-lg border border-border p-2">
               {a.status === 'GENERATED' ? <Preview asset={a} /> : <p className="rounded-lg bg-surface-muted p-3 text-xs text-muted">{a.status === 'PENDING' ? 'Generating…' : a.status === 'FAILED' ? `Failed: ${a.error}` : 'Prompt only — not generated.'}</p>}
-              <p className="line-clamp-3 text-xs text-muted">{a.prompt}</p>
+              <div className="flex items-start gap-1"><p className="line-clamp-3 min-w-0 flex-1 text-xs text-muted">{a.prompt}</p><CopyButton iconOnly text={a.prompt} what="image prompt" /></div>
+              {a.status === 'GENERATED' && a.fileUrl && <DownloadFile path={a.fileUrl} name={`${item.title} image`} label="Download image" />}
               <div className="flex flex-wrap items-center gap-1.5">
                 {a.approved ? <Badge tone="success">Approved by {a.approved.by?.name ?? '—'}</Badge> : a.status === 'GENERATED' && <Badge tone="warning">Not approved</Badge>}
                 {a.variantOf && <Badge>Variation</Badge>}

@@ -1,5 +1,5 @@
 import { model, Schema, type Types } from 'mongoose';
-import { INTEGRATION_PROVIDERS, type IntegrationProvider } from '@mp/shared';
+import { CREDENTIAL_PROVIDERS, type CredentialProvider } from '@mp/shared';
 import { createSchema } from '../../../lib/mongoose/base-schema';
 import type { EncryptedSecret } from '../../../lib/vault/token-vault';
 
@@ -17,7 +17,7 @@ export interface OAuthState {
   _id: Types.ObjectId;
   stateHash: string;
   bindingHash: string;
-  provider: IntegrationProvider;
+  provider: CredentialProvider;
   organizationId: Types.ObjectId;
   userId: Types.ObjectId;
   sessionId: Types.ObjectId;
@@ -34,7 +34,7 @@ export interface OAuthState {
 const oauthStateSchema = createSchema<OAuthState>({
   stateHash: { type: String, required: true },
   bindingHash: { type: String, required: true },
-  provider: { type: String, enum: INTEGRATION_PROVIDERS, required: true },
+  provider: { type: String, enum: CREDENTIAL_PROVIDERS, required: true },
   organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true },
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   sessionId: { type: Schema.Types.ObjectId, ref: 'Session', required: true },

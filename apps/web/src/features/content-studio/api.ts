@@ -33,7 +33,11 @@ export function useCsMutation<TBody, TResult = unknown>(build: (body: TBody) => 
       return apiRequest<TResult>(`${CS}${req.path}`, { method: req.method, body: req.body, organizationId: organization.id });
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: csKey(organization.id) });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: csKey(organization.id) }),
+        // Reopening, submitting or archiving here can change an objective's approval.
+        ...['objectives', 'blogs', 'linkedin', 'remotion'].map((area) => queryClient.invalidateQueries({ queryKey: orgKey(organization.id, area) })),
+      ]);
     },
   });
 }

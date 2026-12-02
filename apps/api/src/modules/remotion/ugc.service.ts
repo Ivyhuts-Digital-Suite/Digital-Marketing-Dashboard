@@ -17,6 +17,8 @@ import { RemotionService, type RemotionActor } from './remotion.service';
 import { evidenceItems, type EvidenceItem } from './script';
 import { saveBrief, saveComposition } from './ugc-store';
 import { syncUgcLibrary, blockersOf, briefFromStrategy, clipProblems, defaultComposition, NOT_APPLIED_TO_UGC, sceneText, validateUgc, type ClipSelection } from './ugc';
+import { runInLabel } from '@mp/shared';
+import { audienceWhere, subjectWords } from '../objectives/targeting';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -76,9 +78,10 @@ export class UgcService extends RemotionService {
 
   protected override researchPlan(opp: Parameters<RemotionService['researchPlan']>[0], place: string, kind: ResearchKind) {
     return [
-      { type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { country: opp.country ?? undefined, city: opp.city ?? undefined, university: opp.university ?? undefined, topic: opp.topic } },
-      { type: 'COMPETITOR_ADS' as ResearchKind, title: `Competitor video ads and messaging: ${opp.topic} (${place})`.slice(0, 160), context: { topic: `${opp.topic} ${place}`.trim(), country: opp.country ?? undefined } },
-      { type: 'AUDIENCE' as ResearchKind, title: `Student housing concerns: ${opp.audience}`.slice(0, 160), context: { topic: `${opp.audience} housing concerns ${place}`.trim(), country: opp.country ?? undefined, city: opp.city ?? undefined } },
+      // Research on one place needs a place; an idea about all listings has none.
+      ...(opp.allListings ? [] : [{ type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { country: opp.country ?? undefined, city: opp.city ?? undefined, university: opp.university ?? undefined, topic: opp.topic } }]),
+      { type: 'COMPETITOR_ADS' as ResearchKind, title: `Competitor video ads and messaging: ${opp.topic} (${place})`.slice(0, 160), context: { topic: `${opp.topic} ${subjectWords(opp)}`.trim(), country: opp.country ?? undefined } },
+      { type: 'AUDIENCE' as ResearchKind, title: `Student housing concerns: ${opp.audience}`.slice(0, 160), context: { topic: `${opp.audience} housing concerns ${runInLabel(opp) || place}`.trim(), ...audienceWhere(opp) } },
     ];
   }
 
@@ -236,6 +239,7 @@ export class UgcService extends RemotionService {
 
   async restoreBrief(req: Request, a: RemotionActor, objectiveId: string, number: number) {
     const o = await this.videoObjective(a, objectiveId);
+    if (!o.allowed.edit) throw Errors.forbidden('You cannot change this objective right now');
     const p = await this.requireProject(a, objectiveId);
     this.requireEditable(a, p);
     const v = p.ugc?.brief?.versions.find((x) => x.number === number);
@@ -404,6 +408,7 @@ export class UgcService extends RemotionService {
 
   async restoreComposition(req: Request, a: RemotionActor, objectiveId: string, number: number) {
     const o = await this.videoObjective(a, objectiveId);
+    if (!o.allowed.edit) throw Errors.forbidden('You cannot change this objective right now');
     const p = await this.requireProject(a, objectiveId);
     this.requireEditable(a, p);
     const v = p.ugc?.composition?.versions.find((x) => x.number === number);

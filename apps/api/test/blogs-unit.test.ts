@@ -1,8 +1,10 @@
+import { intentThemeKeywords } from '@mp/shared';
 import { describe, expect, it } from 'vitest';
 import { BLOG_AI_ACTIONS, BLOG_THEMES, fillTemplate, latestWorkflow, validateWorkflowDefinition, WORKFLOW_DEFINITIONS } from '@mp/shared';
 import { blogAiEditSchema, blogMeasurementEntrySchema, blogStrategyOutputSchema, blogTargetSchema } from '@mp/validators';
 import { buildExport, htmlToMarkdown } from '../src/modules/blogs/export';
-import { intakeWindow, placesOf } from '../src/modules/blogs/opportunities';
+import { intakeWindow } from '../src/modules/blogs/opportunities';
+import { classifyAbout, classifyRunIn, resolveTarget } from '../src/modules/objectives/targeting';
 import { analyzeSeo, readability, type SeoBody } from '../src/modules/blogs/seo';
 
 const para = (n: number, kw = 'student accommodation in Berlin') => `<p>Finding ${kw} takes planning. ${Array.from({ length: n }, (_, i) => `Each step number ${i} is simple and quick to do on your own.`).join(' ')}</p>`;
@@ -168,20 +170,25 @@ describe('themes, workflow and validators', () => {
     for (const d of WORKFLOW_DEFINITIONS) expect(validateWorkflowDefinition(d), `${d.key} v${d.version}`).toEqual([]);
   });
 
-  it('turns a target into places and describes intake windows from stored data only', () => {
-    const t = { countries: ['Germany'], cities: ['Berlin'], universities: ['TU Berlin'], intake: null, context: null };
-    expect(placesOf(t).map((p) => [p.scope, p.name, p.country])).toEqual([['country', 'Germany', 'Germany'], ['city', 'Berlin', 'Germany'], ['university', 'TU Berlin', 'Germany']]);
-    expect(placesOf({ ...t, countries: ['Germany', 'France'] }).find((p) => p.scope === 'city')!.country).toBeNull();
+  it('turns the two locations into places and describes intake windows from stored data only', () => {
+    expect(classifyAbout(['Germany', 'Berlin', 'Berlin University of the Arts'], null).map((p) => [p.scope, p.name, p.country])).toEqual([['country', 'Germany', 'Germany'], ['city', 'Berlin', 'Germany'], ['university', 'Berlin University of the Arts', 'Germany']]);
+    expect(classifyAbout(['Germany', 'France', 'Berlin'], null).find((p) => p.scope === 'city')!.country).toBeNull();
+    expect(classifyRunIn(['India', 'Dubai'], null)).toEqual([{ type: 'COUNTRY', value: 'India' }, { type: 'CITY', value: 'Dubai' }]);
+    const all = resolveTarget({ runLocations: ['India'], aboutLocations: [] }, null);
+    expect([all.allListings, all.places.map((p) => p.scope), all.target.countries]).toEqual([true, ['all'], []]);
+    const ideas = intentThemeKeywords({ city: null, university: null, country: null, allListings: true }).map((k) => k.text);
+    expect(ideas).toContain('student accommodation abroad');
+    expect(ideas.join(' ')).not.toMatch(/in abroad|near abroad|\{p\}/);
     expect(intakeWindow({ monthFrom: 9, monthTo: 10, startDate: null, applicationDeadline: null })).toBe('Sep–Oct');
     expect(intakeWindow({ monthFrom: 9, monthTo: 9, startDate: null, applicationDeadline: null })).toBe('Sep');
     expect(intakeWindow({ monthFrom: 10, monthTo: 10, startDate: '2027-10-01', applicationDeadline: '2027-07-15' })).toBe('starts 2027-10-01, apply by 2027-07-15');
   });
 
   it('validates targets, AI edit requests, strategy output and measurement notes strictly', () => {
-    expect(blogTargetSchema.safeParse({ countries: [], cities: [], universities: [] }).success).toBe(false);
-    expect(blogTargetSchema.safeParse({ countries: ['Germany'], extra: 1 }).success).toBe(false);
-    expect(blogTargetSchema.safeParse({ countries: Array(6).fill('x') }).success).toBe(false);
-    expect(blogTargetSchema.safeParse({ countries: ['Germany'], intake: 'September' }).success).toBe(true);
+    expect(blogTargetSchema.safeParse({ runLocations: [], aboutLocations: ['Germany'] }).success).toBe(false);
+    expect(blogTargetSchema.safeParse({ runLocations: ['India'], extra: 1 }).success).toBe(false);
+    expect(blogTargetSchema.safeParse({ runLocations: ['India'], aboutLocations: Array(6).fill('x') }).success).toBe(false);
+    expect(blogTargetSchema.safeParse({ runLocations: ['India'], intake: 'September' }).success).toBe(true);
     const edit = (b: Record<string, unknown>) => blogAiEditSchema.safeParse({ version: 1, ...b });
     expect(edit({ action: 'rewrite', target: 'introduction' }).success).toBe(true);
     expect(edit({ action: 'rewrite', target: 'section:why-it-matters', selection: 'some text' }).success).toBe(true);

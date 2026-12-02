@@ -13,6 +13,7 @@ import { VideoAiSuggestionModel, type VideoAiSuggestion } from './models';
 import { evidenceItems, figuresOf } from './script';
 import { saveBrief } from './ugc-store';
 import { briefFromStrategy, sopRestrictions, syncUgcLibrary } from './ugc';
+import { TARGET_RULE, targetFacts } from '../objectives/targeting';
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const UGC_RULES = `${RULES}\nThe creator is a real person filming themselves: write guidance for them, never put words in their mouth that state unsupported facts about Ivyhuts properties or services.`;
@@ -30,10 +31,11 @@ export async function runUgcStrategy(ctx: AppContext, run: AgentRun, rawInput: u
   const opp = pack.opportunity;
   const system = run.systemPreamble(`You are the strategist for creator-led (UGC) marketing videos: a real creator speaks to camera and the team composes the footage in a circle with graphics.\n${UGC_RULES}`);
   const prompt = [
-    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ title: opp.title, topic: opp.topic, country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, creatorType: opp.creatorType, message: opp.message, format: opp.format, hook: opp.hook, cta: opp.cta, rationale: opp.rationale, ivyhutsRelevance: opp.ivyhutsRelevance, competitorObservations: opp.competitorObservations, unavailable: opp.unavailable }), run.boundary, 3500).text}`,
+    `Opportunity (selected by the member):\n${fenceUntrusted('opportunity', JSON.stringify({ title: opp.title, topic: opp.topic, ...targetFacts(opp), country: opp.country, city: opp.city, university: opp.university, audience: opp.audience, segment: opp.segment, intake: opp.intake, creatorType: opp.creatorType, message: opp.message, format: opp.format, hook: opp.hook, cta: opp.cta, rationale: opp.rationale, ivyhutsRelevance: opp.ivyhutsRelevance, competitorObservations: opp.competitorObservations, unavailable: opp.unavailable }), run.boundary, 3500).text}`,
     sopBlock(sop),
     packBlock(pack, run.boundary),
     `Organization profile (unverified items may be wrong):\n${brain.text}`,
+    TARGET_RULE,
     'Write the UGC strategy. storyProgression has 3 to 7 beats. talkingPoints are things the creator can say in their own words. supportingFacts mark each statement FACT (cites evidence ids) or INFERENCE. missingInformation lists what is needed but not available. Competitor ads are observations only: never claim they perform well or badly.',
   ].join('\n\n');
   await run.progress('strategy', 45, 'Writing the strategy');

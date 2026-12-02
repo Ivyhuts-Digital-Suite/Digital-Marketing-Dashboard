@@ -62,15 +62,25 @@ API logs it at startup.
 
 > M14: the Google Ads and Meta application credentials are deployment defaults too; each organization can register its own application in the dashboard. OAuth redirect URIs default to `<WEB_URL>/api/v1/integrations/{google,meta}/callback` when not set.
 
-All four or none. Setup: [GOOGLE_ADS_INTEGRATION.md](GOOGLE_ADS_INTEGRATION.md).
+All three or none. Setup: [GOOGLE_ADS_INTEGRATION.md](GOOGLE_ADS_INTEGRATION.md).
 
 | Variable | Default | Description |
 |---|---|---|
 | `GOOGLE_CLIENT_ID` | – | OAuth client ID (Web application) |
 | `GOOGLE_CLIENT_SECRET` | – | OAuth client secret |
-| `GOOGLE_DEVELOPER_TOKEN` | – | Google Ads API developer token (test access only reaches test accounts) |
 | `GOOGLE_REDIRECT_URI` | – | Must be `<WEB_URL>/api/v1/integrations/google/callback` and registered in Google Cloud |
 | `GOOGLE_ADS_API_VERSION` | `v26` | Google Ads API version (`vNN`), used for every Ads request |
+
+## Google Drive file storage
+
+Setup, scope and troubleshooting: [GOOGLE_DRIVE.md](GOOGLE_DRIVE.md). Separate from the Google Ads variables; server only.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `GOOGLE_DRIVE_ENABLED` | `false` | `true` requires the three values below and `TOKEN_ENCRYPTION_KEY` |
+| `GOOGLE_DRIVE_CLIENT_ID` | – | OAuth client (Web application) |
+| `GOOGLE_DRIVE_CLIENT_SECRET` | – | Secret; never a `NEXT_PUBLIC_` variable |
+| `GOOGLE_DRIVE_REDIRECT_URI` | – | `<WEB_URL>/api/v1/drive/callback`, registered in Google Cloud |
 
 ## Meta
 

@@ -9,6 +9,7 @@ import { has, type AiActor } from '../ai/runtime/tenant';
 import { AdLibraryError, MetaAdLibraryClient, type AdLibraryProvider } from './ad-library';
 import { emitIntelligenceEvent } from './events';
 import { AdCollectionRunModel, CompetitorAdModel, CompetitorModel, CompetitorSnapshotModel, type AdCollectionRun, type Competitor, type CompetitorAd, type ObservedAd } from './models';
+import { CONFIRMED_DISCOVERY, isConfirmed } from './confirmed';
 
 const P = PERMISSIONS;
 const MAX_ATTEMPTS = 3;
@@ -114,7 +115,7 @@ export class AdCollectionService {
     const org = actor.tenant.organizationId;
     const c = await CompetitorModel.findOne({ _id: new Types.ObjectId(competitorId), organizationId: org }).lean<Competitor>();
     if (!c) throw Errors.notFound('Competitor');
-    if (c.status !== 'TRACKED' || c.discoveryStatus !== 'CONFIRMED') throw Errors.conflict('Confirm the competitor before collecting its ads.');
+    if (c.status !== 'TRACKED' || !isConfirmed(c)) throw Errors.conflict('Confirm the competitor before collecting its ads.');
     if (!(await adLibraryFor(this.ctx, org))) throw new AppError(409, 'CONFLICT', 'The Meta Ad Library is not configured (Settings → Integrations → Meta Ad Library).');
     if (!c.adLibraryPageIds.length) throw Errors.badRequest('Add the competitor’s Facebook page id first (use “Find page”).');
     const since = new Date(Date.now() - 86_400_000);
@@ -217,7 +218,7 @@ export class AdCollectionService {
     ).lean<AdCollectionRun>();
     if (!run) return null;
     const competitor = await CompetitorModel.findOne({ _id: run.competitorId, organizationId: org }).lean<Competitor>();
-    if (!competitor || competitor.status !== 'TRACKED' || competitor.discoveryStatus !== 'CONFIRMED') {
+    if (!competitor || competitor.status !== 'TRACKED' || !isConfirmed(competitor)) {
       await this.finish(run, 'FAILED', { error: 'The competitor is no longer tracked or confirmed.' });
       return { status: 'FAILED' as const };
     }
@@ -321,7 +322,7 @@ export class AdCollectionService {
   async tick(now = new Date()) {
     const due = await CompetitorModel.find({
       status: 'TRACKED',
-      discoveryStatus: 'CONFIRMED',
+      discoveryStatus: CONFIRMED_DISCOVERY,
       'adLibraryPageIds.0': { $exists: true },
       $or: [{ lastAdSyncAt: null }, { lastAdSyncAt: { $lt: new Date(now.getTime() - AD_INTEL_LIMITS.refreshIntervalHours * 3_600_000) } }],
     })

@@ -20,8 +20,23 @@ const connectBodySchema = z.object({ integrationId: z.string().regex(/^[a-f\d]{2
 
 const BINDING_COOKIE_TTL_MS = 10 * 60_000;
 
-function bindingCookie(slug: string) {
-  return { name: `mp_oauth_${slug}`, path: `${API_PREFIX}/integrations/${slug}/callback` };
+/**
+ * Where a provider sends the browser back, relative to this router: the default `/<slug>/callback`, and also the path of the
+ * configured redirect URI when it is another `/integrations/<name>/callback` (for example `google-ads`). The browser-binding
+ * cookie is scoped to the configured one, because that is the URL the provider will call.
+ */
+function callbackRoute(slug: string, redirectUri: string) {
+  const standard = `/${slug}/callback`;
+  let configured = standard;
+  try {
+    const found = new RegExp(`^${API_PREFIX}/integrations(/[a-z0-9-]{1,40}/callback)$`).exec(new URL(redirectUri).pathname)?.[1];
+    // Another provider's callback is never taken over.
+    const taken = Object.values(PROVIDER_SLUGS).some((other) => other !== slug && found === `/${other}/callback`);
+    if (found && !taken) configured = found;
+  } catch {
+    // An unreadable address keeps the default.
+  }
+  return { paths: [...new Set([standard, configured])], cookie: { name: `mp_oauth_${slug}`, path: `${API_PREFIX}/integrations${configured}` } };
 }
 
 /**
@@ -38,7 +53,7 @@ export function createIntegrationRouter(ctx: AppContext): Router {
   const canManage = requirePermission(PERMISSIONS.INTEGRATIONS_MANAGE);
 
   for (const [provider, slug] of Object.entries(PROVIDER_SLUGS) as Array<[IntegrationProvider, string]>) {
-    const cookie = bindingCookie(slug);
+    const { paths, cookie } = callbackRoute(slug, ctx.config.integrations.redirectUris[provider === 'GOOGLE_ADS' ? 'google' : 'meta']);
 
     /** Starts authorization. Returns the consent URL and sets the browser-binding cookie. */
     router.post(`/${slug}/connect`, ...tenant, canManage, async (req, res) => {
@@ -57,7 +72,7 @@ export function createIntegrationRouter(ctx: AppContext): Router {
     });
 
     /** Provider redirect target. Always answers with a redirect to the web app. */
-    router.get(`/${slug}/callback`, async (req: Request, res: Response) => {
+    router.get(paths, async (req: Request, res: Response) => {
       const parsed = oauthCallbackQuerySchema.safeParse(req.query);
       const bindingToken = typeof req.cookies?.[cookie.name] === 'string' ? (req.cookies[cookie.name] as string) : undefined;
       res.clearCookie(cookie.name, { path: cookie.path, httpOnly: true, secure: ctx.config.auth.secureCookies, sameSite: 'lax' });

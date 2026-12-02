@@ -11,6 +11,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { approvalCycle, reopenInContentStudio } from './approval-integrity.mjs';
 
 const [BASE = 'http://localhost:3011', PASSWORD, OWNER, VIEWER, REP, MANAGER, ORG, OUT_ARG, IVY = 'http://localhost:4321'] = process.argv.slice(2);
 const OUT = OUT_ARG ?? path.resolve('e2e-output/linkedin');
@@ -110,8 +111,8 @@ try {
   await discoverLink.click();
   await page.waitForURL('**/objectives/linkedin-content/discover');
   check('discovery starts empty', await visible(page.getByText('No opportunities yet')));
-  await page.getByLabel('Countries').fill('Germany');
-  await page.getByLabel('Cities').fill('Berlin');
+  await page.getByLabel('Where should the posts run?').fill('India');
+  await page.getByLabel('Which locations are the posts about? (optional)').fill('Germany, Berlin');
   await page.getByLabel('Intake').fill('September');
   await page.getByRole('button', { name: 'Find opportunities' }).click();
   const cards = page.locator('ul > li').filter({ has: page.getByRole('button', { name: 'Why this idea' }) });
@@ -332,6 +333,8 @@ try {
   await goStep(page, 'Visual design');
   check('the design is locked while the post is approved, with the reason', (await visible(page.getByText('The design is locked'))) && (await page.getByLabel('Page 2 layout').isDisabled()));
   await goStep(page, 'Review');
+  // ── Approval integrity: outdate the approval, then approve the new revision ─────────────────────
+  await approvalCycle({ browser, login, watch, page, mgr, viewerEmail: VIEWER, objectiveUrl, goStep, visible, check, shot, base: BASE, org: ORG, kind: 'POST', reopen: reopenInContentStudio({ page, base: BASE, org: ORG, area: 'linkedin', check, visible }) });
   await markDone(page);
 
   // ── Publishing preparation ───────────────────────────────────────────────────────────────────────

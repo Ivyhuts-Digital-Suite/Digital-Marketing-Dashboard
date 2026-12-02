@@ -239,10 +239,10 @@ describe('connection tests', () => {
     expect(JSON.stringify(fakeFetch.calls.map((c) => c.url.href))).not.toContain('app-token');
 
     fakeFetch.on((r) => r.url.hostname === 'oauth2.googleapis.com', () => json({ error: 'invalid_grant' }, 400));
-    await ok(await as(admin).put('/settings/services/googleAds', { values: { clientId: 'client-1' }, secrets: { clientSecret: 'g-secret-EEEE5555', developerToken: 'dev-token-FFFF6666' } }));
+    await ok(await as(admin).put('/settings/services/googleAds', { values: { clientId: 'client-1' }, secrets: { clientSecret: 'g-secret-EEEE5555' } }));
     const g = await ok<{ result: { ok: boolean; message: string } }>(await as(admin).post('/settings/services/googleAds/test'));
     expect(g.result.ok).toBe(true);
-    expect(g.result.message).toContain('developer token');
+    expect(g.result.message).toContain('access level');
 
     fakeFetch.on((r) => r.url.hostname === 'api.tavily.com', (r) => (r.headers.get('authorization') === 'Bearer tvly-GGGG7777' ? json({ results: [{ title: 'T', url: 'https://example.com/a', content: 'x' }] }) : json({}, 401)));
     await ok(await as(admin).put('/settings/services/search', { values: { provider: 'tavily' }, secrets: { tavilyApiKey: 'tvly-GGGG7777' } }));

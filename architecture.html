@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pulse Grow technical architecture</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f7f4f8;--surface:#ffffff;--ink:#241629;--muted:#6a5a6e;--line:#e4d9e6;
+  --web:#2563b8;--web-soft:#eaf1fc;
+  --lead:#9b2f7d;--lead-soft:#f8eaf4;
+  --job:#0b7a87;--job-soft:#e2f4f6;
+  --data:#1c7c4d;--data-soft:#e6f5ec;
+  --svc:#9a5a08;--svc-soft:#fdf2e2;
+  --red:#b3261e;--red-soft:#fcebea;
+  --off:#94879a;--ppl:#5d4f63;
+  --jc:var(--lead);--jc-soft:var(--lead-soft);
+  --sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.6 var(--sans);overflow-wrap:break-word}
+.wrap{max-width:1320px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:40px;
+  padding:32px max(16px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1{font-size:clamp(28px,4vw,40px);font-weight:800;letter-spacing:-.025em;line-height:1.15;margin:4px 0 12px}
+h2{font-size:24px;font-weight:800;letter-spacing:-.01em;line-height:1.3;margin:2px 0 8px}
+h3{font-size:16px;font-weight:700;margin:0 0 10px}
+p{max-width:72ch;margin:0 0 12px}
+.eyebrow{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:var(--web)}
+.lede{font-size:17px;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px;min-width:0}
+.mono,code{font-family:var(--mono);font-size:.87em}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:6px;padding:0;list-style:none;font-size:13px;color:var(--muted)}
+.legend li{display:flex;align-items:center;gap:7px}
+.legend i{display:block;width:26px;border-top:3px solid var(--c)}
+.legend i.dash{border-top-style:dashed}
+
+.player{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.pills,.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;color:inherit;cursor:pointer}
+.pill{display:inline-flex;align-items:center;gap:8px;background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:7px 15px;font-size:14px;font-weight:600}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--c);flex:none}
+.pill[aria-pressed="true"]{background:var(--cs);border-color:var(--c)}
+.ctl{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 14px;font-size:14px;font-weight:600}
+.ctl.primary{background:var(--ink);border-color:var(--ink);color:#fff;min-width:86px}
+.pill:focus-visible,.ctl:focus-visible,.steps button:focus-visible,.node:focus-visible{outline:3px solid var(--web);outline-offset:2px}
+.caption{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--jc);border-radius:12px;padding:12px 18px;min-height:104px}
+.caption .k{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--jc)}
+.caption b{display:block;font-size:17px}
+.caption p{margin:0;color:var(--muted)}
+.caption.in{animation:cap .35s ease both}
+@keyframes cap{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.bar{height:4px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar span{display:block;height:100%;width:100%;background:var(--jc);transform-origin:left;transform:scaleX(0)}
+
+.canvas{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow-x:auto;min-width:0}
+svg#map{display:block;width:100%;min-width:1180px;height:auto;font-family:var(--sans)}
+.host rect.area{fill:none;stroke:#bcaec2;stroke-width:1.3;stroke-dasharray:2 5;stroke-linecap:round}
+.node{cursor:pointer;transform-box:fill-box;transform-origin:center;transition:opacity .3s,transform .35s cubic-bezier(.3,1.5,.5,1)}
+.node rect{stroke-width:1.6;transition:stroke-width .2s}
+.node:hover rect{stroke-width:2.6}
+.n-web rect{fill:var(--web-soft);stroke:var(--web)}
+.n-lead rect{fill:var(--lead-soft);stroke:var(--lead)}
+.n-job rect{fill:var(--job-soft);stroke:var(--job)}
+.n-data rect{fill:var(--data-soft);stroke:var(--data)}
+.n-svc rect{fill:var(--svc-soft);stroke:var(--svc)}
+.n-ppl rect{fill:#fff;stroke:var(--ppl)}
+.n-off rect{fill:#fff;stroke:var(--off);stroke-dasharray:6 4}
+.n-red rect{fill:var(--red-soft);stroke:var(--red);stroke-dasharray:6 4}
+.n-tag rect{fill:var(--ink);stroke:var(--ink)}
+.n-tag text{fill:#fff;font-size:11px;font-weight:600}
+.node.on{transform:scale(1.035)}
+.node.on rect,.node.picked rect{stroke-width:3}
+text{fill:var(--ink)}
+.t1{font-size:15px;font-weight:700}
+.t2{font-size:12px;fill:var(--muted)}
+.t3{font-size:12px;font-weight:600}
+.tm{font-size:11px;font-family:var(--mono);fill:var(--muted)}
+.tg{font-size:11px;font-weight:700;letter-spacing:.08em;fill:var(--data)}
+.tred{font-size:14px;font-weight:700;fill:var(--red)}
+.toff{font-size:13px;font-weight:700;fill:var(--muted)}
+.edge{fill:none;stroke-width:1.7;transition:opacity .3s,stroke-width .2s}
+.ed-web{stroke:var(--web)}.ed-lead{stroke:var(--lead)}.ed-job{stroke:var(--job)}.ed-data{stroke:var(--data)}.ed-svc{stroke:var(--svc)}
+.ed-off{stroke:var(--off);stroke-dasharray:6 5}.ed-red{stroke:var(--red);stroke-dasharray:6 5}
+.el{font-size:11px;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round;transition:opacity .3s}
+.el-web{fill:var(--web)}.el-lead{fill:var(--lead)}.el-job{fill:var(--job)}.el-data{fill:var(--data)}.el-svc{fill:var(--svc)}.el-off{fill:var(--muted)}.el-red{fill:var(--red)}
+.focus .node{opacity:.25}
+.focus .edge,.focus .el{opacity:.12}
+.focus .node.seen{opacity:.62}
+.focus .edge.seen,.focus .el.seen{opacity:.5}
+.focus .node.on,.focus .node.picked{opacity:1}
+.focus .edge.active,.focus .el.active{opacity:1}
+.focus .edge.active{stroke-width:3.5}
+.trail{fill:none;stroke:var(--jc);stroke-width:5;stroke-linecap:round;opacity:.85;pointer-events:none}
+.dot{fill:var(--jc);stroke:#fff;stroke-width:2;pointer-events:none}
+.tail{fill:var(--jc);pointer-events:none}
+.dot-ring{fill:none;stroke:var(--jc);stroke-width:2.5;opacity:0;pointer-events:none}
+
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{counter-increment:s}
+.steps button{display:flex;gap:12px;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:9px 10px}
+.steps button::before{content:counter(s);flex:none;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--jc);color:var(--jc);font-size:12px;font-weight:700;display:grid;place-items:center}
+.steps button[aria-current="step"]{background:var(--jc-soft)}
+.steps button[aria-current="step"]::before{background:var(--jc);color:#fff}
+.steps b{display:block;font-size:14.5px}
+.steps small{display:block;font-size:13.5px;color:var(--muted);line-height:1.5}
+.details{position:sticky;top:12px}
+.details .kind{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.details h3{font-size:19px;margin:2px 0 8px}
+.details ul{padding-left:18px;margin:0 0 12px}
+.details li{margin-bottom:6px}
+.hint{font-size:13px;color:var(--muted);margin:10px 0 0}
+
+.table-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-top:12px}
+table{border-collapse:collapse;width:100%;min-width:760px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line)}
+th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+.st{display:inline-block;white-space:nowrap;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700;border:1px solid transparent}
+.st.live{color:#155f3b;background:var(--data-soft)}
+.st.off{color:var(--muted);background:#fff;border:1px dashed var(--off)}
+.st.red{color:var(--red);background:var(--red-soft)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;margin-top:12px}
+.two ul{padding-left:18px;margin:0}
+.two li{margin-bottom:6px}
+.envlist{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}
+.envlist code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:12px;max-width:100%;overflow-wrap:anywhere}
+.envlist.del code{background:var(--red-soft);border-color:#f0c4c1}
+h4{margin:0;font-size:13px;font-weight:700}
+footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+@media (max-width:860px){.duo{grid-template-columns:minmax(0,1fr)}.details{position:static}}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+  .node.on{transform:none}
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+<header>
+  <div class="eyebrow">Pulse Grow · Engineering</div>
+  <h1>Pulse Grow technical architecture</h1>
+  <p class="lede">Pulse Grow is a digital marketing, sales CRM and AI platform: a Next.js web dashboard, an Express API, a background worker, MongoDB and Redis, connected to ad platforms, AI providers and other outside services. Pick a journey to watch a request move through the system step by step, or click any box for its full details.</p>
+  <ul class="legend" aria-label="Diagram legend">
+    <li><i style="--c:var(--web)"></i>Dashboard and API</li>
+    <li><i style="--c:var(--lead)"></i>Lead intake</li>
+    <li><i style="--c:var(--job)"></i>Background jobs</li>
+    <li><i style="--c:var(--data)"></i>Database</li>
+    <li><i style="--c:var(--svc)"></i>Outside services</li>
+    <li><i style="--c:var(--ppl)"></i>People</li>
+    <li><i class="dash" style="--c:var(--off)"></i>Built, not connected</li>
+    <li><i class="dash" style="--c:var(--red)"></i>Removed</li>
+  </ul>
+</header>
+
+<section class="player" aria-label="Journey player">
+  <div class="pills" id="pills" role="group" aria-label="Journeys"></div>
+  <div class="controls">
+    <button type="button" class="ctl primary" id="play">Pause</button>
+    <button type="button" class="ctl" id="prev">Previous step</button>
+    <button type="button" class="ctl" id="next">Next step</button>
+    <button type="button" class="ctl" id="whole">Show whole system</button>
+  </div>
+  <div class="caption" id="caption" aria-live="polite"><span class="k"></span><b></b><p></p></div>
+  <div class="bar" aria-hidden="true"><span id="bar"></span></div>
+
+<div class="canvas">
+<svg id="map" viewBox="0 0 1340 880" role="img" aria-label="System diagram of Pulse Grow. Team members use the Next.js web dashboard, which forwards API calls to an Express API. Client websites send lead forms straight to the API. The API stores data in MongoDB and puts background jobs in Redis, and a separate worker runs those jobs. The API and worker call outside services such as Google Ads, Meta, an AI provider, web search, Google Drive and email.">
+<defs>
+  <marker id="a-web" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--web)"/></marker>
+  <marker id="a-lead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--lead)"/></marker>
+  <marker id="a-job" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--job)"/></marker>
+  <marker id="a-data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--data)"/></marker>
+  <marker id="a-svc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--svc)"/></marker>
+  <marker id="a-off" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--off)"/></marker>
+  <marker id="a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--red)"/></marker>
+</defs>
+
+<!-- process boundaries -->
+<g class="host"><rect class="area" x="198" y="58" width="234" height="274" rx="14"/></g>
+<g class="host"><rect class="area" x="460" y="38" width="410" height="264" rx="14"/></g>
+<g class="host"><rect class="area" x="460" y="314" width="410" height="226" rx="14"/></g>
+<g class="host"><rect class="area" x="460" y="560" width="190" height="188" rx="14"/></g>
+<g class="host"><rect class="area" x="680" y="560" width="190" height="232" rx="14"/></g>
+
+<!-- edges -->
+<path id="e_member_web" data-a="member" data-b="web" class="edge ed-web" d="M170 178 H208" marker-end="url(#a-web)"/>
+<path id="e_web_api" data-a="web" data-b="api" class="edge ed-web" d="M420 150 H468" marker-end="url(#a-web)"/>
+<path id="e_visitor_site" data-a="visitor" data-b="site" class="edge ed-lead" d="M170 555 H208" marker-end="url(#a-lead)"/>
+<path id="e_site_api" data-a="site" data-b="api" class="edge ed-lead" d="M420 555 C 462 555 426 235 468 235" marker-end="url(#a-lead)"/>
+<path id="e_removed_web" data-a="removed" data-b="web" class="edge ed-red" d="M315 366 V322" marker-end="url(#a-red)"/>
+<path id="e_api_db" data-a="api" data-b="db" class="edge ed-data" d="M665 290 V338" marker-end="url(#a-data)"/>
+<path id="e_api_redis" data-a="api" data-b="redis" class="edge ed-job" d="M470 270 H446 V625 H468" marker-end="url(#a-job)"/>
+<path id="e_redis_worker" data-a="redis" data-b="worker" class="edge ed-job" d="M640 640 H688" marker-end="url(#a-job)"/>
+<path id="e_sched_redis" data-a="sched" data-b="redis" class="edge ed-job" d="M988 822 H610 V714" marker-end="url(#a-job)"/>
+<path id="e_worker_db" data-a="worker" data-b="db" class="edge ed-data" d="M840 578 V530" marker-end="url(#a-data)"/>
+<path id="e_api_google" data-a="api" data-b="google" class="edge ed-web" d="M860 80 C 925 80 925 68 988 68" marker-end="url(#a-web)"/>
+<path id="e_meta_api" data-a="meta" data-b="api" class="edge ed-off" d="M990 136 C 925 136 925 126 862 126" marker-end="url(#a-off)"/>
+<path id="e_api_ivy" data-a="api" data-b="ivy" class="edge ed-web" d="M860 175 C 925 175 925 211 988 211" marker-end="url(#a-web)"/>
+<path id="e_api_search" data-a="api" data-b="search" class="edge ed-web" d="M860 215 C 940 215 910 352 988 352" marker-end="url(#a-web)"/>
+<path id="e_worker_google" data-a="worker" data-b="google" class="edge ed-job" d="M860 592 C 950 592 898 94 988 94" marker-end="url(#a-job)"/>
+<path id="e_worker_meta" data-a="worker" data-b="meta" class="edge ed-job" d="M860 614 C 950 614 900 161 988 161" marker-end="url(#a-job)"/>
+<path id="e_worker_ai" data-a="worker" data-b="ai" class="edge ed-job" d="M860 636 C 945 636 905 288 988 288" marker-end="url(#a-job)"/>
+<path id="e_worker_search" data-a="worker" data-b="search" class="edge ed-job" d="M860 658 C 940 658 910 377 988 377" marker-end="url(#a-job)"/>
+<path id="e_worker_drive" data-a="worker" data-b="drive" class="edge ed-job" d="M860 680 C 935 680 915 431 988 431" marker-end="url(#a-job)"/>
+<path id="e_worker_smtp" data-a="worker" data-b="smtp" class="edge ed-job" d="M860 702 C 930 702 920 495 988 495" marker-end="url(#a-job)"/>
+<path id="e_smtp_inbox" data-a="smtp" data-b="inbox" class="edge ed-svc" d="M1200 495 H1228" marker-end="url(#a-svc)"/>
+
+<!-- edge labels -->
+<text class="el el-web" data-e="e_web_api" x="446" y="141" text-anchor="middle">/api/*</text>
+<text class="el el-lead" data-e="e_site_api" x="418" y="508" text-anchor="end">form POST</text>
+<text class="el el-red" data-e="e_removed_web" x="324" y="349">redirects</text>
+<text class="el el-data" data-e="e_api_db" x="674" y="311">read / write</text>
+<text class="el el-job" data-e="e_api_redis" transform="translate(441 480) rotate(-90)" text-anchor="middle">enqueue</text>
+<text class="el el-job" data-e="e_redis_worker" x="664" y="631" text-anchor="middle">jobs</text>
+<text class="el el-job" data-e="e_sched_redis" x="930" y="814" text-anchor="middle">repeat jobs</text>
+<text class="el el-data" data-e="e_worker_db" x="832" y="555" text-anchor="end">read / write</text>
+<text class="el el-web" data-e="e_api_google" x="982" y="61" text-anchor="end">OAuth</text>
+<text class="el el-off" data-e="e_meta_api" x="982" y="122" text-anchor="end">lead webhook</text>
+<text class="el el-web" data-e="e_api_ivy" x="982" y="204" text-anchor="end">listings</text>
+<text class="el el-web" data-e="e_api_search" x="982" y="345" text-anchor="end">research</text>
+<text class="el el-job" data-e="e_worker_google" x="982" y="87" text-anchor="end">sync / apply</text>
+<text class="el el-job" data-e="e_worker_meta" x="982" y="154" text-anchor="end">sync / apply</text>
+<text class="el el-job" data-e="e_worker_ai" x="982" y="281" text-anchor="end">prompts</text>
+<text class="el el-job" data-e="e_worker_search" x="982" y="370" text-anchor="end">scans</text>
+<text class="el el-job" data-e="e_worker_drive" x="982" y="424" text-anchor="end">copies</text>
+<text class="el el-job" data-e="e_worker_smtp" x="982" y="488" text-anchor="end">email</text>
+
+<!-- people -->
+<g class="node n-ppl" data-id="member" tabindex="0" role="button" aria-label="Team members: details"><rect x="20" y="150" width="150" height="56" rx="10"/><text class="t1" x="34" y="174">Team members</text><text class="t2" x="34" y="192">7 roles + admin</text></g>
+<g class="node n-ppl" data-id="visitor" tabindex="0" role="button" aria-label="Website visitor: details"><rect x="20" y="527" width="150" height="56" rx="10"/><text class="t1" x="34" y="551">Site visitor</text><text class="t2" x="34" y="569">possible customer</text></g>
+
+<!-- frontends -->
+<g class="node n-web" data-id="web" tabindex="0" role="button" aria-label="Web dashboard: details"><rect x="210" y="90" width="210" height="230" rx="12"/>
+  <text class="t1" x="226" y="116">Web dashboard</text><text class="t2" x="226" y="134">Next.js 16 · React 19</text>
+  <text class="t3" x="226" y="162">Six marketing objectives</text>
+  <text class="t3" x="226" y="182">Marketing intelligence</text>
+  <text class="t3" x="226" y="202">CRM and leads</text>
+  <text class="t3" x="226" y="222">Campaigns and analytics</text>
+  <text class="t3" x="226" y="242">Content and video studio</text>
+  <text class="t3" x="226" y="262">Reports and approvals</text>
+  <text class="tm" x="226" y="300">:3000 · proxies /api</text></g>
+<g class="node n-red" data-id="removed" tabindex="0" role="button" aria-label="Removed pieces: details"><rect x="210" y="368" width="210" height="74" rx="10"/><text class="tred" x="226" y="392">Removed</text><text class="t2" x="226" y="411">Old placeholder pages</text><text class="t2" x="226" y="428">Google developer token</text></g>
+<g class="node n-lead" data-id="site" tabindex="0" role="button" aria-label="Client website forms: details"><rect x="210" y="520" width="210" height="70" rx="12"/><text class="t1" x="226" y="545">Client website</text><text class="t2" x="226" y="564">lead form on another site</text><text class="tm" x="226" y="580">per-form allowed origins</text></g>
+
+<!-- backends -->
+<g class="node n-web" data-id="api" tabindex="0" role="button" aria-label="API server: details"><rect x="470" y="70" width="390" height="220" rx="12"/>
+  <text class="t1" x="488" y="97">API server</text><text class="t2" x="488" y="115">Express 5 · Node 22.12+ · port 4000 · /api/v1</text>
+  <text class="t3" x="488" y="145">auth · organizations</text><text class="t3" x="676" y="145">ai · chat · research</text>
+  <text class="t3" x="488" y="167">integrations · settings</text><text class="t3" x="676" y="167">content · video · blogs</text>
+  <text class="t3" x="488" y="189">leads · CRM</text><text class="t3" x="676" y="189">campaign planners</text>
+  <text class="t3" x="488" y="211">analytics · campaigns</text><text class="t3" x="676" y="211">optimization · reports</text>
+  <text class="t3" x="488" y="233">objectives · approvals</text><text class="t3" x="676" y="233">public forms · webhooks</text>
+  <text class="tm" x="488" y="263">session check, then organization check</text>
+  <text class="tm" x="488" y="280">300 requests per minute per IP</text></g>
+<g class="node n-data" data-id="db" tabindex="0" role="button" aria-label="MongoDB database: details"><rect x="470" y="340" width="390" height="188" rx="12"/>
+  <text class="t1" x="488" y="365">MongoDB</text><text class="t2" x="488" y="383">replica set · 98 models · scoped by organization</text>
+  <text class="tg" x="488" y="411">BUSINESS</text><text class="tg" x="616" y="411">HISTORY</text><text class="tg" x="744" y="411">CONTROL</text>
+  <text class="t3" x="488" y="433">leads</text><text class="t3" x="616" y="433">audit logs</text><text class="t3" x="744" y="433">sessions</text>
+  <text class="t3" x="488" y="453">CRM records</text><text class="t3" x="616" y="453">ad metrics</text><text class="t3" x="744" y="453">AI tasks</text>
+  <text class="t3" x="488" y="473">campaigns</text><text class="t3" x="616" y="473">AI runs</text><text class="t3" x="744" y="473">approvals</text>
+  <text class="t3" x="488" y="493">content</text><text class="t3" x="616" y="493">report runs</text><text class="t3" x="744" y="493">credentials</text>
+  <text class="tm" x="488" y="516">OAuth tokens encrypted with AES-256-GCM</text></g>
+<g class="node n-job" data-id="redis" tabindex="0" role="button" aria-label="Redis: details"><rect x="470" y="578" width="170" height="134" rx="12"/><text class="t1" x="486" y="604">Redis</text><text class="t2" x="486" y="623">BullMQ queues</text><text class="t3" x="486" y="649">job queues</text><text class="t3" x="486" y="667">rate limits</text><text class="t3" x="486" y="685">analytics cache</text></g>
+<g class="node n-job" data-id="worker" tabindex="0" role="button" aria-label="Background worker: details"><rect x="690" y="578" width="170" height="182" rx="12"/><text class="t1" x="706" y="604">Worker</text><text class="t2" x="706" y="623">separate process</text><text class="t3" x="706" y="649">ad data sync</text><text class="t3" x="706" y="667">AI tasks</text><text class="t3" x="706" y="685">lead processing</text><text class="t3" x="706" y="703">reports and email</text><text class="t3" x="706" y="721">approved changes</text><text class="tm" x="706" y="747">heartbeat 30 s</text></g>
+
+<!-- outside services -->
+<g class="node n-svc" data-id="google" tabindex="0" role="button" aria-label="Google Ads: details"><rect x="990" y="50" width="210" height="56" rx="10"/><text class="t1" x="1004" y="74">Google Ads</text><text class="t2" x="1004" y="93">API v26 · Google OAuth</text></g>
+<g class="node n-svc" data-id="meta" tabindex="0" role="button" aria-label="Meta: details"><rect x="990" y="118" width="210" height="56" rx="10"/><text class="t1" x="1004" y="142">Meta Ads</text><text class="t2" x="1004" y="161">Graph API v26.0 · OAuth</text></g>
+<g class="node n-svc" data-id="ivy" tabindex="0" role="button" aria-label="Ivyhuts website data: details"><rect x="990" y="186" width="210" height="50" rx="10"/><text class="t1" x="1004" y="208">Ivyhuts data</text><text class="t2" x="1004" y="226">cities and housing listings</text></g>
+<g class="node n-svc" data-id="ai" tabindex="0" role="button" aria-label="AI providers: details"><rect x="990" y="250" width="210" height="76" rx="12"/><text class="t1" x="1004" y="274">AI provider</text><text class="t3" x="1004" y="294">Claude · OpenAI · Gemini</text><text class="t2" x="1004" y="313">one active per organization</text></g>
+<g class="node n-svc" data-id="search" tabindex="0" role="button" aria-label="Web search: details"><rect x="990" y="340" width="210" height="50" rx="10"/><text class="t1" x="1004" y="362">Web search</text><text class="t2" x="1004" y="380">Tavily · Brave · Gemini</text></g>
+<g class="node n-svc" data-id="drive" tabindex="0" role="button" aria-label="Google Drive: details"><rect x="990" y="406" width="210" height="50" rx="10"/><text class="t1" x="1004" y="428">Google Drive</text><text class="t2" x="1004" y="446">copies of approved files</text></g>
+<g class="node n-off" data-id="smtp" tabindex="0" role="button" aria-label="SMTP email, not configured: details"><rect x="990" y="470" width="210" height="50" rx="10"/><text class="toff" x="1004" y="492">Email (SMTP)</text><text class="t2" x="1004" y="510">blank in local settings</text></g>
+<g class="node n-off" data-id="adlib" tabindex="0" role="button" aria-label="Meta Ad Library, not connected: details"><rect x="990" y="546" width="210" height="50" rx="10"/><text class="toff" x="1004" y="568">Meta Ad Library</text><text class="t2" x="1004" y="586">no server token set</text></g>
+<g class="node n-off" data-id="s3" tabindex="0" role="button" aria-label="S3 storage, not connected: details"><rect x="990" y="604" width="210" height="50" rx="10"/><text class="toff" x="1004" y="626">S3 file storage</text><text class="t2" x="1004" y="644">local disk is used instead</text></g>
+<g class="node n-off" data-id="image" tabindex="0" role="button" aria-label="Image generation, not connected: details"><rect x="990" y="662" width="210" height="50" rx="10"/><text class="toff" x="1004" y="684">Image generation</text><text class="t2" x="1004" y="702">provider set to none</text></g>
+<g class="node n-off" data-id="notbuilt" tabindex="0" role="button" aria-label="Publishing and web analytics, not built: details"><rect x="990" y="720" width="210" height="50" rx="10"/><text class="toff" x="1004" y="742">Publishing, web analytics</text><text class="t2" x="1004" y="760">not built, recorded by hand</text></g>
+
+<g class="node n-job" data-id="sched" tabindex="0" role="button" aria-label="Schedulers: details"><rect x="990" y="794" width="210" height="62" rx="12"/><text class="t1" x="1004" y="820">Schedulers</text><text class="t2" x="1004" y="840">13 repeating BullMQ jobs</text></g>
+<g class="node n-ppl" data-id="inbox" tabindex="0" role="button" aria-label="Email inboxes: details"><rect x="1230" y="468" width="96" height="56" rx="10"/><text class="t1" x="1244" y="492">Inboxes</text><text class="t2" x="1244" y="510">recipients</text></g>
+
+<!-- process tags -->
+<g class="node n-tag" data-id="host_web" tabindex="0" role="button" aria-label="Web process: details"><rect x="210" y="49" width="100" height="20" rx="5"/><text x="220" y="63">Web process</text></g>
+<g class="node n-tag" data-id="host_api" tabindex="0" role="button" aria-label="API process: details"><rect x="472" y="29" width="92" height="20" rx="5"/><text x="482" y="43">API process</text></g>
+<g class="node n-tag" data-id="host_db" tabindex="0" role="button" aria-label="MongoDB hosting: details"><rect x="750" y="305" width="108" height="20" rx="5"/><text x="760" y="319">MongoDB Atlas</text></g>
+<g class="node n-tag" data-id="host_redis" tabindex="0" role="button" aria-label="Redis hosting: details"><rect x="470" y="738" width="106" height="20" rx="5"/><text x="480" y="752">Managed Redis</text></g>
+<g class="node n-tag" data-id="host_worker" tabindex="0" role="button" aria-label="Worker process: details"><rect x="700" y="782" width="114" height="20" rx="5"/><text x="710" y="796">Worker process</text></g>
+
+<circle id="ring" class="dot-ring" r="12" cx="-50" cy="-50"/>
+<circle id="dot" class="dot" r="6.5" cx="-50" cy="-50"/>
+</svg>
+</div>
+</section>
+
+<section class="duo" aria-label="Journey steps and component details">
+  <div class="card">
+    <h3 id="stepsTitle">Steps</h3>
+    <ol class="steps" id="steps"></ol>
+  </div>
+  <div class="card details" aria-live="polite">
+    <div class="kind" id="dKind"></div>
+    <h3 id="dTitle"></h3>
+    <ul id="dList"></ul>
+    <p class="hint">Click any box in the diagram to see its details.</p>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Email</div>
+  <h2>Who gets which email</h2>
+  <p>The platform sends two kinds of email through any <b>SMTP</b> server, from the address in <span class="mono">EMAIL_FROM</span>. SMTP is blank in the local settings, so no email leaves that setup.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Email</th><th>Sent when</th><th>Goes to</th><th>Setting (API and worker)</th></tr></thead>
+    <tbody>
+      <tr><td><b>Invitation</b><br>"You're invited to join (organization)"</td><td>A member invites someone. With Redis it is queued on the <span class="mono">email</span> queue (5 attempts); without Redis it is sent at once.</td><td>The invited address. Without SMTP the link is shown once to the inviter instead.</td><td><span class="mono">SMTP_HOST</span>, <span class="mono">SMTP_PORT</span>, <span class="mono">EMAIL_FROM</span>, optional <span class="mono">SMTP_USER</span> and <span class="mono">SMTP_PASSWORD</span></td></tr>
+      <tr><td><b>Scheduled report</b><br>PDF and/or CSV attached</td><td>A report schedule is due. The worker sends it directly, never through Redis.</td><td>The recipients on the schedule who may still read it. Others are marked skipped.</td><td>Same SMTP settings. Recipients and time are set on the schedule in <span class="mono">/reports/scheduled</span>.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="hint">To change report recipients, edit the schedule in the dashboard; no redeploy is needed. To change the sender or mail server, edit the SMTP settings and restart the API and the worker. Task reminders are in-app notifications, not email.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Inventory</div>
+  <h2>Every component</h2>
+  <p><b>Live</b> means the code is wired in and works once its settings are present. It does not mean a production deployment or a live account has been verified. <b>Not connected</b> reflects the local settings file or a missing feature.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Component</th><th>What it is</th><th>Tech</th><th>Hosting</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Team members</td><td>Signed-in users of an organization</td><td>Role-based permissions</td><td>Browser</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Site visitor</td><td>Person sending an enquiry</td><td>Browser</td><td>Client website</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Web dashboard</td><td>All screens; forwards <span class="mono">/api/*</span></td><td>Next.js 16, React 19, TanStack Query, Tailwind 4, Recharts</td><td>Web process</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Client website form</td><td>External page posting leads</td><td>HTTP POST with per-form CORS</td><td>Client's own</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>API server</td><td>REST API under <span class="mono">/api/v1</span></td><td>Express 5, Zod, Mongoose 9, helmet</td><td>API process</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Video renderer</td><td>Renders MP4 videos and carousel pages in a child process, 15-minute video limit</td><td>Remotion 4, headless Chrome</td><td>Started by the API</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Worker</td><td>Runs all queued and scheduled jobs</td><td>BullMQ 6</td><td>Worker process</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Schedulers</td><td>13 repeating jobs</td><td>BullMQ job schedulers</td><td>Stored in Redis</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>MongoDB</td><td>Main data store, replica set required</td><td>MongoDB (8.0 locally)</td><td>Atlas; Docker for local</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Redis</td><td>Queues, rate limits, cache, heartbeat</td><td>Redis (7.4 locally)</td><td>Managed; Docker for local</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Local file storage</td><td>Generated images and videos</td><td><span class="mono">STORAGE_LOCAL_DIR</span></td><td>Server disk</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Google Ads</td><td>Accounts, campaigns, metrics, lead forms, approved changes</td><td>Google Ads API v26, OAuth with PKCE</td><td>Google</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Meta Ads</td><td>Accounts, campaigns, insights, lead ads, approved changes</td><td>Graph API v26.0, OAuth</td><td>Meta</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Meta lead webhook</td><td>Instant delivery of Meta leads</td><td><span class="mono">/api/v1/webhooks/meta/leadgen</span></td><td>API process</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Google lead form webhook</td><td>Instant delivery of Google leads; needs a public HTTPS address</td><td><span class="mono">/api/v1/webhooks/google-ads/leads/:sourceKey</span></td><td>API process</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>AI provider</td><td>Text generation for every AI task</td><td>Official Anthropic, OpenAI and Gemini SDKs</td><td>Outside</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Web search</td><td>Research, competitor and trend scans</td><td>Tavily, Brave, or Gemini search grounding</td><td>Outside</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Ivyhuts data</td><td>Read-only places and housing listings</td><td><span class="mono">/api/search-data</span>, <span class="mono">/api/country-listings</span></td><td>Ivyhuts website</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Google Drive</td><td>Copies of approved files</td><td>Drive API v3, <span class="mono">drive.file</span> scope</td><td>Google</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Landing page check</td><td>Fetches a page a member typed, public addresses only, 10 s limit</td><td>HTTP</td><td>API process</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Email (SMTP)</td><td>Invitations and reports</td><td>Nodemailer 10</td><td>Any SMTP server</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Inboxes</td><td>Where email arrives</td><td>Email</td><td>Recipient's provider</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Meta Ad Library</td><td>Public ads of competitors</td><td><span class="mono">ads_archive</span></td><td>Meta</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>S3 file storage</td><td>S3-compatible bucket (AWS, R2, MinIO)</td><td>Own SigV4 signing, no SDK</td><td>Outside</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Image generation</td><td>Images for content</td><td>OpenAI Images</td><td>Outside</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Publishing and web analytics</td><td>No social or blog publishing, Google Analytics or Search Console</td><td>Not built</td><td>None</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Campaign creation on ad platforms</td><td>Plans are exported; a person creates the campaign and records it</td><td>Not built</td><td>None</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Google Ads developer token</td><td>Dropped: the code notes Google ended these tokens on 9 September 2026. API access now comes from the Google Cloud project.</td><td><span class="mono">GOOGLE_DEVELOPER_TOKEN</span></td><td>None</td><td><span class="st red">Removed</span></td></tr>
+      <tr><td>AI fallback between providers</td><td>Replaced by one active provider per organization</td><td><span class="mono">AI_FALLBACK_PROVIDERS</span></td><td>None</td><td><span class="st red">Removed</span></td></tr>
+      <tr><td>Placeholder pages</td><td>Old AI insights, analyst, attribution and creative pages now redirect or return "not found"</td><td>Next.js routes</td><td>Web process</td><td><span class="st red">Removed</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="eyebrow">Design decision</div>
+  <h2>Nothing spends money without a person</h2>
+  <div class="two">
+    <div class="card">
+      <h3>Why</h3>
+      <ul>
+        <li>A wrong write to an ad platform <b>spends real money</b> or stops a working campaign.</li>
+        <li>Live data can change between a proposal and its approval.</li>
+        <li>A timeout can leave it <b>unknown</b> whether a change was applied, so a blind retry is unsafe.</li>
+        <li>AI output is <b>advice only</b>: no AI tool changes campaigns, budgets or CRM records.</li>
+        <li>Content, campaign and budget approvals are separate. None of them publishes or launches anything.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>How it works now</h3>
+      <ul>
+        <li>Execution is <b>off by default</b>. Only pause, resume and daily budget changes exist.</li>
+        <li>Defaults: budget may rise at most <b>30%</b> or fall <b>50%</b>, <b>20</b> executions a day, <b>6-hour</b> cooldown per campaign, proposals expire after <b>72 hours</b>.</li>
+        <li>The worker re-checks the approval (valid for <b>30 minutes</b>), the approver's current rights and the live campaign, then does a provider dry run.</li>
+        <li>After writing it reads the campaign back. An unclear result becomes <span class="mono">UNCERTAIN</span> and is reconciled, never re-sent.</li>
+        <li>Each step is written to append-only history. Writes have been tested against simulated platforms only.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Configuration</div>
+  <h2>Environment variables (names only)</h2>
+  <p>One root <span class="mono">.env</span> serves the monorepo. Organizations can also store their own AI, search, media and advertising credentials in the dashboard, encrypted in MongoDB.</p>
+  <div class="two">
+    <div class="card">
+      <h3>API and worker</h3>
+      <h4>Application, database, sign-in</h4>
+      <div class="envlist"><code>NODE_ENV</code><code>WEB_URL</code><code>API_URL</code><code>API_PORT</code><code>LOG_LEVEL</code><code>CORS_ALLOWED_ORIGINS</code><code>TRUST_PROXY</code><code>COOKIE_DOMAIN</code><code>MONGODB_URI</code><code>MONGODB_DB_NAME</code><code>REDIS_URL</code><code>JWT_ACCESS_SECRET</code><code>JWT_REFRESH_SECRET</code><code>JWT_ACCESS_EXPIRES_IN</code><code>JWT_REFRESH_EXPIRES_IN</code><code>TOKEN_ENCRYPTION_KEY</code><code>TOKEN_ENCRYPTION_PREVIOUS_KEYS</code></div>
+      <h4>Google, Meta, Drive</h4>
+      <div class="envlist"><code>GOOGLE_CLIENT_ID</code><code>GOOGLE_CLIENT_SECRET</code><code>GOOGLE_REDIRECT_URI</code><code>GOOGLE_ADS_API_VERSION</code><code>GOOGLE_DRIVE_ENABLED</code><code>GOOGLE_DRIVE_CLIENT_ID</code><code>GOOGLE_DRIVE_CLIENT_SECRET</code><code>GOOGLE_DRIVE_REDIRECT_URI</code><code>META_APP_ID</code><code>META_APP_SECRET</code><code>META_REDIRECT_URI</code><code>META_GRAPH_API_VERSION</code><code>META_WEBHOOK_VERIFY_TOKEN</code><code>META_LEAD_ADS_ENABLED</code><code>META_ADS_MANAGEMENT_ENABLED</code><code>META_AD_LIBRARY_ACCESS_TOKEN</code></div>
+      <h4>Sync and leads</h4>
+      <div class="envlist"><code>INTEGRATION_SYNC_INTERVAL_MINUTES</code><code>PERFORMANCE_BACKFILL_DAYS</code><code>PERFORMANCE_REFETCH_DAYS</code><code>PERFORMANCE_SYNC_INTERVAL_MINUTES</code><code>ANALYTICS_CACHE_TTL_SECONDS</code><code>LEAD_POLL_INTERVAL_MINUTES</code><code>LEAD_RAW_PAYLOAD_RETENTION_DAYS</code><code>LEAD_FORM_RATE_LIMIT_PER_MINUTE</code></div>
+    </div>
+    <div class="card">
+      <h3>API and worker (continued)</h3>
+      <h4>AI and research</h4>
+      <div class="envlist"><code>ANTHROPIC_API_KEY</code><code>ANTHROPIC_MODEL</code><code>OPENAI_API_KEY</code><code>OPENAI_MODEL</code><code>GOOGLE_GEMINI_API_KEY</code><code>GEMINI_MODEL</code><code>AI_DEFAULT_PROVIDER</code><code>AI_AGENT_MODELS</code><code>AI_REQUEST_TIMEOUT_MS</code><code>AI_MAX_RETRIES</code><code>AI_MAX_OUTPUT_TOKENS</code><code>AI_TEMPERATURE</code><code>AI_PRICING</code><code>AI_DEFAULT_MONTHLY_TOKEN_BUDGET</code><code>AI_DEFAULT_MONTHLY_COST_BUDGET_USD</code><code>AI_MAX_CONCURRENT_RUNS_PER_ORG</code><code>AI_MAX_RUNS_PER_HOUR_PER_ORG</code><code>AI_BRAIN_REFRESH_HOURS</code><code>AI_TEST_PROVIDER_ENABLED</code><code>AI_TEST_PROVIDER_DELAY_MS</code><code>RESEARCH_SEARCH_PROVIDER</code><code>TAVILY_API_KEY</code><code>BRAVE_SEARCH_API_KEY</code></div>
+      <h4>Storage, media, email</h4>
+      <div class="envlist"><code>STORAGE_PROVIDER</code><code>STORAGE_LOCAL_DIR</code><code>S3_ACCESS_KEY</code><code>S3_SECRET_KEY</code><code>S3_BUCKET</code><code>S3_REGION</code><code>S3_ENDPOINT</code><code>IMAGE_PROVIDER</code><code>IMAGE_MODEL</code><code>MEDIA_MONTHLY_IMAGE_LIMIT</code><code>VIDEO_RENDER_ENABLED</code><code>VIDEO_MONTHLY_RENDER_LIMIT</code><code>VIDEO_RENDERER_DIR</code><code>SMTP_HOST</code><code>SMTP_PORT</code><code>SMTP_USER</code><code>SMTP_PASSWORD</code><code>EMAIL_FROM</code></div>
+    </div>
+    <div class="card">
+      <h3>Web</h3>
+      <div class="envlist"><code>API_URL</code><code>NEXT_PUBLIC_APP_NAME</code></div>
+      <p>The web app reads only these two. <span class="mono">API_URL</span> is fixed at build time, so changing it needs a rebuild. Only <span class="mono">NEXT_PUBLIC_</span> values reach the browser.</p>
+    </div>
+    <div class="card">
+      <h3>To delete or fix</h3>
+      <h4>Not read by the code (present in the local file)</h4>
+      <div class="envlist del"><code>GOOGLE_DEVELOPER_TOKEN</code></div>
+      <h4>Checked at startup but never used afterwards</h4>
+      <div class="envlist del"><code>AI_FALLBACK_PROVIDERS</code></div>
+      <h4>Misspelled in the local file</h4>
+      <p><span class="mono">META_WEBHOOKS_VERIFY_TOKEN</span> should be <span class="mono">META_WEBHOOK_VERIFY_TOKEN</span>. Until it is renamed, Meta webhook verification fails.</p>
+    </div>
+  </div>
+</section>
+
+<footer>Taken from the Pulse Grow monorepo (<span class="mono">apps/api</span>, <span class="mono">apps/web</span>, <span class="mono">apps/video</span>, <span class="mono">packages/*</span>), including uncommitted changes on the branch <span class="mono">milestone-2-integrations</span>, its <span class="mono">docker-compose.yml</span>, <span class="mono">.env.example</span>, the names (never values) of secrets in the local <span class="mono">.env</span>, its non-secret switches, and <span class="mono">docs/</span>, on 30 November 2026. The repository has no production hosting configuration.</footer>
+</main>
+
+<script>
+(function () {
+"use strict";
+
+var COLORS = {
+  web: ["var(--web)", "var(--web-soft)"],
+  lead: ["var(--lead)", "var(--lead-soft)"],
+  job: ["var(--job)", "var(--job-soft)"],
+  data: ["var(--data)", "var(--data-soft)"],
+  svc: ["var(--svc)", "var(--svc-soft)"]
+};
+
+function m(s) { return '<span class="mono">' + s + '</span>'; }
+
+var NODES = {
+  member: { kind: "People", title: "Team members", items: [
+    "<b>Organization roles:</b> Owner, Admin, Marketing Manager, Marketing Analyst, Sales Manager, Sales Representative, Viewer.",
+    "<b>Super Admin</b> is a platform role; support access to another organization is audited.",
+    "<b>Sign-in:</b> email and password. Passwords are hashed with Argon2id.",
+    "<b>Lockout:</b> 5 failed attempts lock the account for 15 minutes."] },
+  visitor: { kind: "People", title: "Site visitor", items: [
+    "<b>Never signs in</b> to Pulse Grow.",
+    "Fills in a form on a <b>client website</b> or on a Google or Meta lead ad.",
+    "The visitor gets a success reply; the platform sends them <b>no email</b>."] },
+  web: { kind: "Frontend", title: "Web dashboard", items: [
+    "<b>Next.js 16</b> App Router with React 19, on port 3000.",
+    "<b>Same-origin proxy:</b> " + m("/api/*") + " is rewritten to " + m("API_URL") + ", so sign-in cookies stay first-party.",
+    "<b>" + m("proxy.ts") + "</b> only redirects signed-out visitors to " + m("/login") + ". It is not a security check; the API checks every request.",
+    "<b>Objectives:</b> Remotion videos, UGC videos, blogs, Meta campaigns, LinkedIn content, Google Ads.",
+    "<b>Uploads</b> up to 110 MB pass through the proxy."] },
+  removed: { kind: "Removed", title: "Removed pieces", items: [
+    "<b>Placeholder pages</b> such as " + m("/ai-insights") + " and " + m("/intelligence/ai-analyst") + " now redirect to Advanced Analytics, Marketing Chat or Content Studio.",
+    m("/campaigns/creatives") + " deliberately returns not found.",
+    "<b>Google Ads developer token:</b> no longer used. Access comes from the Google Cloud project of the OAuth client.",
+    "<b>Cross-provider AI fallback:</b> replaced by one active provider per organization."] },
+  site: { kind: "External frontend", title: "Client website form", items: [
+    "<b>Posts to</b> " + m("/api/v1/public/forms/{formKey}/submissions") + ".",
+    "<b>Allowed origins</b> are listed per form; others are refused.",
+    "<b>Limit:</b> 10 submissions per minute per IP per form (" + m("LEAD_FORM_RATE_LIMIT_PER_MINUTE") + ").",
+    "<b>Spam checks:</b> a hidden honeypot field and a too-fast fill time.",
+    "No cookies and no organization ID are accepted from the site."] },
+  api: { kind: "Backend", title: "API server", items: [
+    "<b>Express 5</b> REST API on port 4000, under " + m("/api/v1") + ".",
+    "<b>Auth:</b> 15-minute access token and 30-day refresh token in HttpOnly cookies; each request also checks the session in MongoDB.",
+    "<b>Tenancy:</b> the " + m("x-organization-id") + " header only selects; access comes from the stored membership.",
+    "<b>Limits:</b> 300 requests a minute per IP; sign-in 20 per 15 minutes. JSON bodies 100 KB (400 KB for Google campaigns).",
+    "<b>Guards:</b> helmet, origin check, rejection of " + m("$") + " keys.",
+    "<b>Also runs</b> research sessions and starts video renders as child processes.",
+    "<b>Health:</b> " + m("/health") + " and " + m("/health/ready") + "."] },
+  db: { kind: "Database", title: "MongoDB", items: [
+    "<b>Replica set required</b> because transactions are used; startup fails without it.",
+    "<b>98 models</b>; business records carry " + m("organizationId") + ".",
+    "<b>OAuth tokens</b> sit in their own collection, encrypted with AES-256-GCM.",
+    "<b>Append-only history:</b> " + m("auditlogs") + " and " + m("optimizationactionevents") + ".",
+    "<b>Indexes</b> are not created automatically in production: run " + m("db:sync-indexes") + "."] },
+  redis: { kind: "Queue and cache", title: "Redis", items: [
+    "<b>BullMQ queues</b> for sync, AI, leads, reports, approved changes, ad collection, Drive and email.",
+    "<b>Rate-limit counters</b> shared across API copies.",
+    "<b>Analytics cache</b> per organization, 600 s by default.",
+    "<b>Job data holds IDs only</b>; invitation email jobs are the exception, carrying the message.",
+    "<b>Required in production.</b> Use " + m("noeviction") + " so jobs are never dropped.",
+    "Without it in development, AI tasks and lead processing run inside the API."] },
+  worker: { kind: "Background process", title: "Worker", items: [
+    "<b>Same codebase</b> as the API with a different entry point: " + m("worker.ts") + ".",
+    "<b>One BullMQ worker per queue</b>; AI runs 4 at a time, lead jobs 5.",
+    "<b>Sync retries:</b> 6 attempts from 30 s. A provider rate limit delays the job without using an attempt.",
+    "<b>Approved changes</b> are never retried automatically.",
+    "<b>Recovers</b> unfinished work when it starts.",
+    "<b>Heartbeat</b> every 30 s; readiness reports the worker down after 90 s of silence."] },
+  google: { kind: "Outside service", title: "Google Ads", items: [
+    "<b>OAuth</b> with PKCE; callback on the web origin.",
+    "<b>Reads</b> accounts, campaigns, ad groups, daily metrics and lead form submissions.",
+    "<b>Writes</b> only approved pause, resume and daily budget changes.",
+    "<b>Timeout</b> 30 s per request.",
+    "<b>Settings:</b> " + m("GOOGLE_CLIENT_ID") + ", " + m("GOOGLE_CLIENT_SECRET") + ", " + m("GOOGLE_REDIRECT_URI") + ", or a per-organization app in the dashboard."] },
+  meta: { kind: "Outside service", title: "Meta Ads", items: [
+    "<b>Reads</b> accounts, campaigns, ad sets, ads, insights and lead ads.",
+    "<b>Writes</b> need " + m("META_ADS_MANAGEMENT_ENABLED") + ", App Review and a reconnect.",
+    "<b>Lead webhook</b> is signed with the app secret. It is not connected locally because the verify token variable is misspelled.",
+    "<b>Polling</b> of lead sources is the backup, every 60 minutes by default.",
+    "<b>Settings:</b> " + m("META_APP_ID") + ", " + m("META_APP_SECRET") + ", " + m("META_REDIRECT_URI") + "."] },
+  ivy: { kind: "Outside service", title: "Ivyhuts website data", items: [
+    "<b>Read-only</b> public endpoints " + m("/api/search-data") + " and " + m("/api/country-listings") + ".",
+    "<b>Used by research</b> for countries, cities, universities and housing listings.",
+    "<b>Timeout</b> 15 s; redirects are refused.",
+    "<b>Setting:</b> website address in the dashboard service " + m("ivyhutsInsight") + ". Whether it is filled in is unconfirmed."] },
+  ai: { kind: "Outside service", title: "AI provider", items: [
+    "<b>Anthropic Claude, OpenAI or Google Gemini</b> through official SDKs.",
+    "<b>One active provider</b> per organization; no switching on failure.",
+    "<b>Server default</b> in the local settings is Gemini (" + m("AI_DEFAULT_PROVIDER") + ").",
+    "<b>Timeout</b> 120 s, 2 retries by default.",
+    "<b>Per organization:</b> 2 tasks at once and 30 runs an hour by default, plus optional monthly budgets."] },
+  search: { kind: "Outside service", title: "Web search", items: [
+    "<b>Tavily or Brave</b> when a key is configured.",
+    "<b>Otherwise Gemini</b> Google Search grounding, if Gemini is the active provider.",
+    "<b>Timeout</b> 20 s per query.",
+    "<b>Settings:</b> " + m("RESEARCH_SEARCH_PROVIDER") + ", " + m("TAVILY_API_KEY") + ", " + m("BRAVE_SEARCH_API_KEY") + ", or the dashboard."] },
+  drive: { kind: "Outside service", title: "Google Drive", items: [
+    "<b>Copies only.</b> MongoDB and app storage stay the source of truth.",
+    "<b>Permission</b> " + m("drive.file") + ": only files the app creates or is given.",
+    "<b>Uploads</b> in 8 MB chunks, 6 attempts; a sweep recovers every 5 minutes.",
+    "<b>Switched on</b> locally (" + m("GOOGLE_DRIVE_ENABLED") + "). The docs say it has been tested only against a fake Drive."] },
+  smtp: { kind: "Built, not connected", title: "Email (SMTP)", items: [
+    "<b>Code is complete</b> for invitations and scheduled reports.",
+    "<b>Why dashed:</b> the SMTP settings are blank in the local file.",
+    "Without it, invite links are shown to the inviter and reports stay in run history.",
+    "<b>Settings:</b> " + m("SMTP_HOST") + ", " + m("SMTP_PORT") + ", " + m("EMAIL_FROM") + "."] },
+  adlib: { kind: "Built, not connected", title: "Meta Ad Library", items: [
+    "<b>Collects public ads</b> of confirmed competitors through " + m("ads_archive") + ".",
+    "<b>Why dashed:</b> no " + m("META_AD_LIBRARY_ACCESS_TOKEN") + " locally. An organization can store its own token in the dashboard.",
+    "Needs an identity-verified Meta developer.",
+    "A scheduler checks every 30 minutes."] },
+  s3: { kind: "Built, not connected", title: "S3 file storage", items: [
+    "<b>Why dashed:</b> " + m("STORAGE_PROVIDER") + " is " + m("local") + " and the S3 values are blank.",
+    "Supports AWS S3 and compatible services such as R2 or MinIO.",
+    "An organization can configure its own bucket in the dashboard."] },
+  image: { kind: "Built, not connected", title: "Image generation", items: [
+    "<b>Why dashed:</b> " + m("IMAGE_PROVIDER") + " is " + m("none") + " locally.",
+    "OpenAI Images, default model " + m("gpt-image-1") + ".",
+    "Limit of 200 images per organization per month by default.",
+    "Without a provider, prompts are saved for a designer."] },
+  notbuilt: { kind: "Not built", title: "Publishing and web analytics", items: [
+    "<b>No publishing</b> to LinkedIn, social channels or blogs. A person publishes and records it.",
+    "<b>No Google Analytics or Search Console</b>, so blog traffic cannot be measured.",
+    "<b>No campaign creation</b> on ad platforms."] },
+  sched: { kind: "Scheduled jobs", title: "Schedulers", items: [
+    "<b>Intervals, not clock times</b>, so there is no fixed IST or UTC hour. The worker registers them in Redis.",
+    "<b>Every 1 min:</b> CRM reminders. <b>2 min:</b> optimization upkeep.",
+    "<b>Every 5 min:</b> AI upkeep, lead upkeep, report schedules, Drive sweep.",
+    "<b>Every 30 min:</b> competitor ads. <b>Hourly:</b> Marketing Brain refresh, autopilot, lead polling.",
+    "<b>Every 6 hours:</b> ad account sync and performance sync. <b>Daily:</b> CRM retention.",
+    "<b>No outside cron</b> service or public trigger URL; sync and polling intervals are configurable.",
+    "<b>Report times</b> are chosen per schedule in the organization's time zone, such as IST."] },
+  inbox: { kind: "Destination", title: "Inboxes", items: [
+    "<b>Invitees</b> receive the invitation link.",
+    "<b>Report recipients</b> receive PDF or CSV attachments.",
+    "Reaches nobody until SMTP is configured."] },
+  host_web: { kind: "Process", title: "Web process", items: [
+    "<b>" + m("npm run start:web") + "</b> runs " + m("next start") + ".",
+    "Can be scaled to several copies.",
+    "No hosting platform is configured in the repository."] },
+  host_api: { kind: "Process", title: "API process", items: [
+    "<b>" + m("npm run start:api") + "</b> runs " + m("dist/server.js") + ".",
+    "Stateless, so it can scale to several copies behind HTTPS.",
+    "No hosting platform is configured in the repository."] },
+  host_db: { kind: "Data hosting", title: "MongoDB Atlas", items: [
+    "<b>Production:</b> the docs call for an Atlas cluster, M10 or larger.",
+    "<b>Local:</b> " + m("docker compose") + " starts a one-node replica set.",
+    "The tier and size actually in use are unconfirmed."] },
+  host_redis: { kind: "Data hosting", title: "Managed Redis", items: [
+    "<b>Production:</b> managed Redis 7, TLS recommended.",
+    "<b>Local:</b> " + m("redis:7.4-alpine") + " in Docker.",
+    "The provider actually in use is unconfirmed."] },
+  host_worker: { kind: "Process", title: "Worker process", items: [
+    "<b>" + m("npm run start:worker") + "</b> runs " + m("dist/worker.js") + ".",
+    "At least one is needed; more can share the queues.",
+    "Scheduled and queued work stops if none is running."] }
+};
+
+function s(e, n, t, d) { return { e: e, n: n, t: t, d: d }; }
+
+var JOURNEYS = [
+  { id: "lead", name: "A website lead arrives", c: "lead", steps: [
+    s("e_visitor_site", "site", "A visitor fills in the form", "The form sits on a client's own website."),
+    s("e_site_api", "api", "The website posts the enquiry", "It calls POST /api/v1/public/forms/{formKey}/submissions."),
+    s(null, "api", "The API checks the sender", "It checks the allowed origin, the 10-per-minute limit, required consent and two spam traps."),
+    s("e_api_db", "db", "The enquiry is stored first", "A record goes into leadingestionevents, encrypted when TOKEN_ENCRYPTION_KEY is set, before any processing."),
+    s("e_api_db", "db", "A lead is created or merged", "The details are normalized, matched against existing people and saved in leads with their attribution."),
+    s(null, "api", "The website gets a quick yes", "The reply is 202 received; a failed event is retried by the 5-minute lead upkeep job."),
+    s("e_member_web", "web", "A team member opens Leads", "The list is at /crm/leads."),
+    s("e_web_api", "api", "The dashboard loads the lead", "GET /api/v1/leads returns only records this person is allowed to see.")
+  ] },
+  { id: "ai", name: "A member asks for a strategy", c: "web", steps: [
+    s("e_member_web", "web", "A member requests a strategy", "The request starts in the Strategy tool at /intelligence/strategy."),
+    s("e_web_api", "api", "The page calls the API", "POST /api/v1/ai/strategies passes the session, organization and permission checks."),
+    s("e_api_db", "db", "The task is saved", "It goes into aitasks; the same request from the same person within a minute reuses it."),
+    s("e_api_redis", "redis", "The task joins the queue", "Only the organization ID and task ID are placed on the ai-tasks queue."),
+    s("e_redis_worker", "worker", "The worker claims the task", "A 10-minute lease stops two workers running it, with at most 3 attempts."),
+    s("e_worker_db", "db", "Budget and evidence are checked", "The worker reserves AI budget and builds context from the organization's own data."),
+    s("e_worker_ai", "ai", "The active AI provider answers", "One provider is used, with a 120-second timeout and 2 retries by default."),
+    s("e_worker_db", "db", "The draft is saved for review", "The strategy, its aiexecutions record and token usage are written; a person accepts or revises it."),
+    s("e_web_api", "api", "The page shows progress and result", "The dashboard reads GET /api/v1/ai/tasks/:id until the task finishes.")
+  ] },
+  { id: "sync", name: "Ad results sync on a schedule", c: "job", steps: [
+    s("e_sched_redis", "redis", "The performance timer fires", "scheduled-performance-sync runs every 360 minutes by default."),
+    s("e_redis_worker", "worker", "The worker plans the syncs", "It queues one job per selected ad account, folding duplicates into one."),
+    s("e_worker_db", "db", "Account access is loaded", "The encrypted tokens are read from integrationcredentials and decrypted in memory."),
+    s("e_worker_google", "google", "Google Ads results are fetched", "A first sync backfills 90 days; later runs re-fetch the last 7 for late conversions."),
+    s("e_worker_meta", "meta", "Meta results are fetched", "If a provider throttles, the job waits without using up an attempt."),
+    s("e_worker_db", "db", "Daily rows are saved", "performancemetrics is updated safely on re-runs and alert rules are checked."),
+    s("e_redis_worker", "redis", "Old cached answers are dropped", "The organization's analytics cache is invalidated."),
+    s("e_web_api", "api", "The dashboard shows new numbers", "The next call to /api/v1/analytics reads the fresh data.")
+  ] },
+  { id: "budget", name: "An approved budget change", c: "svc", steps: [
+    s("e_member_web", "web", "A member proposes a change", "The change is a pause, resume or new daily budget under /intelligence/optimization."),
+    s("e_web_api", "api", "The API checks the proposal", "POST /api/v1/optimization/actions checks ownership, provider support and safety limits."),
+    s("e_api_db", "db", "It waits for approval", "optimizationactions holds it, with only one open action per campaign."),
+    s("e_web_api", "api", "An authorized person approves", "Approval needs execution switched on, the right permissions, the current version and an explicit acknowledgement."),
+    s("e_api_redis", "redis", "One job is queued", "The optimization-actions job gets a single attempt and no automatic retry."),
+    s("e_redis_worker", "worker", "The worker checks everything again", "The approval must be under 30 minutes old and the approver must still have the right."),
+    s("e_worker_google", "google", "The live campaign is tested", "It must still match the approved starting state, and a validate-only dry run must pass; Meta follows the same path."),
+    s("e_worker_google", "google", "The change is written and verified", "The worker applies it, then reads the campaign back."),
+    s("e_worker_db", "db", "History records the outcome", "optimizationactionevents is append-only; an unclear result is reconciled every 2 minutes, never re-sent.")
+  ] },
+  { id: "report", name: "A scheduled report is emailed", c: "data", steps: [
+    s("e_sched_redis", "redis", "The report timer fires", "report-scheduler runs every 5 minutes."),
+    s("e_redis_worker", "worker", "The worker claims the due run", "A report-runs job with a lease stops duplicate runs."),
+    s("e_worker_db", "db", "The report reads current data", "It is built with the schedule owner's current membership and permissions."),
+    s(null, "worker", "PDF and CSV are produced", "The files are stored on the run in reportruns for download."),
+    s(null, "worker", "Each recipient is checked", "Anyone who may no longer read it is marked SKIPPED_UNAUTHORIZED."),
+    s("e_worker_smtp", "smtp", "The email is handed to SMTP", "Without SMTP settings, as in the local file, the delivery is marked SKIPPED_NO_EMAIL and nothing is sent."),
+    s("e_smtp_inbox", "inbox", "The report reaches the inbox", "With SMTP configured, the attachments arrive from EMAIL_FROM."),
+    s("e_worker_db", "db", "Delivery history is saved", "Failed deliveries are retried a limited number of times without re-sending successful ones.")
+  ] }
+];
+
+var NS = "http://www.w3.org/2000/svg";
+var HOLD = 2600;
+var svg = document.getElementById("map");
+var dot = document.getElementById("dot");
+var ring = document.getElementById("ring");
+var bar = document.getElementById("bar");
+var caption = document.getElementById("caption");
+var playBtn = document.getElementById("play");
+var stepsEl = document.getElementById("steps");
+var pillsEl = document.getElementById("pills");
+var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var journey = JOURNEYS[0], index = 0, playing = !reduce, whole = false, token = 0;
+
+function all(sel) { return Array.prototype.slice.call(svg.querySelectorAll(sel)); }
+function nodeEls(id) { return all('.node[data-id="' + id + '"]'); }
+function make(cls, attrs) {
+  var el = document.createElementNS(NS, attrs.d ? "path" : "circle");
+  el.setAttribute("class", cls);
+  Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+  return el;
+}
+
+var trail = make("trail", { d: "M-50 -50" });
+svg.insertBefore(trail, svg.querySelector(".node"));
+var tails = [[5, 0.55], [4, 0.35], [3, 0.18]].map(function (t) {
+  var c = make("tail", { r: t[0], cx: -50, cy: -50 });
+  c.dataset.o = t[1];
+  svg.insertBefore(c, dot);
+  return c;
+});
+var ambient = [];
+
+function sanity() {
+  JOURNEYS.forEach(function (j) {
+    j.steps.forEach(function (st, i) {
+      if (st.e && !document.getElementById(st.e)) console.warn("Missing edge", j.id, i, st.e);
+      if (!nodeEls(st.n).length || !NODES[st.n]) console.warn("Missing node", j.id, i, st.n);
+    });
+  });
+  all(".node").forEach(function (n) { if (!NODES[n.dataset.id]) console.warn("No details for", n.dataset.id); });
+}
+
+function park() {
+  [dot, ring].concat(tails).forEach(function (c) { c.setAttribute("cx", -50); c.setAttribute("cy", -50); });
+  ring.style.opacity = 0;
+  trail.setAttribute("d", "M-50 -50");
+  trail.style.strokeDasharray = "none";
+}
+function clearAmbient() { ambient.forEach(function (p) { p.el.remove(); }); ambient = []; }
+function cancel() { token += 1; clearAmbient(); }
+
+function showDetails(id) {
+  var n = NODES[id];
+  if (!n) return;
+  document.getElementById("dKind").textContent = n.kind;
+  document.getElementById("dTitle").textContent = n.title;
+  document.getElementById("dList").innerHTML = n.items.map(function (t) { return "<li>" + t + "</li>"; }).join("");
+}
+
+function setCaption(k, title, text) {
+  caption.querySelector(".k").textContent = k;
+  caption.querySelector("b").textContent = title;
+  caption.querySelector("p").textContent = text;
+  caption.classList.remove("in");
+  if (!reduce) { void caption.offsetWidth; caption.classList.add("in"); }
+}
+
+function setPlaying(v) { playing = v; playBtn.textContent = v ? "Pause" : "Play"; }
+
+function highlight() {
+  all(".node,.edge,.el").forEach(function (el) { el.classList.remove("on", "seen", "active", "picked"); });
+  if (whole) { svg.classList.remove("focus"); return; }
+  svg.classList.add("focus");
+  function edgeParts(id) { return [document.getElementById(id)].concat(all('.el[data-e="' + id + '"]')); }
+  journey.steps.slice(0, index).forEach(function (st) {
+    var ids = [st.n];
+    if (st.e) {
+      edgeParts(st.e).forEach(function (el) { el.classList.add("seen"); });
+      var p = document.getElementById(st.e);
+      ids.push(p.dataset.a, p.dataset.b);
+    }
+    ids.forEach(function (id) { nodeEls(id).forEach(function (el) { el.classList.add("seen"); }); });
+  });
+  var cur = journey.steps[index], on = [cur.n];
+  if (cur.e) {
+    edgeParts(cur.e).forEach(function (el) { el.classList.add("active"); });
+    var path = document.getElementById(cur.e);
+    on.push(path.dataset.a, path.dataset.b);
+  }
+  on.forEach(function (id) { nodeEls(id).forEach(function (el) { el.classList.add("on"); }); });
+}
+
+function tween(my, ms, frame, done) {
+  var start = null;
+  function tick(now) {
+    if (my !== token) return;
+    if (start === null) start = now;
+    var t = Math.min(1, (now - start) / ms);
+    frame(t);
+    if (t < 1) requestAnimationFrame(tick); else if (done) done();
+  }
+  requestAnimationFrame(tick);
+}
+
+function place(c, p) { c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); }
+
+function ripple(my, p) {
+  place(ring, p);
+  tween(my, 650, function (t) { ring.setAttribute("r", 6 + 30 * t); ring.style.opacity = 1 - t; });
+}
+
+function hold(my) {
+  if (!playing) return;
+  var ms = HOLD + (index === journey.steps.length - 1 ? 1800 : 0);
+  tween(my, ms, function (t) { bar.style.transform = "scaleX(" + (reduce ? 1 : t) + ")"; }, function () {
+    index = (index + 1) % journey.steps.length;
+    run();
+  });
+}
+
+function run() {
+  cancel();
+  var my = token, st = journey.steps[index];
+  whole = false;
+  park();
+  bar.style.transform = "scaleX(0)";
+  highlight();
+  setCaption("Step " + (index + 1) + " of " + journey.steps.length, st.t, st.d);
+  Array.prototype.forEach.call(stepsEl.querySelectorAll("button"), function (b, i) {
+    if (i === index) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+  });
+  showDetails(st.n);
+
+  if (!st.e) {
+    var box = nodeEls(st.n)[0].getBBox();
+    if (!reduce) ripple(my, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    hold(my);
+    return;
+  }
+  var path = document.getElementById(st.e), len = path.getTotalLength();
+  trail.setAttribute("d", path.getAttribute("d"));
+  if (reduce) {
+    place(dot, path.getPointAtLength(len));
+    hold(my);
+    return;
+  }
+  trail.style.strokeDasharray = len + " " + len;
+  trail.style.strokeDashoffset = len;
+  var ms = Math.max(900, Math.min(1900, len * 3.4));
+  tween(my, ms, function (t) {
+    /* gentle start, cubic slow-down at the end */
+    var eased = 1 - Math.pow(1 - t * t * (3 - 2 * t), 1.6);
+    var d = len * eased;
+    place(dot, path.getPointAtLength(d));
+    trail.style.strokeDashoffset = len - d;
+    tails.forEach(function (c, i) {
+      var back = d - 9 * (i + 1);
+      c.style.opacity = back > 0 && t < 1 ? c.dataset.o : 0;
+      place(c, path.getPointAtLength(Math.max(0, back)));
+    });
+  }, function () {
+    ripple(my, path.getPointAtLength(len));
+    hold(my);
+  });
+}
+
+function runWhole() {
+  cancel();
+  var my = token;
+  whole = true;
+  setPlaying(false);
+  park();
+  bar.style.transform = "scaleX(0)";
+  highlight();
+  setCaption("Whole system", "Everything at once", "Pick a journey above to play it, or click any box for its details.");
+  Array.prototype.forEach.call(pillsEl.children, function (b) { b.setAttribute("aria-pressed", "false"); });
+  Array.prototype.forEach.call(stepsEl.querySelectorAll("button"), function (b) { b.removeAttribute("aria-current"); });
+  if (reduce) return;
+  all(".edge:not(.ed-off):not(.ed-red)").forEach(function (path, i) {
+    var len = path.getTotalLength(), count = len > 300 ? 2 : 1;
+    for (var k = 0; k < count; k += 1) {
+      var el = make("packet", { r: 3.5, cx: -50, cy: -50 });
+      el.style.fill = getComputedStyle(path).stroke;
+      el.style.pointerEvents = "none";
+      svg.insertBefore(el, ring);
+      ambient.push({ el: el, path: path, len: len, offset: k / count + i * 0.13 });
+    }
+  });
+  function loop(now) {
+    if (my !== token) return;
+    ambient.forEach(function (p) {
+      var t = (now * 0.09 / p.len + p.offset) % 1;
+      place(p.el, p.path.getPointAtLength(p.len * t));
+      p.el.style.opacity = Math.min(1, Math.min(t, 1 - t) * 6);
+    });
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+function selectJourney(j) {
+  journey = j;
+  index = 0;
+  var c = COLORS[j.c];
+  document.documentElement.style.setProperty("--jc", c[0]);
+  document.documentElement.style.setProperty("--jc-soft", c[1]);
+  document.getElementById("stepsTitle").textContent = j.name;
+  stepsEl.innerHTML = "";
+  j.steps.forEach(function (st, i) {
+    var li = document.createElement("li"), b = document.createElement("button"), span = document.createElement("span");
+    var title = document.createElement("b"), text = document.createElement("small");
+    b.type = "button";
+    title.textContent = st.t;
+    text.textContent = st.d;
+    span.appendChild(title);
+    span.appendChild(text);
+    b.appendChild(span);
+    b.addEventListener("click", function () { index = i; markPill(); run(); });
+    li.appendChild(b);
+    stepsEl.appendChild(li);
+  });
+  markPill();
+}
+
+function markPill() {
+  Array.prototype.forEach.call(pillsEl.children, function (b) {
+    b.setAttribute("aria-pressed", String(b.dataset.id === journey.id));
+  });
+}
+
+JOURNEYS.forEach(function (j) {
+  var b = document.createElement("button");
+  b.type = "button";
+  b.className = "pill";
+  b.dataset.id = j.id;
+  b.style.setProperty("--c", COLORS[j.c][0]);
+  b.style.setProperty("--cs", COLORS[j.c][1]);
+  b.innerHTML = "<i></i>";
+  b.appendChild(document.createTextNode(j.name));
+  b.addEventListener("click", function () { selectJourney(j); setPlaying(!reduce); run(); });
+  pillsEl.appendChild(b);
+});
+
+playBtn.addEventListener("click", function () {
+  setPlaying(!playing);
+  if (whole) { markPill(); run(); }
+  else if (playing) run();
+  else { cancel(); settle(); }
+});
+
+/* Freeze the current step in its arrived state. */
+function settle() {
+  var st = journey.steps[index];
+  park();
+  bar.style.transform = "scaleX(0)";
+  highlight();
+  if (st.e) {
+    var path = document.getElementById(st.e);
+    trail.setAttribute("d", path.getAttribute("d"));
+    place(dot, path.getPointAtLength(path.getTotalLength()));
+  }
+}
+
+function move(delta) {
+  setPlaying(false);
+  if (!whole) index = (index + delta + journey.steps.length) % journey.steps.length;
+  markPill();
+  run();
+}
+document.getElementById("prev").addEventListener("click", function () { move(-1); });
+document.getElementById("next").addEventListener("click", function () { move(1); });
+document.getElementById("whole").addEventListener("click", runWhole);
+
+function pick(node) {
+  if (!whole) { setPlaying(false); cancel(); settle(); }
+  all(".node").forEach(function (n) { n.classList.remove("picked"); });
+  nodeEls(node.dataset.id).forEach(function (n) { n.classList.add("picked"); });
+  showDetails(node.dataset.id);
+}
+all(".node").forEach(function (n) {
+  n.addEventListener("click", function () { pick(n); });
+  n.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(n); }
+  });
+});
+
+sanity();
+selectJourney(JOURNEYS[0]);
+setPlaying(playing);
+run();
+})();
+</script>
+</body>
+</html>

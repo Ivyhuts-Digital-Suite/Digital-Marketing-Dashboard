@@ -429,7 +429,7 @@ Verify current terms and pricing before committing; they change often.
 | Tavily or Brave Search | Sourced research, competitor and trend scans (already integrated) | API key | Per query, free tier then paid |
 | Meta Ad Library API | Competitor ads | Meta developer app + identity verification | Free |
 | Google Search Console API | Organic queries, pages, positions | OAuth per property | Free (quotas) |
-| Google Ads KeywordPlanIdeaService | Keyword volume | Existing Google Ads API developer token (standard access) | Free with Ads access |
+| Google Ads KeywordPlanIdeaService | Keyword volume | Google Ads API access (a level that includes keyword planning) | Free with Ads access |
 | DataForSEO / Semrush (optional) | Volumes, difficulty, SERP | Account + key | Pay-per-request or subscription |
 | Google Trends | Trend signal | No broadly available official API (limited alpha); otherwise third-party | Varies |
 | Instagram/Facebook Graph API | Organic insights, publishing | Meta app review for listed permissions | Free |

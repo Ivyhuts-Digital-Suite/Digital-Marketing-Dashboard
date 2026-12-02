@@ -59,6 +59,12 @@ class ReadThroughStorage implements ObjectStorage {
   async get(key: string) {
     return (await this.primary.get(key)) ?? (await this.secondary.get(key).catch(() => null));
   }
+  async size(key: string) {
+    return (await this.primary.size(key)) ?? (await this.secondary.size(key).catch(() => null));
+  }
+  async readRange(key: string, start: number, length: number) {
+    return (await this.primary.size(key)) === null ? this.secondary.readRange(key, start, length) : this.primary.readRange(key, start, length);
+  }
   async delete(key: string) {
     await this.primary.delete(key);
     await this.secondary.delete(key).catch(() => undefined);

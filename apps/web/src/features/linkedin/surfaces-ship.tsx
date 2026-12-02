@@ -12,6 +12,7 @@ import type { StepSurfaceProps } from '@/features/objectives/instances/step-surf
 import { useWorkspace } from '@/lib/session';
 import { useLiQuery, type LinkedInContentDto, type MeasurementDto, type PublishingDto } from './api';
 import { CheckList, day, downloadFile, Panel, rec, TEXTAREA, useLiRun, when } from './ui';
+import { CopyButton, DownloadText } from '@/components/ui/outputs';
 
 /** The words a reader will see, as plain text. LinkedIn may format it slightly differently, and a carousel is a separate document. */
 function PostPreview({ text, format, pages, title }: { text: string; format: string; pages?: Array<{ title: string }>; title: string }) {
@@ -19,6 +20,7 @@ function PostPreview({ text, format, pages, title }: { text: string; format: str
     <figure aria-label="Post preview" className="rounded-lg border border-border bg-surface-muted/40 p-3">
       <figcaption className="mb-2 flex items-center justify-between text-xs text-muted"><span>Text preview · {title}</span><Badge>{(LINKEDIN_FORMAT_LABELS as Record<string, string>)[format] ?? format}</Badge></figcaption>
       <p className="whitespace-pre-wrap text-sm leading-relaxed">{text || 'The post has no text yet.'}</p>
+      {text && <div className="mt-2"><CopyButton text={text} label="Copy post text" what="Post text" /><DownloadText text={text} name="linkedin-post.txt" /></div>}
       {pages && pages.length > 0 && <p className="mt-2 border-t border-border pt-2 text-xs text-muted">Carousel document with {pages.length} pages: {pages.map((p, i) => `${i + 1}. ${p.title || 'untitled'}`).join(' · ')}</p>}
     </figure>
   );
@@ -35,10 +37,14 @@ export function ReviewSurface({ objective, step, editable }: StepSurfaceProps) {
   if (content.isPending) return <LoadingState />;
   if (content.isError) return <ErrorState error={content.error} onRetry={() => void content.refetch()} />;
   if (!c?.contentId) return <Alert tone="info">Create the post first. Review is of the post itself.</Alert>;
-  const reviews = objective.reviews.filter((r) => r.subject.kind === 'DELIVERABLE');
+  // Only reviews of the post itself: a strategy or other deliverable has its own.
+  const own = new Set(objective.deliverables.filter((d) => d.kind === 'POST').map((d) => d.id));
+  const reviews = objective.reviews.filter((r) => r.subject.deliverableId && own.has(r.subject.deliverableId));
   const latest = reviews[reviews.length - 1];
   const inReview = c.status === 'PENDING_REVIEW';
   const approved = ['APPROVED', 'SCHEDULED', 'PUBLISHED'].includes(c.status ?? '');
+  // Approved as content, but this objective holds no current approval for it.
+  const lapsed = approved && !approval.approvedAt;
   const blockers = (c.checks ?? []).filter((x) => !x.ok && x.severity === 'BLOCKER');
 
   return (
@@ -54,7 +60,8 @@ export function ReviewSurface({ objective, step, editable }: StepSurfaceProps) {
           </p>
         )}
         {latest?.status === 'REJECTED' && !inReview && <Alert tone="warning" title="Changes were requested">{latest.comment ?? 'See the Reviews panel.'}</Alert>}
-        {editable && !inReview && !approved && (
+        {lapsed && <Alert tone="warning" title="Not approved for this objective" className="mt-3">The post is marked approved, but this objective has no approval of it as it is now. Ask for a review.</Alert>}
+        {editable && !inReview && (!approved || lapsed) && (
           <div className="mt-3 space-y-2">
             <Field label="Note for the reviewer (optional)">{(p) => <textarea {...p} rows={2} maxLength={2000} className={TEXTAREA} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
             <Button size="sm" disabled={busy || blockers.length > 0} loading={busy} onClick={() => void run({ path: `/${objective.id}/review/request`, method: 'POST', body: note.trim() ? { note: note.trim() } : {} }, 'Review requested').then(() => setNote(''))}>

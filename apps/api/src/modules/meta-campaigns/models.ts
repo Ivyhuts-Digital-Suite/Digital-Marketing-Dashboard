@@ -1,13 +1,17 @@
+import type { CampaignCreatedMark } from '@mp/shared';
 import { model, Schema, type Types } from 'mongoose';
-import { CONFIDENCE, META_OPPORTUNITY_STATUSES, type Confidence, type MetaAudience, type MetaBudget, type MetaCampaignType, type MetaConfiguration, type MetaCreative, type MetaOpportunityStatus, type MetaStrategy } from '@mp/shared';
+import { CONFIDENCE, META_OPPORTUNITY_STATUSES, type MetaRunLocation, type Confidence, type MetaAudience, type MetaBudget, type MetaCampaignType, type MetaConfiguration, type MetaCreative, type MetaOpportunityStatus, type MetaStrategy } from '@mp/shared';
 import { createSchema } from '../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../lib/mongoose/tenant-guard.plugin';
 import type { OpportunityTarget } from '../blogs/models';
+import type { InsightProvenance } from '@mp/shared';
 
 const M = Schema.Types.Mixed;
 const org = { type: Schema.Types.ObjectId, ref: 'Organization', required: true } as const;
 
 export interface MetaEvidence {
+  /** For figures from Ivyhuts Insight: where and when each was captured, and whether it was stale then. */
+  provenance?: InsightProvenance[];
   label: string;
   /** PERFORMANCE, CRM, INTAKE, IVYHUTS and AD_LIBRARY are recorded data; the rest are stored observations. */
   kind: 'PERFORMANCE' | 'CRM' | 'INTAKE' | 'IVYHUTS' | 'COMPETITOR' | 'AD_LIBRARY' | 'RESEARCH' | 'PREVIOUS' | 'CONTENT';
@@ -31,6 +35,10 @@ export interface MetaOpportunity {
   country: string | null;
   city: string | null;
   university: string | null;
+  /** Where the ads are shown. Empty on opportunities created before this was asked. */
+  runIn: MetaRunLocation[];
+  /** No place was named for the ads to be about, so they cover every Ivyhuts listing. */
+  allListings: boolean;
   audience: string;
   segment: string;
   intake: { name: string; kindLabel: string; estimated: boolean; window: string; sourceUrl: string | null } | null;
@@ -44,7 +52,8 @@ export interface MetaOpportunity {
   researchSessionIds: string[];
   support: Confidence;
   supportScore: number;
-  target: OpportunityTarget;
+  /** What was asked, with the places the ads are about sorted into countries, cities and universities. */
+  target: OpportunityTarget & { runLocations?: string[]; aboutLocations?: string[] };
   status: MetaOpportunityStatus;
   objectiveId: Types.ObjectId | null;
   generatedAt: Date;
@@ -66,6 +75,8 @@ const opportunitySchema = createSchema<MetaOpportunity>(
     country: { type: String, default: null },
     city: { type: String, default: null },
     university: { type: String, default: null },
+    runIn: { type: M, default: [] },
+    allListings: { type: Boolean, default: false },
     audience: { type: String, default: '' },
     segment: { type: String, default: '' },
     intake: { type: M, default: null },
@@ -131,6 +142,8 @@ export interface MetaCampaignPlan {
   configuration: PlanPart<MetaConfiguration> | null;
   preparations: PreparationRecord[];
   linkedCampaignIds: Types.ObjectId[];
+  /** Set by a person once they created the campaign in Meta Ads Manager. Results are shown only after it. */
+  created?: CampaignCreatedMark | null;
   measurementNotes: Array<{ id: string; at: string; observedOn: string | null; by: string | null; note: string; metrics: Record<string, number> | null }>;
   /** Optimistic concurrency token for the whole record. */
   rev: number;
@@ -150,6 +163,7 @@ const planSchema = createSchema<MetaCampaignPlan>(
     configuration: { type: M, default: null },
     preparations: { type: M, default: [] },
     linkedCampaignIds: { type: [Schema.Types.ObjectId], default: [] },
+    created: { type: M, default: null },
     measurementNotes: { type: M, default: [] },
     rev: { type: Number, default: 0 },
     createdBy: { type: Schema.Types.ObjectId, required: true },

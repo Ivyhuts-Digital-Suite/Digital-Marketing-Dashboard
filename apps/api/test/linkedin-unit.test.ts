@@ -87,11 +87,11 @@ describe('LinkedIn post checks', () => {
 });
 
 describe('LinkedIn request validation', () => {
-  it('requires a place for opportunities and rejects unknown fields', () => {
+  it('requires where opportunities run and rejects unknown fields', () => {
     expect(linkedinTargetSchema.safeParse({}).success).toBe(false);
-    expect(linkedinTargetSchema.safeParse({ countries: ['Germany'] }).success).toBe(true);
-    expect(linkedinTargetSchema.safeParse({ countries: ['Germany'], extra: 1 }).success).toBe(false);
-    expect(linkedinTargetSchema.parse({ countries: ['Germany'] }).repurpose).toBe(true);
+    expect(linkedinTargetSchema.safeParse({ runLocations: ['India'] }).success).toBe(true);
+    expect(linkedinTargetSchema.safeParse({ runLocations: ['India'], extra: 1 }).success).toBe(false);
+    expect(linkedinTargetSchema.parse({ runLocations: ['India'] }).repurpose).toBe(true);
   });
 
   it('keeps AI edits to known parts and actions with the right inputs', () => {

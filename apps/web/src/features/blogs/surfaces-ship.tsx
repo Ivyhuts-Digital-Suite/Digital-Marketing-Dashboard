@@ -9,6 +9,8 @@ import { Field, Input } from '@/components/ui/form';
 import { Alert, Badge } from '@/components/ui/primitives';
 import { LoadingState } from '@/components/ui/states';
 import { useCsMutation } from '@/features/content-studio/api';
+import { copyText } from '@/components/ui/outputs-text';
+import { useToast } from '@/components/ui/toast';
 import { downloadText } from '@/features/ai/api';
 import type { StepSurfaceProps } from '@/features/objectives/instances/step-surfaces';
 import { useWorkspace } from '@/lib/session';
@@ -25,10 +27,14 @@ export function ReviewSurface({ objective, step, editable }: StepSurfaceProps) {
   const c = content.data;
   if (content.isPending) return <LoadingState />;
   if (!c?.contentId) return <Alert tone="info">Create the article first. Review is of the article itself.</Alert>;
-  const reviews = objective.reviews.filter((r) => r.subject.kind === 'DELIVERABLE');
+  // Only reviews of the article itself: a strategy or other deliverable has its own.
+  const own = new Set(objective.deliverables.filter((d) => d.kind === 'BLOG_ARTICLE').map((d) => d.id));
+  const reviews = objective.reviews.filter((r) => r.subject.deliverableId && own.has(r.subject.deliverableId));
   const latest = reviews[reviews.length - 1];
   const inReview = c.status === 'PENDING_REVIEW';
   const approved = ['APPROVED', 'SCHEDULED', 'PUBLISHED'].includes(c.status ?? '');
+  // Approved as content, but this objective holds no current approval for it.
+  const lapsed = approved && !approval.approvedAt;
 
   return (
     <div className="space-y-4">
@@ -43,7 +49,8 @@ export function ReviewSurface({ objective, step, editable }: StepSurfaceProps) {
           </p>
         )}
         {latest?.status === 'REJECTED' && !inReview && <Alert tone="warning" title="Changes were requested">{latest.comment ?? 'See the Reviews panel.'}</Alert>}
-        {editable && !inReview && !approved && (
+        {lapsed && <Alert tone="warning" title="Not approved for this objective" className="mt-3">The article is marked approved, but this objective has no approval of it as it is now. Ask for a review.</Alert>}
+        {editable && !inReview && (!approved || lapsed) && (
           <div className="mt-3 space-y-2">
             <Field label="Note for the reviewer (optional)">{(p) => <textarea {...p} rows={2} maxLength={2000} className={TEXTAREA} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
             <Button size="sm" disabled={busy || (c.wordCount ?? 0) < 50} loading={busy} onClick={() => void run({ path: `/${objective.id}/review/request`, method: 'POST', body: note.trim() ? { note: note.trim() } : {} }, 'Review requested').then(() => setNote(''))}>
@@ -61,6 +68,7 @@ export function ReviewSurface({ objective, step, editable }: StepSurfaceProps) {
         )}
         <Link href={`/content-studio/${c.contentId}`} className="mt-3 inline-block text-xs font-medium text-primary hover:underline">Open in Content Studio</Link>
       </Panel>
+      <Panel title="Download or copy the article"><ArticleOutputs objectiveId={objective.id} /></Panel>
     </div>
   );
 }
@@ -69,8 +77,37 @@ export function ReviewSurface({ objective, step, editable }: StepSurfaceProps) {
 
 const FORMATS = [['html', 'HTML'], ['markdown', 'Markdown'], ['text', 'Plain text'], ['json', 'JSON']] as const;
 
-export function PublishSurface({ objective, editable }: StepSurfaceProps) {
+/** The article as files to download, or text to copy. */
+function ArticleOutputs({ objectiveId }: { objectiveId: string }) {
   const { organization } = useWorkspace();
+  const toast = useToast();
+  const exportFile = async (format: string) => {
+    try {
+      await downloadText(organization.id, `/blogs/${objectiveId}/export?format=${format}`, `article.${format}`);
+    } catch {
+      toast.show('Export failed', 'danger');
+    }
+  };
+  const copy = async (format: 'text' | 'html' | 'markdown', name: string) => {
+    try {
+      const res = await fetch(`${API_PREFIX}/blogs/${objectiveId}/export?format=${format}`, { headers: { [ORGANIZATION_HEADER]: organization.id }, credentials: 'same-origin' });
+      if (!res.ok || !(await copyText(await res.text()))) throw new Error('failed');
+      toast.show(`${name} copied`);
+    } catch {
+      toast.show('Could not copy', 'danger');
+    }
+  };
+  return (
+    <div role="group" aria-label="Download and copy the article" className="flex flex-wrap items-center gap-2">
+      {FORMATS.map(([f, l]) => <Button key={f} size="sm" variant="secondary" onClick={() => void exportFile(f)}><Download className="size-3.5" aria-hidden />{l}</Button>)}
+      <Button size="sm" variant="ghost" onClick={() => void copy('text', 'Text')}><Copy className="size-3.5" aria-hidden />Copy text</Button>
+      <Button size="sm" variant="ghost" onClick={() => void copy('html', 'HTML')}><Copy className="size-3.5" aria-hidden />Copy HTML</Button>
+      <Button size="sm" variant="ghost" onClick={() => void copy('markdown', 'Markdown')}><Copy className="size-3.5" aria-hidden />Copy Markdown</Button>
+    </div>
+  );
+}
+
+export function PublishSurface({ objective, editable }: StepSurfaceProps) {
   const { run, busy, toast } = useBlogRun();
   const q = useBlogQuery<PublishingDto>(`/${objective.id}/publishing`);
   const content = useBlogQuery<BlogContentDto>(`/${objective.id}/content`);
@@ -83,23 +120,6 @@ export function PublishSurface({ objective, editable }: StepSurfaceProps) {
   const version = content.data.version ?? 0;
   const approved = ['APPROVED', 'SCHEDULED', 'PUBLISHED'].includes(p.status);
 
-  const exportFile = async (format: string) => {
-    try {
-      await downloadText(organization.id, `/blogs/${objective.id}/export?format=${format}`, `article.${format}`);
-    } catch {
-      toast.show('Export failed', 'danger');
-    }
-  };
-  const copy = async (format: 'html' | 'markdown') => {
-    try {
-      const res = await fetch(`${API_PREFIX}/blogs/${objective.id}/export?format=${format}`, { headers: { [ORGANIZATION_HEADER]: organization.id }, credentials: 'same-origin' });
-      if (!res.ok) throw new Error('failed');
-      await navigator.clipboard.writeText(await res.text());
-      toast.show(`${format === 'html' ? 'HTML' : 'Markdown'} copied`);
-    } catch {
-      toast.show('Could not copy', 'danger');
-    }
-  };
   const setSchedule = async () => {
     try {
       await schedule.mutateAsync({ path: `/items/${p.contentId}/schedule`, method: 'POST', body: { date, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, version } });
@@ -125,11 +145,7 @@ export function PublishSurface({ objective, editable }: StepSurfaceProps) {
 
       <Panel title="Where it will be published" description="Pulse Grow does not publish for you.">
         <Alert tone="info">{p.integration.reason}</Alert>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {FORMATS.map(([f, l]) => <Button key={f} size="sm" variant="secondary" onClick={() => void exportFile(f)}><Download className="size-3.5" aria-hidden />{l}</Button>)}
-          <Button size="sm" variant="ghost" onClick={() => void copy('html')}><Copy className="size-3.5" aria-hidden />Copy HTML</Button>
-          <Button size="sm" variant="ghost" onClick={() => void copy('markdown')}><Copy className="size-3.5" aria-hidden />Copy Markdown</Button>
-        </div>
+        <div className="mt-3"><ArticleOutputs objectiveId={objective.id} /></div>
         <p className="mt-2 text-xs text-muted">{approved ? 'The approved article is exported under its URL slug.' : 'The article is not approved yet, so exports are marked as drafts.'}</p>
       </Panel>
 

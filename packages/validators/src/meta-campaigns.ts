@@ -18,6 +18,7 @@ import {
   META_STRATEGY_SECTIONS,
 } from '@mp/shared';
 import { objectIdSchema } from './common';
+import { discoveryFields, hasRunLocation, NEEDS_RUN_LOCATION } from './targeting';
 
 const text = (max: number) => z.string().trim().max(max, `Must be at most ${max} characters`);
 const blank = (v: unknown) => (v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v);
@@ -34,10 +35,14 @@ const webAddress = z.union([
 const money = z.number().min(0).max(100_000_000).refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, 'At most two decimals');
 const version = z.number().int().min(0);
 
+/**
+ * `runLocations`: where the ads are shown. `aboutLocations`: the countries, cities or universities the ads are about;
+ * none means every Ivyhuts listing.
+ */
 export const metaTargetSchema = z
-  .object({ countries: list(META_LIMITS.targetItems, 80), cities: list(META_LIMITS.targetItems, 80), universities: list(META_LIMITS.targetItems, 160), intake: optionalText(60), context: optionalText(META_LIMITS.contextChars) })
+  .object({ ...discoveryFields(META_LIMITS) })
   .strict()
-  .refine((t) => t.countries.length + t.cities.length + t.universities.length > 0, 'Name at least one country, city or university');
+  .refine(hasRunLocation, NEEDS_RUN_LOCATION);
 export const metaOpportunityListSchema = z
   .object({
     batchId: z.string().regex(/^[a-f0-9]{12}$/).optional(),
@@ -202,3 +207,5 @@ export type MetaTargetInput = z.infer<typeof metaTargetSchema>;
 export type MetaOpportunityListQuery = z.infer<typeof metaOpportunityListSchema>;
 export type MetaMeasurementQuery = z.infer<typeof metaMeasurementQuerySchema>;
 export type MetaMeasurementNoteInput = z.infer<typeof metaMeasurementNoteSchema>;
+
+export const metaCreatedSchema = z.object({ campaignName: z.string().trim().min(1, 'Enter the campaign name').max(256) }).strict();

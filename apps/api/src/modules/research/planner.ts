@@ -38,7 +38,10 @@ const web = (text: string): PlannedQuery => ({ text: text.replace(/\s+/g, ' ').t
  * Deterministic query plan: the same category and context always produce the same queries, so a
  * session is reproducible and a refresh re-asks exactly what was asked. No model is involved.
  */
-export function planQueries(type: ResearchKind, c: Ctx, max: number): PlannedQuery[] {
+/** Research categories where listed inventory and asking prices bear on the question. Audience and intake research do not: inventory is neither. */
+export const INSIGHT_RESEARCH: ReadonlySet<ResearchKind> = new Set(['MARKET', 'COUNTRY', 'CITY', 'UNIVERSITY_MARKET', 'INTAKE', 'KEYWORD', 'SEARCH_INTENT', 'CAMPAIGN', 'CONTENT_OPPORTUNITY', 'COMPETITOR_CONTENT', 'COMPETITOR_ADS']);
+
+export function planQueries(type: ResearchKind, c: Ctx, max: number, options: { insightMarket?: boolean } = {}): PlannedQuery[] {
   const topic = c.topic ?? '';
   const place = placeOf(c);
   const kw = c.keywords.join(' ') || topic;
@@ -64,6 +67,9 @@ export function planQueries(type: ResearchKind, c: Ctx, max: number): PlannedQue
   };
   for (const t of webQueries[type]) add(web(t));
 
+  // Synchronized Insight figures, only for organizations that have them. Without a place they cover all listings.
+  // Not part of a type's required capabilities, so an organization without the integration sees nothing about it.
+  if (options.insightMarket && INSIGHT_RESEARCH.has(type) && (place || type !== 'SEARCH_INTENT')) q.push({ text: `Ivyhuts Insight: ${place || 'all listings'}`, capability: 'insight_market' });
   if (c.country || c.city || c.university) {
     add({ text: `Ivyhuts coverage: ${place}`, capability: 'insight_locations' });
     if (c.country || c.city) add({ text: `Ivyhuts listings: ${c.city ?? c.country}`, capability: 'insight_inventory' });

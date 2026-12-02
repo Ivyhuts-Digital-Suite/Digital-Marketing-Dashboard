@@ -13,11 +13,13 @@ import { AiTaskModel } from '../src/modules/ai/models/runtime.models';
 import { AiOrchestrator } from '../src/modules/ai/runtime/orchestrator';
 import type { AiGenerateRequest, AiGenerateResult } from '../src/modules/ai/providers/types';
 import type { SearchProvider, SearchResult } from '../src/modules/ai/search/search';
-import { AdAccountModel, AuditLogModel, CampaignModel, ContentAssetModel, ContentItemModel, IntakeRecordModel, LeadModel, MetaApprovalModel, MetaCampaignPlanModel, PerformanceMetricModel, ResearchSessionModel, VideoProjectModel } from '../src/models';
+import { AdAccountModel, AuditLogModel, CampaignModel, CompetitorAdModel, CompetitorModel, ContentAssetModel, ContentItemModel, IntakeRecordModel, LeadModel, MetaApprovalModel, MetaCampaignPlanModel, PerformanceMetricModel, ResearchSessionModel, VideoProjectModel } from '../src/models';
 import { failObjectiveWrite, holdObjectiveWrite } from './fakes/hold-write';
 import { FakeFetch, json } from './fakes/fake-fetch';
+import { sourceArticle } from './fakes/source-objective';
 import { describeVersionOneAttach } from './fakes/version-one-attach';
 import { TEST_TOKEN_KEY, addMember, buildApp, createOrganization, registerUser, testConfig, useTestDatabase, type TestUser } from './helpers';
+import { queuedByApproval, sendToDrive } from './fakes/drive-eligibility';
 
 /**
  * Phase 8: the Meta campaign planning objective. External services are mocked (fake search, fake Ivyhuts HTTP, the
@@ -52,6 +54,7 @@ const as = (u: TestUser, org = orgId) => ({
   post: (p: string, b?: unknown) => u.agent.post(`/api/v1${p}`).set(ORGANIZATION_HEADER, org).send(b as object),
   patch: (p: string, b?: unknown) => u.agent.patch(`/api/v1${p}`).set(ORGANIZATION_HEADER, org).send(b as object),
   put: (p: string, b?: unknown) => u.agent.put(`/api/v1${p}`).set(ORGANIZATION_HEADER, org).send(b as object),
+  delete: (p: string) => u.agent.delete(`/api/v1${p}`).set(ORGANIZATION_HEADER, org),
 });
 
 // ── Fakes and fixtures ───────────────────────────────────────────────────────
@@ -91,7 +94,7 @@ const waitStrategy = async (id: string) => {
   return meta;
 };
 
-const TARGET = { countries: ['Germany'], cities: ['Berlin'], universities: [], intake: 'September' };
+const TARGET = { runLocations: ['India'], aboutLocations: ['Germany', 'Berlin'], intake: 'September' };
 const obj = async (id: string, user = manager) => (await as(user).get(`/objectives/${id}`)).body.data.objective;
 const step = (o: any, id: string) => o.steps.find((s: any) => s.id === id);
 const plan = async (id: string, user = manager) => (await as(user).get(`/meta-campaigns/${id}/plan`)).body.data;
@@ -199,7 +202,7 @@ describe('workflow', () => {
 describe('opportunity discovery', () => {
   it('states what is missing and never estimates demand, audience size, spend or leads', async () => {
     useSearch(false);
-    const res = await ok(as(manager).post('/meta-campaigns/opportunities/generate', { countries: ['Ireland'], cities: [], universities: [] }), 201);
+    const res = await ok(as(manager).post('/meta-campaigns/opportunities/generate', { runLocations: ['India'], aboutLocations: ['Ireland'] }), 201);
     expect(res.items.length).toBeGreaterThan(3);
     for (const o of res.items) {
       expect(o).toMatchObject({ status: 'NEW', suggestion: expect.any(String), audience: expect.any(String), segment: expect.any(String), objective: expect.stringMatching(/^OUTCOME_/), hasPerformanceEvidence: false });
@@ -245,6 +248,71 @@ describe('opportunity discovery', () => {
     const b = await ok(as(manager).post('/meta-campaigns/opportunities/generate', TARGET), 201);
     expect((await as(manager).get('/meta-campaigns/opportunities')).body.data.batches.map((x: any) => x.id)).toEqual(expect.arrayContaining([a.batchId, b.batchId]));
     expect((await as(manager).post('/meta-campaigns/opportunities/generate', {})).status).toBe(400);
+  });
+});
+
+describe('where the ads run and what they are about', () => {
+  const generate = async (body: Record<string, unknown>) => (await ok(as(manager).post('/meta-campaigns/opportunities/generate', body), 201)).items as any[];
+
+  it('keeps the two locations apart', async () => {
+    const items = await generate(TARGET);
+    for (const o of items) expect(o).toMatchObject({ runIn: [{ type: 'COUNTRY', value: 'India' }], allListings: false });
+    expect(new Set(items.map((o) => o.city ?? o.country))).toEqual(new Set(['Germany', 'Berlin']));
+    expect(items.find((o) => o.city === 'Berlin').country).toBe('Germany');
+  });
+
+  it('treats no named place as all Ivyhuts listings, through to research and strategy', async () => {
+    const items = await generate({ runLocations: ['India', 'Dubai'] });
+    expect(items.length).toBeGreaterThanOrEqual(5);
+    for (const o of items) {
+      expect(o).toMatchObject({ allListings: true, country: null, city: null, university: null, runIn: [{ type: 'COUNTRY', value: 'India' }, { type: 'CITY', value: 'Dubai' }] });
+      expect(o.title).toContain('All Ivyhuts listings');
+    }
+    expect(items.flatMap((o) => o.evidence).find((e: any) => e.kind === 'IVYHUTS').note).toMatch(/every listing.*1 cities in 1 countries/);
+    const id = (await ok(as(manager).post(`/meta-campaigns/opportunities/${items[0].id}/objective`), 201)).objective.id;
+    const r = await ok(as(manager).post(`/meta-campaigns/${id}/research`), 202);
+    expect(r.started.map((x: any) => x.type)).not.toContain('COUNTRY');
+    await ok(as(manager).post(`/meta-campaigns/${id}/strategy/generate`, {}), 202);
+    expect((await waitStrategy(id)).status).toBe('DONE');
+    expect((await plan(id)).strategy.value.market).toBe('Ads run in India, Dubai; about All Ivyhuts listings');
+  });
+
+  it('requires a place for the ads to run', async () => {
+    expect((await as(manager).post('/meta-campaigns/opportunities/generate', { aboutLocations: ['Berlin'] })).status).toBe(400);
+    expect((await as(manager).post('/meta-campaigns/opportunities/generate', { runLocations: [] })).status).toBe(400);
+  });
+
+  it('counts competitors saved without a discovery status, and says how to get their ads', async () => {
+    await CompetitorModel.collection.insertOne({ _id: new Types.ObjectId(), organizationId: oid(), name: 'SYNTHETIC Early Rival', normalizedName: 'synthetic early rival', status: 'TRACKED', adLibraryPageIds: [], adCountries: [] });
+    try {
+      const missing = (await generate(TARGET))[0].missing.join(' ');
+      expect(missing).not.toContain('No competitors are tracked');
+      expect(missing).toContain('Add the Facebook page id of SYNTHETIC Early Rival');
+    } finally {
+      await CompetitorModel.deleteMany({ organizationId: oid() });
+    }
+  });
+
+  it('uses collected Meta Ad Library ads as evidence without letting their figures support our copy', async () => {
+    const competitor = new Types.ObjectId();
+    await CompetitorModel.collection.insertOne({ _id: competitor, organizationId: oid(), name: 'SYNTHETIC Rival', normalizedName: 'synthetic rival', status: 'TRACKED', discoveryStatus: 'CONFIRMED', adLibraryPageIds: ['1'], adCountries: ['GB'] });
+    const ad = (externalId: string, title: string) => ({ organizationId: oid(), competitorId: competitor, source: 'META_AD_LIBRARY', externalId, titles: [title], bodies: [], descriptions: [], captions: [], platforms: ['FACEBOOK'], isActive: true, libraryUrl: `https://www.facebook.com/ads/library/?id=${externalId}`, lastSeenAt: new Date() });
+    await CompetitorAdModel.collection.insertMany([ad('11', 'Rooms in Berlin from 777 a month'), ad('12', 'Move to Dublin')]);
+    try {
+      const items = await generate(TARGET);
+      const berlin = items.find((o) => o.city === 'Berlin');
+      const e = berlin.evidence.find((x: any) => x.kind === 'AD_LIBRARY');
+      expect(e.note).toMatch(/1 of 2 collected ads mention Berlin.*SYNTHETIC Rival \(1\).*Rooms in Berlin from 777/);
+      expect(e.url).toContain('id=11');
+      expect(berlin.missing).toContain('Competitor ads were not collected for India, where the ads will run.');
+      expect((await generate({ runLocations: ['United Kingdom'] }))[0].evidence.find((x: any) => x.kind === 'AD_LIBRARY').note).toMatch(/^2 collected ads/);
+      const id = (await ok(as(manager).post(`/meta-campaigns/opportunities/${berlin.id}/objective`), 201)).objective.id;
+      await ok(put(id, 'configuration', configBody({ ad: { primaryText: 'Rooms from 777 a month.' } })));
+      expect((await plan(id)).checks.find((c: any) => c.id === 'figures').detail).toContain('777');
+    } finally {
+      await CompetitorAdModel.deleteMany({ organizationId: oid() });
+      await CompetitorModel.deleteMany({ organizationId: oid() });
+    }
   });
 });
 
@@ -337,7 +405,7 @@ describe('strategy generation completes only after every write', () => {
 
   it('does not read as done while an outdated approval is still being withdrawn', async () => {
     const o = await reviewed();
-    const write = holdObjectiveWrite('recordStepOutput', 'review');
+    const write = holdObjectiveWrite('invalidateApproval', 'review');
     try {
       strategyOut = aiStrategy({ offer: 'A different offer' });
       await generate(o.id, { section: 'offer' });
@@ -373,7 +441,7 @@ describe('strategy generation completes only after every write', () => {
 
   it('reports a failed approval withdrawal as failed', async () => {
     const o = await reviewed();
-    const fault = failObjectiveWrite('recordStepOutput', 'review');
+    const fault = failObjectiveWrite('invalidateApproval', 'review');
     try {
       strategyOut = aiStrategy({ offer: 'Another offer' });
       await generate(o.id, { section: 'offer' });
@@ -532,6 +600,67 @@ describe('campaign review', () => {
     // Restoring the approved content restores the match: the decision covered exactly that content.
     await ok(put(o.id, 'configuration', configBody()));
     expect((await plan(o.id)).approvals.campaign.status).toBe('APPROVED');
+  });
+});
+
+describe('content that belongs to a content objective', () => {
+  const link = (itemId: string) => [creativeBody(null, { type: 'IMAGE', asset: { kind: 'CONTENT_ITEM', refId: itemId } })];
+
+  it('cannot be a creative on Content Studio approval alone, and says why', async () => {
+    const source = await sourceArticle(orgId);
+    const o = await drafted();
+    const assets = await ok(as(manager).get(`/meta-campaigns/${o.id}/assets`));
+    expect(assets.content.some((c: any) => c.id === source.itemId)).toBe(false);
+    expect(assets.blocked.find((b: any) => b.id === source.itemId)).toMatchObject({ reason: expect.stringContaining('has not been approved in that objective'), objective: { id: source.objectiveId } });
+    // Linking it through the API is saved as a draft choice, but it is never ready and the campaign cannot be submitted.
+    await ok(put(o.id, 'creatives', link(source.itemId)));
+    const w = await plan(o.id);
+    expect(w.readiness[0]).toMatchObject({ ready: false, reason: expect.stringContaining('has not been approved in that objective') });
+    const refused = await as(manager).post(`/meta-campaigns/${o.id}/review/request`, {});
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+
+    await source.approve();
+    expect((await ok(as(manager).get(`/meta-campaigns/${o.id}/assets`))).content.some((c: any) => c.id === source.itemId)).toBe(true);
+    expect((await plan(o.id)).readiness[0].ready).toBe(true);
+    await ok(as(manager).post(`/meta-campaigns/${o.id}/review/request`, {}));
+  });
+
+  it('outdates the campaign approval when the content loses its approval, without touching the budget terms', async () => {
+    const source = await sourceArticle(orgId);
+    await source.approve();
+    const o = await drafted();
+    await ok(put(o.id, 'creatives', link(source.itemId)));
+    await ok(as(manager).post(`/meta-campaigns/${o.id}/review/request`, {}));
+    await ok(decide(o.id, owner));
+    let view = await obj(o.id);
+    // The campaign alone is not "approved": the budget is a separate authorization.
+    expect(view).toMatchObject({ status: 'IN_PROGRESS', readiness: { approved: false, requirements: [{ key: 'campaign', state: 'APPROVED' }, { key: 'budget', state: 'NOT_APPROVED' }] } });
+
+    await source.withdraw();
+    // Opening the objective is enough: nothing else needs to be visited.
+    view = await obj(o.id);
+    expect(view.readiness.requirements[0]).toMatchObject({ key: 'campaign', state: 'OUTDATED' });
+    expect(step(view, 'review').output.approval ?? null).toBeNull();
+    expect((await plan(o.id)).approvals.campaign.status).toBe('STALE');
+    expect((await as(manager).post(`/meta-campaigns/${o.id}/budget-approval/request`, {})).status).toBe(409);
+    expect((await as(manager).post(`/objectives/${o.id}/steps/review/complete`, {})).status).toBe(409);
+  });
+
+  it('reads as approved only with both the campaign and the budget, and never as authorization to launch', async () => {
+    const o = await budgetApproved();
+    expect(await obj(o.id)).toMatchObject({ status: 'APPROVED', readiness: { approved: true, requirements: [{ state: 'APPROVED' }, { state: 'APPROVED' }] } });
+    expect((await ok(as(manager).get(`/meta-campaigns/${o.id}/launch`))).notice).toMatch(/Nothing here creates or launches/);
+    await VideoProjectModel.collection.updateOne({ _id: new Types.ObjectId(o.video) }, { $set: { status: 'RENDERED' } });
+    expect(await obj(o.id)).toMatchObject({ status: 'IN_PROGRESS', readiness: { approved: false, requirements: [{ key: 'campaign', state: 'OUTDATED' }, { key: 'budget', state: 'APPROVED' }] } });
+  });
+
+  it('never uses another organization’s objective content', async () => {
+    const foreign = await sourceArticle(otherOrg);
+    await foreign.approve();
+    const o = await drafted();
+    expect((await put(o.id, 'creatives', link(foreign.itemId))).status).toBe(400);
+    const assets = await ok(as(manager).get(`/meta-campaigns/${o.id}/assets`));
+    expect(JSON.stringify(assets)).not.toContain(foreign.itemId);
   });
 });
 
@@ -819,14 +948,25 @@ describe('launch preparation and export', () => {
 
 describe('measurement', () => {
   it('shows synchronized results of linked campaigns with source and sync time, and manual notes labelled', async () => {
-    const o = await newObjective();
+    const o = await budgetApproved();
+    const mark = (u = manager, name = ' synthetic PAST  lead campaign ') => as(u).post(`/meta-campaigns/${o.id}/launch/created`, { campaignName: name });
+    // Not before preparation is recorded.
+    expect((await mark()).status).toBe(409);
     const before = await ok(as(manager).get(`/meta-campaigns/${o.id}/measurement`));
-    expect(before.results).toEqual([]);
-    expect(before.available.map((c: any) => c.name)).toContain('SYNTHETIC past lead campaign');
-    const campaign = before.available[0].id;
-    const linked = await ok(as(manager).put(`/meta-campaigns/${o.id}/measurement/campaigns`, { campaignIds: [campaign] }));
-    expect(linked.linked).toEqual([campaign]);
+    expect(before).toMatchObject({ created: null, results: [], matched: [] });
+    const campaign = before.available.find((c: any) => c.name === 'SYNTHETIC past lead campaign').id;
+    // Linking alone shows nothing: the campaign must first be marked as created.
+    expect((await ok(as(manager).put(`/meta-campaigns/${o.id}/measurement/campaigns`, { campaignIds: [campaign] }))).results).toEqual([]);
+    await ok(as(manager).put(`/meta-campaigns/${o.id}/measurement/campaigns`, { campaignIds: [] }));
+    await ok(as(manager).post(`/meta-campaigns/${o.id}/launch/preparation`, { confirmations: META_LAUNCH_CONFIRMATIONS.map((c) => c.id) }), 201);
+    expect((await mark(viewer)).status).toBe(403);
+    expect((await mark(manager, '   ')).status).toBe(400);
+    expect((await ok(mark(manager, 'No such campaign'), 201)).created).toMatchObject({ campaignName: 'No such campaign' });
+    expect(await ok(as(manager).get(`/meta-campaigns/${o.id}/measurement`))).toMatchObject({ matched: [], results: [] });
+    // The same name, in another letter case and spacing, is found without linking.
+    await ok(mark(), 201);
     const m = await ok(as(manager).get(`/meta-campaigns/${o.id}/measurement?preset=last_90_days&compare=true`));
+    expect(m.matched).toEqual([campaign]);
     expect(m.results[0]).toMatchObject({ name: 'SYNTHETIC past lead campaign', currency: 'EUR', current: { totals: { impressions: 20_000, leads: 40, spendMicros: 200_000_000 } } });
     expect(m.results[0].lastSyncedAt).toBeTruthy();
     expect(m.source).toMatch(/Synchronized/);
@@ -836,6 +976,10 @@ describe('measurement', () => {
     expect((await as(manager).post(`/meta-campaigns/${o.id}/measurement/notes`, { note: '' })).status).toBe(400);
     expect((await as(viewer).get(`/meta-campaigns/${o.id}/measurement`)).status).toBe(200);
     expect((await as(viewer).post(`/meta-campaigns/${o.id}/measurement/notes`, { note: 'x' })).status).toBe(403);
+    // Undoing the mark hides the results again.
+    expect((await ok(as(manager).delete(`/meta-campaigns/${o.id}/launch/created`))).created).toBeNull();
+    expect((await ok(as(manager).get(`/meta-campaigns/${o.id}/measurement`))).results).toEqual([]);
+    expect((await as(outsider, otherOrg).post(`/meta-campaigns/${o.id}/launch/created`, { campaignName: 'x' })).status).toBe(404);
   });
 });
 
@@ -905,7 +1049,7 @@ describe('resume, isolation and security', () => {
   it('rate limits AI and research work and approval actions per member', async () => {
     const u = await registerUser(strictApp, 'Limit Owner');
     const org = (await createOrganization(u, 'Limit Org')).id;
-    const call = () => u.agent.post('/api/v1/meta-campaigns/opportunities/generate').set(ORGANIZATION_HEADER, org).send({ countries: ['Germany'] });
+    const call = () => u.agent.post('/api/v1/meta-campaigns/opportunities/generate').set(ORGANIZATION_HEADER, org).send({ runLocations: ['India'], aboutLocations: ['Germany'] });
     const statuses: number[] = [];
     for (let i = 0; i < 14; i += 1) statuses.push((await call()).status);
     expect(statuses.slice(0, 12).every((s) => s === 201)).toBe(true);
@@ -925,4 +1069,76 @@ describeVersionOneAttach({
   patch: (path, body) => as(manager).patch(path, body),
   get: (path) => as(manager).get(path),
   opportunity: async () => (await as(manager).post('/meta-campaigns/opportunities/generate', TARGET)).body.data.items[0],
+});
+
+describe('Google Drive copies', () => {
+  it('copies ad files only with both campaign and budget approval, and a copy authorizes nothing', async () => {
+    const early = await reviewed();
+    expect(await sendToDrive(ctx, orgId, early.id)).toMatchObject({ queued: 0, paths: [], approvalsUnchanged: true });
+    const o = await budgetApproved();
+    const sent = await sendToDrive(ctx, orgId, o.id);
+    expect(sent).toMatchObject({ failedFirst: 1, statuses: ['UPLOADED'], approvalsUnchanged: true });
+    expect(sent.paths.every((p) => p.startsWith('Pulse Grow/Advertising/Meta/'))).toBe(true);
+    expect(sent.paths.map((p) => p.split('/').pop())).toContain('ad-copy.csv');
+  });
+  it('queues nothing on the campaign approval alone, and the ad files on the budget approval', async () => {
+    let o!: Awaited<ReturnType<typeof reviewed>>;
+    expect((await queuedByApproval(ctx, orgId, async () => (o = await reviewed()))).files).toEqual([]);
+    await ok(as(manager).post(`/meta-campaigns/${o.id}/budget-approval/request`, {}));
+    const version = (await plan(o.id)).budget.version;
+    await ok(as(owner).post(`/meta-campaigns/${o.id}/budget-approval/acknowledge`, { acknowledged: true, budgetVersion: version }));
+    const queued = await queuedByApproval(ctx, orgId, () => ok(decide(o.id, owner, 'APPROVE', 'Within plan')));
+    expect(queued.files).toContain('ad-copy.csv');
+    expect(queued.statuses).toEqual(['PENDING']);
+  });
+});
+
+// Last in the file: it clears the recorded results the earlier tests rely on.
+describe('recommendations', () => {
+  const recommend = async (id: string, user = manager) => ok(as(user).get(`/meta-campaigns/${id}/recommendations`));
+  const metrics = async (days: number) => {
+    const campaign = new Types.ObjectId();
+    await CampaignModel.collection.insertOne({ _id: campaign, organizationId: oid(), integrationId: new Types.ObjectId(), adAccountId: new Types.ObjectId(), provider: 'META_ADS', externalId: 'rec', name: 'SYNTHETIC history', status: 'PAUSED', objective: 'OUTCOME_LEADS', providerData: {}, lastSyncedAt: new Date(), removedAt: null });
+    await PerformanceMetricModel.collection.insertMany(Array.from({ length: days }, (_, i) => ({ organizationId: oid(), integrationId: new Types.ObjectId(), adAccountId: new Types.ObjectId(), provider: 'META_ADS', level: 'CAMPAIGN', date: new Date(Date.now() - (i + 2) * 86_400_000).toISOString().slice(0, 10), currency: 'INR', campaignId: null, campaignExternalId: 'rec', entityExternalId: `rec-${i}`, breakdownType: null, metrics: { spendMicros: 600_000_000, impressions: 10_000, clicks: 200, conversions: 0, leads: 7 } })));
+  };
+  const clear = async () => {
+    await PerformanceMetricModel.deleteMany({ organizationId: oid() });
+    await CampaignModel.deleteMany({ organizationId: oid() });
+  };
+
+  it('does not invent a budget without spend history, and says what must come first', async () => {
+    await clear();
+    const o = await newObjective();
+    const r = await recommend(o.id);
+    expect(r.budget.value.amount).toBe(0);
+    expect(r.budget.needs.join(' ')).toMatch(/no Meta spend is on record/);
+    expect(r.configuration.value).toBeNull();
+    expect(r.creatives.value).toBeNull();
+    expect(r.audiences.value[0]).toMatchObject({ ageMin: 18, ageMax: 65, gender: 'ALL', locations: [{ type: 'COUNTRY', value: 'India' }] });
+    expect((await as(outsider, otherOrg).get(`/meta-campaigns/${o.id}/recommendations`)).status).toBe(404);
+  });
+
+  it('calculates the budget from recorded results and builds a plan that can be accepted step by step', async () => {
+    await clear();
+    await metrics(10);
+    try {
+      const o = await newObjective();
+      await ok(put(o.id, 'strategy', strategyBody()));
+      await ok(put(o.id, 'audiences', (await recommend(o.id)).audiences.value));
+      const { budget } = await recommend(o.id);
+      // 600 a day on average; 50 leads a week at 85.71 each is 612.24 a day, rounded up.
+      expect(budget.value).toMatchObject({ currency: 'INR', budgetType: 'DAILY', amount: 620, allocations: [{ sharePct: 100 }] });
+      expect(budget.basis.join(' ')).toMatch(/same objective.*INR 6,000 spent over 10 days.*INR 85\.71 \(70 leads\)/);
+      await ok(put(o.id, 'budget', budget.value));
+      await ok(put(o.id, 'creatives', (await recommend(o.id)).creatives.value));
+      const { configuration } = await recommend(o.id);
+      expect(configuration.value.campaign.specialAdCategory).toBe('HOUSING');
+      await ok(put(o.id, 'configuration', configuration.value));
+      const blockers = (await plan(o.id)).checks.filter((c: any) => !c.ok && c.severity === 'BLOCKER').map((c: any) => c.id);
+      // Only what a person must supply is left: an approved asset.
+      expect(blockers.every((id: string) => id.startsWith('creative:')), blockers.join()).toBe(true);
+    } finally {
+      await clear();
+    }
+  });
 });

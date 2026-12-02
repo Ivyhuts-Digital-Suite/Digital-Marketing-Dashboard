@@ -17,6 +17,7 @@ import type {
   SynthesisStatus,
 } from '@mp/shared';
 import type { IsoDate } from './domain';
+import type { InsightProvenance } from '@mp/shared';
 
 export interface ResearchContextDto {
   country: string | null;
@@ -30,6 +31,8 @@ export interface ResearchContextDto {
 }
 
 export interface ResearchSessionSourceDto {
+  /** For Ivyhuts Insight figures: dataset, capture and synchronization times, place and staleness when used. */
+  provenance?: InsightProvenance[];
   id: string;
   url: string | null;
   title: string;

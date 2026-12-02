@@ -122,7 +122,7 @@ describe('provider selection', () => {
 
   it('exposes only providers that wrap existing systems, none for keyword metrics', async () => {
     const ids = registry.providers.map((p) => p.id).sort();
-    expect(ids).toEqual(['competitor-intelligence', 'ivyhuts-insight', 'web-search']);
+    expect(ids).toEqual(['competitor-intelligence', 'ivyhuts-insight', 'ivyhuts-insight-api', 'web-search']);
     const org = new Types.ObjectId();
     expect((await registry.forCapability(org, 'keyword_metrics' as ResearchCapability)).length).toBe(0);
   });

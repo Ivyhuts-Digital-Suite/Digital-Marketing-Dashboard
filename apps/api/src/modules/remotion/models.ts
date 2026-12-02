@@ -2,8 +2,12 @@ import { model, Schema, type Types } from 'mongoose';
 import { CONFIDENCE, VIDEO_OPPORTUNITY_STATUSES, VIDEO_SCRIPT_ACTIONS, VIDEO_SUGGESTION_STATUSES, type Confidence, type VideoOpportunityStatus, type VideoScriptAction, type VideoSuggestionStatus } from '@mp/shared';
 import { createSchema } from '../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../lib/mongoose/tenant-guard.plugin';
+import type { RunLocation } from '@mp/shared';
+import type { InsightProvenance } from '@mp/shared';
 
 export interface VideoOpportunityTarget {
+  runLocations?: string[];
+  aboutLocations?: string[];
   countries: string[];
   cities: string[];
   universities: string[];
@@ -12,6 +16,8 @@ export interface VideoOpportunityTarget {
 }
 
 export interface VideoOpportunityEvidence {
+  /** For figures from Ivyhuts Insight: where and when each was captured, and whether it was stale then. */
+  provenance?: InsightProvenance[];
   label: string;
   /** Where it came from: INTAKE, IVYHUTS, COMPETITOR_AD, LIBRARY, VIDEO, RESEARCH. */
   kind: 'INTAKE' | 'IVYHUTS' | 'COMPETITOR_AD' | 'LIBRARY' | 'VIDEO' | 'RESEARCH';
@@ -36,6 +42,10 @@ export interface VideoOpportunity {
   country: string | null;
   city: string | null;
   university: string | null;
+  /** Where the output runs. */
+  runIn?: RunLocation[];
+  /** No place was named for what it is about, so it is about every listing. */
+  allListings?: boolean;
   audience: string;
   segment: string;
   intake: { name: string; kindLabel: string; estimated: boolean; window: string; sourceUrl: string | null } | null;
@@ -76,6 +86,8 @@ const opportunitySchema = createSchema<VideoOpportunity>(
     country: { type: String, default: null },
     city: { type: String, default: null },
     university: { type: String, default: null },
+    runIn: { type: M, default: [] },
+    allListings: { type: Boolean, default: false },
     audience: { type: String, default: '' },
     segment: { type: String, default: '' },
     intake: { type: M, default: null },

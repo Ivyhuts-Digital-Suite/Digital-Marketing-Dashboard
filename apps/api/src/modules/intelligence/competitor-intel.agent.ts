@@ -11,6 +11,7 @@ import { computeAdStats } from './ad-stats';
 import { emitIntelligenceEvent } from './events';
 import { CompetitorAdModel, CompetitorAnalysisModel, CompetitorModel, type AnalysisFinding, type Competitor, type CompetitorAd } from './models';
 import { gather, sourceBlock } from './scans';
+import { CONFIRMED_DISCOVERY } from './confirmed';
 
 export const competitorDiscoveryInputSchema = z.object({ focus: z.string().max(300).nullable().default(null) }).strict();
 export const competitorAnalysisInputSchema = z.object({ competitorId: objectIdSchema.nullable().default(null) }).strict();
@@ -183,7 +184,7 @@ export async function runCompetitorAnalysis(ctx: AppContext, run: AgentRun, rawI
   const input = competitorAnalysisInputSchema.parse(rawInput);
   const org = run.organizationId;
   const competitorId = input.competitorId ? new Types.ObjectId(input.competitorId) : null;
-  const competitors = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED', ...(competitorId && { _id: competitorId }) }).lean<Competitor[]>();
+  const competitors = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY, ...(competitorId && { _id: competitorId }) }).lean<Competitor[]>();
   if (!competitors.length) throw new AiProviderError('INVALID_REQUEST', 'Confirm at least one competitor before analysing ads.');
   const names = new Map(competitors.map((c) => [String(c._id), c.name]));
   const match = { organizationId: org, competitorId: { $in: competitors.map((c) => c._id) } };

@@ -27,7 +27,6 @@ import { authenticate, requireAuth } from '../../middleware/authenticate';
 import { requireOrganization, requireTenant } from '../../middleware/organization-context';
 import { createRateLimiter } from '../../middleware/rate-limit';
 import type { AiModule } from '../ai/ai.routes';
-import type { StillsRenderer } from './carousel';
 import { LinkedInService, type LinkedInActor } from './linkedin.service';
 
 const idParam = z.object({ id: objectIdSchema }).strict();
@@ -40,8 +39,8 @@ const overlapQuery = z.object({ q: z.string().trim().min(2).max(120), place: z.s
  * share a per-member limiter; page exports (which render) have their own. Nothing here publishes to LinkedIn:
  * publication is recorded by a person.
  */
-export function createLinkedInRouter(ctx: AppContext, ai: AiModule, options: { aiPerMinute?: number; exportPerMinute?: number; stills?: StillsRenderer | null } = {}) {
-  const service = new LinkedInService(ctx, ai, options.stills !== undefined ? { stills: options.stills } : {});
+export function createLinkedInRouter(ctx: AppContext, ai: AiModule, options: { aiPerMinute?: number; exportPerMinute?: number } = {}) {
+  const service = new LinkedInService(ctx, ai);
   const router = Router();
   router.use(authenticate(ctx), requireOrganization(ctx));
   router.use((_req, res, next) => {

@@ -136,6 +136,8 @@ export class MetaGraphClient {
   }
 
   private async send<T>(url: string, init: RequestInit): Promise<{ body: T; headers: Headers }> {
+    // Pagination follows addresses the provider returns: the token is only ever sent back to the Graph API itself.
+    if (new URL(url).origin !== 'https://graph.facebook.com') throw new ProviderError({ provider: 'META_ADS', kind: 'INVALID', providerCode: 'unexpected_host', message: 'Meta returned an unexpected address' });
     const response = await providerFetch(this.fetchImpl, 'META_ADS', url, init);
     const body = await readJson(response);
     if (!response.ok || (body as GraphErrorBody | null)?.error) {

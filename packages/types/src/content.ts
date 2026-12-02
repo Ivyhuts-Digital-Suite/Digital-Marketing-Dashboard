@@ -80,6 +80,8 @@ export interface ContentItemDto {
   /** Provenance of the content: generation sources, or the brief's evidence snapshot for manual drafts. */
   evidence: ContextSourceDto[];
   publication: { publishedAt: string; url: string | null; recordedAt: IsoDate; recordedBy: { id: string; name: string } | null; method: 'MANUAL_RECORD' } | null;
+  /** Set when an objective made this content: whether that objective approves it now. Studio approval alone does not. */
+  sourceApproval: { eligible: boolean; reason: string | null; objective: { id: string; type: string; title: string } | null } | null;
   allowed: { edit: boolean; generate: boolean; submit: boolean; review: boolean; schedule: boolean; archive: boolean; restore: boolean; reopen: boolean; recordPublication: boolean };
 }
 

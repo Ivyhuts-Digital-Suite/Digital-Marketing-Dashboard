@@ -9,6 +9,7 @@ import {
   CONTENT_STATUSES,
   CONTENT_TRANSITIONS,
   EDITABLE_CONTENT_STATUSES,
+  type ObjectiveType,
   PERMISSIONS,
   PLATFORM_RULES,
   todayIn,
@@ -63,6 +64,10 @@ const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : nul
  * editing someone else's content needs content:manage; nothing is published externally.
  */
 export class ContentStudioService {
+  /** Told after an item's review status changes or it is archived, so work that relied on its approval can follow. */
+  static readonly statusListeners: Array<(actor: AiActor, item: ContentItem) => Promise<void>> = [];
+  /** Whether the objective that made an item still approves it (null: the item needs only its studio approval). */
+  static sourceAuthorization: ((org: Types.ObjectId, item: ContentItem) => Promise<{ eligible: boolean; reason: string | null; objective: { id: string; type: ObjectiveType; title: string } | null } | null>) | null = null;
   readonly context: ContentContextBuilder;
 
   constructor(private readonly ctx: AppContext, private readonly ai: AiModule) {
@@ -70,6 +75,18 @@ export class ContentStudioService {
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────
+
+  private async assertSourceApproved(item: ContentItem) {
+    const source = await ContentStudioService.sourceAuthorization?.(item.organizationId, item);
+    if (source && !source.eligible) throw Errors.conflict(`${source.reason} Approve it there before scheduling or recording publication.`);
+  }
+
+  /** A listener that fails never undoes the change; the approval is checked again wherever it is relied on. */
+  private async statusChanged(actor: AiActor, item: ContentItem) {
+    for (const l of ContentStudioService.statusListeners) {
+      await l(actor, item).catch((err) => this.ctx.logger.warn({ err: { message: (err as Error).message }, contentId: String(item._id) }, 'A content status listener failed'));
+    }
+  }
 
   async find(actor: AiActor, id: string, includeArchived = true): Promise<ContentItem> {
     if (!Types.ObjectId.isValid(id)) throw Errors.notFound('Content');
@@ -151,6 +168,8 @@ export class ContentStudioService {
       this.lineage(actor, { strategyIds: [item.strategyId], segmentIds: [item.audienceSegmentId], briefIds: [item.briefId], collectionIds: item.collectionIds ?? [] }),
     ]);
     const g = item.generation;
+    const source = (await ContentStudioService.sourceAuthorization?.(item.organizationId, item)) ?? null;
+    const authorized = source?.eligible !== false;
     const reviewable = has(actor.tenant, P.CONTENT_APPROVE) && !item.archivedAt;
     return {
       id: String(item._id),
@@ -193,16 +212,17 @@ export class ContentStudioService {
       collections: lineage.collections(item.collectionIds ?? []),
       evidence: (g?.status === 'SUCCEEDED' && g.sources.length ? g.sources : (item.evidence ?? [])).map((x) => ({ ...x, asOf: iso(x.asOf) })),
       publication: item.publication ? { publishedAt: item.publication.publishedAt, url: item.publication.url, recordedAt: item.publication.recordedAt.toISOString(), recordedBy: user(item.publication.recordedBy), method: item.publication.method } : null,
+      sourceApproval: source,
       allowed: {
         edit: this.canEdit(actor, item),
         generate: this.canEdit(actor, item) && has(actor.tenant, P.CONTENT_GENERATE) && has(actor.tenant, P.AI_USE),
         submit: ['DRAFT', 'CHANGES_REQUESTED'].includes(item.status) && !item.archivedAt && has(actor.tenant, P.CONTENT_UPDATE) && (this.isOwner(actor, item) || has(actor.tenant, P.CONTENT_MANAGE)) && item.generation?.status !== 'PENDING',
         review: reviewable && item.status === 'PENDING_REVIEW',
-        schedule: has(actor.tenant, P.CONTENT_SCHEDULE) && !item.archivedAt && ['APPROVED', 'SCHEDULED'].includes(item.status),
+        schedule: authorized && has(actor.tenant, P.CONTENT_SCHEDULE) && !item.archivedAt && ['APPROVED', 'SCHEDULED'].includes(item.status),
         archive: !item.archivedAt && has(actor.tenant, P.CONTENT_DELETE) && (this.isOwner(actor, item) || has(actor.tenant, P.CONTENT_MANAGE)),
         restore: Boolean(item.archivedAt) && has(actor.tenant, P.CONTENT_DELETE) && (this.isOwner(actor, item) || has(actor.tenant, P.CONTENT_MANAGE)),
         reopen: !item.archivedAt && ['APPROVED', 'SCHEDULED'].includes(item.status) && (has(actor.tenant, P.CONTENT_APPROVE) || has(actor.tenant, P.CONTENT_MANAGE)),
-        recordPublication: !item.archivedAt && ['APPROVED', 'SCHEDULED'].includes(item.status) && has(actor.tenant, P.CONTENT_SCHEDULE),
+        recordPublication: authorized && !item.archivedAt && ['APPROVED', 'SCHEDULED'].includes(item.status) && has(actor.tenant, P.CONTENT_SCHEDULE),
       },
     };
   }
@@ -322,7 +342,7 @@ export class ContentStudioService {
     }
   }
 
-  async generate(req: Request, actor: AiActor, type: 'SOCIAL' | 'BLOG', input: (SocialGenerateInput | BlogGenerateInput) & { brief?: { id: Types.ObjectId; title: string; objective: string; audience: string | null; keyMessages: string[]; cta: string | null; tone: string | null; notes: string | null; evidence: StoredSource[] } }) {
+  async generate(req: Request, actor: AiActor, type: 'SOCIAL' | 'BLOG', input: (SocialGenerateInput | BlogGenerateInput) & { brief?: { id: Types.ObjectId; title: string; objective: string; audience: string | null; keyMessages: string[]; cta: string | null; tone: string | null; notes: string | null; evidence: StoredSource[] } }, /** The objective step the new item belongs to, set at creation so its first generation already knows it. */ objectiveLink?: { objectiveId: Types.ObjectId; stepId: string }) {
     if (!has(actor.tenant, P.CONTENT_CREATE)) throw Errors.forbidden('You do not have permission to create content');
     const replayed = await this.replay(actor, input.clientRequestId);
     if (replayed) return replayed;
@@ -350,6 +370,7 @@ export class ContentStudioService {
         strategyId: input.strategyId ? new Types.ObjectId(input.strategyId) : null,
         audienceSegmentId: input.audienceSegmentId ? new Types.ObjectId(input.audienceSegmentId) : null,
         briefId: brief?.id ?? null,
+        objectiveLink: objectiveLink ?? null,
         // The brief's evidence is the provenance until a generation succeeds (then its own sources are shown).
         evidence: brief?.evidence ?? [],
         ownerId: actor.userId!,
@@ -496,6 +517,7 @@ export class ContentStudioService {
     } else if (!has(actor.tenant, P.CONTENT_APPROVE)) throw Errors.forbidden('You do not have permission to review content');
     if (!t.from.includes(item.status)) throw Errors.conflict(`“${CONTENT_ACTION_LABELS[input.action]}” is not available for content that is ${CONTENT_STATUS_LABELS[item.status].toLowerCase()}.`);
     if ((input.action === 'reject' || input.action === 'request_changes') && !input.note) throw Errors.badRequest('Add a note explaining what should change');
+    if (input.action === 'record_publication') await this.assertSourceApproved(item);
     const set: Record<string, unknown> = { status: t.to };
     if (input.action === 'reopen') set.schedule = null;
     if (input.action === 'record_publication') {
@@ -512,6 +534,7 @@ export class ContentStudioService {
     await this.event(updated, event, actor.userId, item.status, t.to, note);
     await this.audit(req, input.action === 'record_publication' ? AUDIT_ACTIONS.CONTENT_PUBLICATION_RECORD : AUDIT_ACTIONS.CONTENT_REVIEW, updated, { action: input.action, from: item.status, to: t.to });
     if (input.action === 'record_publication') await emitIntelligenceEvent(item.organizationId, 'content.published', `Published: ${updated.title}`.slice(0, 200), { type: 'ContentItem', id: String(item._id) }).catch(() => undefined);
+    await this.statusChanged(actor, updated);
     return updated;
   }
 
@@ -528,6 +551,7 @@ export class ContentStudioService {
     if (!has(actor.tenant, P.CONTENT_SCHEDULE)) throw Errors.forbidden('You cannot schedule content');
     const item = await this.find(actor, id, false);
     if (!['APPROVED', 'SCHEDULED'].includes(item.status)) throw Errors.conflict('Only approved content can be scheduled.');
+    await this.assertSourceApproved(item);
     const schedule = { date: input.date, time: input.time ?? null, timezone: input.timezone };
     const updated = await ContentItemModel.findOneAndUpdate({ _id: item._id, organizationId: item.organizationId, version: input.version }, { $set: { status: 'SCHEDULED', schedule }, $inc: { version: 1 } }, { returnDocument: 'after' }).lean<ContentItem>();
     if (!updated) throw Errors.conflict('The content changed. Reload and try again.');
@@ -562,6 +586,7 @@ export class ContentStudioService {
     await ContentCalendarEntryModel.deleteOne({ organizationId: item.organizationId, contentId: item._id });
     await this.event(updated, 'ARCHIVED', actor.userId, item.status, 'ARCHIVED');
     await this.audit(req, AUDIT_ACTIONS.CONTENT_ARCHIVE, updated);
+    await this.statusChanged(actor, updated);
     return updated;
   }
 
@@ -781,9 +806,19 @@ export class ContentStudioService {
     return { items: rows.map((a) => this.assetDto(a, user)), media: status, note: status.image.reason };
   }
 
+  /** The images of an objective's content are part of what its reviewer sees: they are locked with it. */
+  private assertAssetsOpen(item: Pick<ContentItem, 'objectiveLink' | 'status' | 'archivedAt'> | null) {
+    if (item?.objectiveLink && !item.archivedAt && !EDITABLE_CONTENT_STATUSES.includes(item.status)) throw Errors.conflict('This content belongs to an objective and is in review or approved. Reopen it before changing its images.');
+  }
+
+  private async assertAssetContentOpen(org: Types.ObjectId, contentId: Types.ObjectId | null | undefined) {
+    if (contentId) this.assertAssetsOpen(await ContentItemModel.findOne({ _id: contentId, organizationId: org }, { objectiveLink: 1, status: 1, archivedAt: 1 }).lean<ContentItem>());
+  }
+
   async createAsset(req: Request, actor: AiActor, contentId: string, input: { kind: 'IMAGE' | 'VIDEO'; prompt: string; purpose?: string | undefined; size?: string | undefined }) {
     if (!has(actor.tenant, P.CONTENT_ASSETS_MANAGE)) throw Errors.forbidden('You cannot manage creative assets');
     const item = await this.find(actor, contentId, false);
+    this.assertAssetsOpen(item);
     const [a] = await ContentAssetModel.create([{ organizationId: item.organizationId, contentId: item._id, kind: input.kind, status: 'PROMPT_ONLY', prompt: input.prompt, purpose: input.purpose ?? null, size: input.size ?? '1024x1024', createdBy: actor.userId! }]);
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.CONTENT_ASSET, resourceType: 'ContentAsset', resourceId: a!._id, metadata: { kind: input.kind, contentId } });
     const user = await this.users([actor.userId]);
@@ -822,6 +857,7 @@ export class ContentStudioService {
     const source = await ContentAssetModel.findOne({ _id: new Types.ObjectId(assetId), organizationId: org, archivedAt: null }).lean<ContentAsset>();
     if (!source) throw Errors.notFound('Asset');
     if (source.kind !== 'IMAGE') throw new AppError(409, 'CONFLICT', 'Videos are produced in Video Production, not generated as single assets.');
+    await this.assertAssetContentOpen(org, source.contentId);
     const provider = await imageFor(this.ctx, org);
     if (!provider) throw new AppError(409, 'CONFLICT', (await this.mediaStatus(actor)).image.reason ?? 'Image generation is unavailable.');
     const storage = await storageFor(this.ctx, org);
@@ -881,6 +917,8 @@ export class ContentStudioService {
 
   async archiveAsset(req: Request, actor: AiActor, assetId: string) {
     if (!has(actor.tenant, P.CONTENT_ASSETS_MANAGE)) throw Errors.forbidden('You cannot manage creative assets');
+    const current = await ContentAssetModel.findOne({ _id: new Types.ObjectId(assetId), organizationId: actor.tenant.organizationId, archivedAt: null }, { contentId: 1 }).lean<ContentAsset>();
+    await this.assertAssetContentOpen(actor.tenant.organizationId, current?.contentId);
     const r = await ContentAssetModel.updateOne({ _id: new Types.ObjectId(assetId), organizationId: actor.tenant.organizationId, archivedAt: null }, { $set: { archivedAt: new Date() } });
     if (!r.matchedCount) throw Errors.notFound('Asset');
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.CONTENT_ASSET, resourceType: 'ContentAsset', resourceId: assetId, metadata: { archived: true } });

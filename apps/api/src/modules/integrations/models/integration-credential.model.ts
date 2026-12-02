@@ -1,5 +1,5 @@
 import { model, Schema, type Types } from 'mongoose';
-import { INTEGRATION_PROVIDERS, type IntegrationProvider } from '@mp/shared';
+import { CREDENTIAL_PROVIDERS, type CredentialProvider } from '@mp/shared';
 import { createSchema } from '../../../lib/mongoose/base-schema';
 import { tenantGuardPlugin } from '../../../lib/mongoose/tenant-guard.plugin';
 import type { EncryptedSecret } from '../../../lib/vault/token-vault';
@@ -16,7 +16,7 @@ export interface IntegrationCredential {
   _id: Types.ObjectId;
   organizationId: Types.ObjectId;
   integrationId: Types.ObjectId;
-  provider: IntegrationProvider;
+  provider: CredentialProvider;
   accessToken: EncryptedSecret;
   refreshToken: EncryptedSecret | null;
   accessTokenExpiresAt: Date | null;
@@ -43,7 +43,7 @@ const encryptedSecretSchema = new Schema<EncryptedSecret>(
 const credentialSchema = createSchema<IntegrationCredential>({
   organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true },
   integrationId: { type: Schema.Types.ObjectId, ref: 'Integration', required: true },
-  provider: { type: String, enum: INTEGRATION_PROVIDERS, required: true },
+  provider: { type: String, enum: CREDENTIAL_PROVIDERS, required: true },
   accessToken: { type: encryptedSecretSchema, required: true, select: false },
   refreshToken: { type: encryptedSecretSchema, default: null, select: false },
   accessTokenExpiresAt: { type: Date, default: null },

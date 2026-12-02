@@ -14,12 +14,19 @@ import type { StepSurfaceProps } from '@/features/objectives/instances/step-surf
 import { useWorkspace } from '@/lib/session';
 import { useApiBase, useRemotionQuery, type MeasurementDto, type ProductionDto, type PublishingDto, type RenderDto, type VideoProjectView } from './api';
 import { day, Panel, rec, TEXTAREA, useVideoRun, when } from './ui';
+import { ReadFirst } from '@/features/objectives/recommended';
+import { DownloadFile } from '@/components/ui/outputs';
 
 export function VideoPlayer({ path, label }: { path: string; label: string }) {
   const m = useMediaUrl(path);
   if (m.error) return <Alert tone="danger">The video could not be loaded.</Alert>;
   if (!m.url) return <p className="flex items-center gap-2 text-sm text-muted"><LoaderCircle className="size-4 animate-spin" aria-hidden />Loading the video…</p>;
-  return <video controls playsInline src={m.url} aria-label={label} className="mx-auto max-h-[28rem] rounded-xl border border-border bg-black" />;
+  return (
+    <div className="space-y-2">
+      <video controls playsInline src={m.url} aria-label={label} className="mx-auto max-h-[28rem] rounded-xl border border-border bg-black" />
+      <p className="flex justify-center"><DownloadFile path={path} name="video" label="Download MP4" /></p>
+    </div>
+  );
 }
 
 const lastOk = (renders: RenderDto[]) => [...renders].reverse().find((r) => r.status === 'SUCCEEDED') ?? null;
@@ -138,7 +145,9 @@ export function VideoReviewSurface({ objective, step, editable }: StepSurfacePro
   const best = lastOk(p.renders);
   const inReview = p.status === 'IN_REVIEW';
   const approved = p.status === 'APPROVED';
-  const latest = objective.reviews.filter((r) => r.subject.kind === 'DELIVERABLE').at(-1);
+  // Only reviews of the video itself: a script, brief or strategy has its own.
+  const own = new Set(objective.deliverables.filter((d) => d.kind === 'VIDEO_RENDER').map((d) => d.id));
+  const latest = objective.reviews.filter((r) => r.subject.deliverableId && own.has(r.subject.deliverableId)).at(-1);
   const checklist = p.qaChecklist?.flatMap((g) => g.items) ?? ['I watched the whole video'];
   const confirmed = new Set(p.qaConfirmed ?? []);
   const canDecide = can('content:approve');
@@ -149,6 +158,7 @@ export function VideoReviewSurface({ objective, step, editable }: StepSurfacePro
         <p className="flex flex-wrap items-center gap-2 text-sm">Video status: <Badge tone={approved ? 'success' : inReview ? 'primary' : 'neutral'}>{p.status.toLowerCase().replace('_', ' ')}</Badge></p>
         {approval.approvedAt && <p className="mt-2 flex items-center gap-1.5 text-sm text-success"><CircleCheck className="size-4" aria-hidden />Approved {when(approval.approvedAt)}{approval.reviewer ? ` by ${approval.reviewer}` : ''}.{approval.comment ? <span className="text-muted"> “{approval.comment}”</span> : null}</p>}
         {latest?.status === 'REJECTED' && !inReview && <Alert tone="warning" title="Changes were requested">{latest.comment ?? 'See the Review panel.'}</Alert>}
+        {approved && !approval.approvedAt && <Alert tone="warning" title="Not approved for this objective" className="mt-3">The video is marked approved, but this objective has no approval of it as it is now. Reopen it and ask for a review.</Alert>}
         {best?.fileUrl && <div className="mt-3"><VideoPlayer path={best.fileUrl} label="Video to review" /></div>}
         {!best && <p className="mt-3 text-sm text-muted">There is no rendered video yet.</p>}
         {editable && p.status === 'RENDERED' && (
@@ -187,6 +197,9 @@ function ChecklistItem({ item, checked, onChange }: { item: string; checked: boo
 }
 
 // ── Publishing ──────────────────────────────────────────────────────────────
+
+/** Only the fields a person prepares are sent. */
+const prepBody = (f: PublishingDto['prep']) => ({ destination: f.destination, caption: f.caption, description: f.description, cta: f.cta, hashtags: f.hashtags, thumbnailAssetId: f.thumbnailAssetId, scheduledDate: f.scheduledDate, renderIndex: f.renderIndex });
 
 export function VideoPublishSurface({ objective, editable }: StepSurfaceProps) {
   const { organization } = useWorkspace();
@@ -245,6 +258,11 @@ export function VideoPublishSurface({ objective, editable }: StepSurfaceProps) {
         <ul className="space-y-1.5">{d.checks.map((c) => <li key={c.id} className="flex items-start gap-2 text-sm">{c.ok ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />}<span><span className="font-medium">{c.label}</span> <span className="text-xs text-muted">{c.detail}</span></span></li>)}</ul>
       </Panel>
 
+      {!form ? (
+        <ReadFirst title={d.prep.updatedAt ? 'Prepared post' : 'Recommended post'} description={d.prep.updatedAt ? 'Saved with the video and its library entry.' : 'Prepared from your script, strategy and opportunity. Nothing is saved until you accept it.'} canEdit={editable} onEdit={() => setForm({ ...d.prep })}
+          action={!d.prep.updatedAt ? <Button size="sm" loading={busy} disabled={busy} onClick={() => void run({ path: `/${objective.id}/publishing/prep`, method: 'PUT', body: prepBody(d.prep) }, 'Preparation saved')}><Check className="size-3.5" aria-hidden />Accept recommendation</Button> : null}
+          rows={[['Destination', dest.label], ['Caption', f.caption], ['Description', f.description], ['Call to action', f.cta], ['Hashtags', tags], ['Thumbnail', d.assets.find((a) => a.id === f.thumbnailAssetId)?.fileName ?? 'None'], ['Planned date', f.scheduledDate ?? 'None']]} />
+      ) : (
       <Panel title="Prepare the post" description="Caption, description, call to action, hashtags, thumbnail and date for the destination. Saved with the video and its library entry.">
         <fieldset disabled={!editable || !d.allowed.edit && !editable} className="grid gap-3 sm:grid-cols-2">
           <Field label="Destination">{(x) => <Select {...x} value={f.destination} onChange={(e) => set({ destination: e.target.value })}>{Object.entries(d.destinations).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select>}</Field>
@@ -256,8 +274,9 @@ export function VideoPublishSurface({ objective, editable }: StepSurfaceProps) {
           <Field label="Thumbnail" hint="Choose one of the video's images. A frame cannot be extracted yet.">{(x) => <Select {...x} value={f.thumbnailAssetId ?? ''} onChange={(e) => set({ thumbnailAssetId: e.target.value || null })}><option value="">None</option>{d.assets.map((a) => <option key={a.id} value={a.id}>{a.fileName}</option>)}</Select>}</Field>
           <Field label="Planned date (optional)">{(x) => <Input {...x} type="date" value={f.scheduledDate ?? ''} onChange={(e) => set({ scheduledDate: e.target.value || null })} />}</Field>
         </fieldset>
-        {editable && <div className="mt-3 flex flex-wrap items-center gap-2"><Button size="sm" loading={busy} disabled={busy || !form} onClick={() => void run({ path: `/${objective.id}/publishing/prep`, method: 'PUT', body: { destination: f.destination, caption: f.caption, description: f.description, cta: f.cta, hashtags: f.hashtags, thumbnailAssetId: f.thumbnailAssetId, scheduledDate: f.scheduledDate, renderIndex: f.renderIndex } }, 'Preparation saved').then((r) => r && setForm(null))}><CalendarClock className="size-3.5" aria-hidden />Save preparation</Button><span className="text-xs text-muted">A planned date is a note for your team. Nothing is scheduled or published for you.</span></div>}
+        {editable && <div className="mt-3 flex flex-wrap items-center gap-2"><Button size="sm" loading={busy} disabled={busy || !form} onClick={() => void run({ path: `/${objective.id}/publishing/prep`, method: 'PUT', body: prepBody(f) }, 'Preparation saved').then((r) => r && setForm(null))}><CalendarClock className="size-3.5" aria-hidden />Save preparation</Button><Button size="sm" variant="ghost" onClick={() => setForm(null)}>Discard</Button><span className="text-xs text-muted">A planned date is a note for your team. Nothing is scheduled or published for you.</span></div>}
       </Panel>
+      )}
 
       <Panel title="Export" description="Pulse Grow does not publish for you.">
         <Alert tone="info">{d.integration.reason}</Alert>

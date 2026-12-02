@@ -38,7 +38,8 @@ export function useObjectiveList(type: ObjectiveType, lane: ObjectiveLane, page 
 
 export function useObjective(id: string) {
   const { organization } = useWorkspace();
-  return useQuery({ queryKey: key(organization.id, 'one', id), queryFn: async () => (await apiRequest<{ objective: ObjectiveDto }>(`/objectives/${id}`, { organizationId: organization.id })).objective });
+  // Content can change from other screens, and opening the objective re-checks its approvals: always ask again on arrival.
+  return useQuery({ queryKey: key(organization.id, 'one', id), queryFn: async () => (await apiRequest<{ objective: ObjectiveDto }>(`/objectives/${id}`, { organizationId: organization.id })).objective, refetchOnMount: 'always' });
 }
 
 export function useObjectiveActivity(id: string, enabled: boolean) {
@@ -71,6 +72,8 @@ export function useObjectiveMutation(objectiveId?: string) {
         queryClient.invalidateQueries({ queryKey: key(organization.id, 'list') }),
         queryClient.invalidateQueries({ queryKey: key(organization.id, 'summary') }),
         queryClient.invalidateQueries({ queryKey: key(organization.id, 'activity', data?.objective?.id ?? objectiveId ?? '') }),
+        // A review decision also changes the article, post or video it was about.
+        ...['blogs', 'linkedin', 'remotion', 'content-studio'].map((area) => queryClient.invalidateQueries({ queryKey: orgKey(organization.id, area) })),
       ]);
     },
     onError: async () => {

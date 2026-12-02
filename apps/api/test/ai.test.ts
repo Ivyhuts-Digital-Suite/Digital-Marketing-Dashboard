@@ -445,6 +445,35 @@ describe('failures, cancellation and recovery', () => {
     expect((await settle(marketer, String(crashed!._id))).status).toBe('SUCCEEDED');
   });
 
+  it('frees the concurrency slot of a run its task has moved on from', async () => {
+    const module = createAiModule(ctx);
+    const ledger = () => AiUsageMonthModel.findOne({ organizationId: orgOid() }).lean();
+    const stranded = async (task: { _id: Types.ObjectId }, minutesAgo: number) => {
+      const startedAt = new Date(Date.now() - minutesAgo * 60_000);
+      await AiUsageMonthModel.updateOne({ organizationId: orgOid() }, { $inc: { running: 1, reservedTokens: 500 } });
+      const _id = new Types.ObjectId();
+      await AiExecutionModel.create([{ _id, organizationId: orgOid(), taskId: task._id, agentId: 'research', agentVersion: 1, operation: 'RESEARCH', actor: { type: 'system', userId: null }, provider: 'test', model: 'test-model', startedAt, reservation: { tokens: 500, costMicros: 0, settled: false } } as never]);
+      return _id;
+    };
+    const make = async (topic: string, over: Record<string, unknown> = {}) => (await AiTaskModel.create([{ organizationId: orgOid(), kind: 'RESEARCH', agentId: 'research', input: { type: 'INDUSTRY', topic }, requestedBy: oid(marketer.user.id), idempotencyKey: `${topic}-${Date.now()}`, ...over }]))[0]!;
+    const before = (await ledger())!;
+
+    // A run abandoned long ago, whose task has since been queued again under another run.
+    const waiting = await make('abandoned run', { status: 'QUEUED', executionId: new Types.ObjectId() });
+    const old = await stranded(waiting, 60);
+    await module.orchestrator.recover();
+    expect(await AiExecutionModel.findOne({ _id: old, organizationId: orgOid() }).lean()).toMatchObject({ status: 'FAILED', reservation: { settled: true } });
+    expect(await ledger()).toMatchObject({ running: before.running, reservedTokens: before.reservedTokens });
+
+    // Taking over an expired task settles the run it replaces.
+    const taken = await make('taken over', { status: 'RUNNING', attempts: 1, lease: { owner: 'dead-worker', expiresAt: new Date(Date.now() - 1000) } });
+    const previous = await stranded(taken, 1);
+    await AiTaskModel.updateOne({ _id: taken._id, organizationId: orgOid() }, { $set: { executionId: previous } });
+    await module.orchestrator.process(orgId, String(taken._id));
+    expect(await AiExecutionModel.findOne({ _id: previous, organizationId: orgOid() }).lean()).toMatchObject({ status: 'FAILED' });
+    expect(await ledger()).toMatchObject({ running: before.running, reservedTokens: before.reservedTokens });
+  });
+
   it('dedupes identical submissions from the same member', async () => {
     const body = { type: 'CHANNELS', topic: 'dedupe topic' };
     const [a, b] = await Promise.all([as(marketer).post('/ai/research', body), as(marketer).post('/ai/research', body)]);

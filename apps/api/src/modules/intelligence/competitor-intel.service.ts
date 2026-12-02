@@ -12,6 +12,7 @@ import { computeAdStats } from './ad-stats';
 import type { AdCollectionService } from './ad-collection.service';
 import type { IntelligenceService } from './intelligence.service';
 import { AdCollectionRunModel, CompetitorAdModel, CompetitorAnalysisModel, CompetitorModel, type AdCollectionRun, type Competitor, type CompetitorAd, type CompetitorAnalysis } from './models';
+import { CONFIRMED_DISCOVERY } from './confirmed';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -98,7 +99,7 @@ export class CompetitorIntelService {
 
   /** Competitors whose research is active: tracked and confirmed by a member. */
   private async activeCompetitors(org: Types.ObjectId) {
-    return CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED' }, { name: 1, classification: 1, positioning: 1, lastAdSyncAt: 1 }).limit(100).lean<Competitor[]>();
+    return CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY }, { name: 1, classification: 1, positioning: 1, lastAdSyncAt: 1 }).limit(100).lean<Competitor[]>();
   }
 
   // ── Ads ────────────────────────────────────────────────────────────────
@@ -154,7 +155,7 @@ export class CompetitorIntelService {
     const comps = await CompetitorModel.find({ organizationId: org, _id: { $in: [...new Set(ads.map((x) => x.competitorId)), ...(a.competitorId ? [a.competitorId] : [])] } }, { name: 1, lastAdSyncAt: 1 }).lean<Competitor[]>();
     const names = new Map(comps.map((c) => [String(c._id), c.name]));
     const byId = new Map(ads.map((x) => [String(x._id), x]));
-    const latestSync = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED', ...(a.competitorId && { _id: a.competitorId }) }, { lastAdSyncAt: 1 }).lean<Competitor[]>();
+    const latestSync = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY, ...(a.competitorId && { _id: a.competitorId }) }, { lastAdSyncAt: 1 }).lean<Competitor[]>();
     const newest = latestSync.reduce<number>((m, c) => Math.max(m, c.lastAdSyncAt ? c.lastAdSyncAt.getTime() : 0), 0);
     return {
       id: String(a._id),
@@ -198,7 +199,7 @@ export class CompetitorIntelService {
     if (!has(actor.tenant, P.INTELLIGENCE_MANAGE) || !has(actor.tenant, P.AI_USE)) throw Errors.forbidden('You cannot run competitor analysis');
     const org = actor.tenant.organizationId;
     const scope = competitorId ? new Types.ObjectId(competitorId) : null;
-    const comps = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED', ...(scope && { _id: scope }) }, { _id: 1 }).lean<Competitor[]>();
+    const comps = await CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY, ...(scope && { _id: scope }) }, { _id: 1 }).lean<Competitor[]>();
     if (!comps.length) throw Errors.conflict('Confirm at least one competitor first.');
     if (!(await CompetitorAdModel.exists({ organizationId: org, competitorId: { $in: comps.map((c) => c._id) } }))) throw Errors.conflict('Collect competitor ads before running an analysis.');
     const since = new Date(Date.now() - 86_400_000);
@@ -281,8 +282,10 @@ export class CompetitorIntelService {
 
   async compare(actor: AiActor, ids: string[]): Promise<CompetitorCompareDto> {
     const org = actor.tenant.organizationId;
-    const comps = await CompetitorModel.find({ organizationId: org, _id: { $in: ids.map((i) => new Types.ObjectId(i)) }, status: 'TRACKED', discoveryStatus: 'CONFIRMED' }).lean<Competitor[]>();
+    const comps = await CompetitorModel.find({ organizationId: org, _id: { $in: ids.map((i) => new Types.ObjectId(i)) }, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY }).lean<Competitor[]>();
     if (comps.length < 2) throw Errors.badRequest('Select at least two confirmed competitors.');
+    // Shown in the order they were asked for.
+    comps.sort((x, y) => ids.indexOf(String(x._id)) - ids.indexOf(String(y._id)));
     const market = await CompetitorAnalysisModel.findOne({ organizationId: org, competitorId: null }).sort({ generatedAt: -1 }).lean<CompetitorAnalysis>();
     const adIdsByCompetitor = new Map<string, Set<string>>();
     const rows: CompetitorCompareDto['competitors'] = [];

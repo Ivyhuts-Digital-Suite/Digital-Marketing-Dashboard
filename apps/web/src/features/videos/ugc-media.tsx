@@ -14,6 +14,7 @@ import { cn } from '@/lib/cn';
 import { orgKey, useWorkspace } from '@/lib/session';
 import { useRemotionQuery, type VideoProjectView } from './api';
 import { Panel, TEXTAREA, useVideoRun, when } from './ui';
+import { DownloadFile } from '@/components/ui/outputs';
 
 export interface FootageDto {
   id: string;
@@ -163,6 +164,7 @@ export function FootageSurface({ objective, editable }: StepSurfaceProps) {
                 </span>
                 <span className="flex gap-2">
                   <Button size="sm" variant="ghost" onClick={() => setPreview(preview === f.id ? null : f.id)}>{preview === f.id ? 'Hide preview' : 'Preview'}</Button>
+                  <DownloadFile iconOnly path={f.fileUrl} name={f.fileName} />
                   {canEdit && <Button size="sm" variant="secondary" onClick={() => addClip(f)}><Plus className="size-3.5" aria-hidden />Use in this video</Button>}
                   {canEdit && <Button size="icon" variant="ghost" aria-label={`Remove ${f.fileName}`} disabled={busy || f.usedBy > 0} title={f.usedBy > 0 ? 'Used by a video, so it cannot be removed' : undefined} onClick={() => void remove(f)}><Trash2 className="size-3.5" aria-hidden /></Button>}
                 </span>

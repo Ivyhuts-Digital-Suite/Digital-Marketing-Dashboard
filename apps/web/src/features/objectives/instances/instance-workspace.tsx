@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Check, MoreHorizontal, Pause, Play, Settings2 } from 'lucide-react';
-import { OBJECTIVE_TYPE_DEFS, type ObjectiveAction } from '@mp/shared';
+import { OBJECTIVE_SOP_TYPES, OBJECTIVE_TYPE_DEFS, type ObjectiveAction } from '@mp/shared';
 import type { ObjectiveDto } from '@mp/types';
 import { cn } from '@/lib/cn';
 import { OBJECTIVE_BY_SLUG } from '@/lib/objectives';
@@ -21,8 +21,11 @@ import { ACCENT } from '../visuals';
 import { useObjective, useObjectiveMutation, type ObjectiveRequest } from './api';
 import { DeliverablesPanel, EvidencePanel, HistoryPanel, ReviewsPanel } from './side-panels';
 import { StepPanel, type Draft, type Run } from './step-panel';
+import { ObjectiveSopPanel } from './sop-panel';
 import { StepRail } from './step-rail';
+import { ApprovalSummary } from './approval-summary';
 import { nextHint, ObjectiveStatusBadge, StepSegments } from './visuals';
+import { DriveRecordPanel } from '@/features/drive/uploads';
 
 const TEXTAREA = 'block w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground shadow-xs placeholder:text-subtle hover:border-border-strong focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30';
 
@@ -155,7 +158,7 @@ export function InstanceWorkspace({ slug, id }: { slug: string; id: string }) {
             <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">{o.title}</h1>
             {o.description && <p className="mt-1 max-w-2xl text-sm text-muted">{o.description}</p>}
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-              <ObjectiveStatusBadge status={o.status} />
+              <ObjectiveStatusBadge status={o.status} type={o.type} />
               <span>{nextHint(o)}</span>
               {o.owner && <span>Started by {o.owner.name}</span>}
               {o.workflow.outdated && <span title={`This objective keeps workflow version ${o.workflow.version}; a newer version exists.`}>Workflow v{o.workflow.version}</span>}
@@ -205,10 +208,12 @@ export function InstanceWorkspace({ slug, id }: { slug: string; id: string }) {
 
         <div className="min-w-0 space-y-4">
           {mutation.isPending && <p className="sr-only" role="status">Saving…</p>}
+          {(OBJECTIVE_SOP_TYPES as readonly string[]).includes(o.type) && <ObjectiveSopPanel objective={o} stepLabel={step.label} editable={canEdit && o.status !== 'WAITING_REVIEW'} />}
           <StepPanel key={step.id} objective={o} step={step} editable={canEdit} draft={draft} onDraft={setDraft} run={run} busy={busy} />
         </div>
 
         <aside className="min-w-0 space-y-3 lg:col-start-2 xl:col-start-3">
+          <ApprovalSummary objective={o} />
           <Segmented
             label="Workflow details"
             value={tab}
@@ -226,6 +231,7 @@ export function InstanceWorkspace({ slug, id }: { slug: string; id: string }) {
             {tab === 'reviews' && <ReviewsPanel objective={o} step={step} run={run} busy={busy} />}
             {tab === 'history' && <HistoryPanel objectiveId={o.id} active />}
           </div>
+          <DriveRecordPanel target={{ objectiveId: o.id }} />
           {q.isFetching && !q.isPending && <Skeleton className="h-1 rounded-full" />}
         </aside>
       </div>

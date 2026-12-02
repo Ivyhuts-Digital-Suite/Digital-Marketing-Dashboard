@@ -13,10 +13,12 @@ import type { SearchProvider, SearchResult } from '../src/modules/ai/search/sear
 import { setStillsRenderer } from '../src/modules/linkedin/linkedin.service';
 import { AuditLogModel, ContentItemModel, ContentSettingsModel, IntakeRecordModel, LinkedInOpportunityModel, ResearchSessionModel } from '../src/models';
 import { FakeFetch, json } from './fakes/fake-fetch';
+import { describeApprovalIntegrity } from './fakes/approval-integrity';
 import { describeStrategyCompletion } from './fakes/strategy-completion';
 import { failObjectiveWrite } from './fakes/hold-write';
 import { describeVersionOneAttach } from './fakes/version-one-attach';
 import { TEST_TOKEN_KEY, addMember, buildApp, createOrganization, registerUser, testConfig, useTestDatabase, type TestUser } from './helpers';
+import { sendToDrive } from './fakes/drive-eligibility';
 
 /**
  * Phase 7: the LinkedIn Content objective. External services are mocked (fake search provider, fake HTTP for the Ivyhuts
@@ -139,7 +141,7 @@ async function waitResearch(objectiveId: string, n: number) {
   });
 }
 
-const TARGET = { countries: ['Germany'], cities: ['Berlin'], universities: [], intake: 'September' };
+const TARGET = { runLocations: ['India'], aboutLocations: ['Germany', 'Berlin'], intake: 'September' };
 const obj = async (user: TestUser, id: string) => (await as(user).get(`/objectives/${id}`)).body.data.objective;
 const step = (o: any, id: string) => o.steps.find((s: any) => s.id === id);
 const item = async (user: TestUser, contentId: string) => (await user.agent.get(`/api/v1/content-studio/items/${contentId}`).set(ORGANIZATION_HEADER, orgId)).body.data.item;
@@ -234,7 +236,7 @@ describe('workflow', () => {
 describe('opportunity discovery', () => {
   it('generates structured opportunities from templates with no data, stating what is unavailable and never inventing metrics', async () => {
     useSearch(false);
-    const res = await as(analyst).post('/linkedin/opportunities/generate', { countries: ['Germany'], cities: ['Munich'], universities: [] });
+    const res = await as(analyst).post('/linkedin/opportunities/generate', { runLocations: ['India'], aboutLocations: ['Germany', 'Munich'] });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const items = res.body.data.items as any[];
     expect(items.length).toBeGreaterThan(6);
@@ -262,7 +264,7 @@ describe('opportunity discovery', () => {
     expect(items.find((o) => o.intake)!.intake).toMatchObject({ name: 'Winter semester' });
     for (const o of items) for (const e of o.evidence) expect(e).toMatchObject({ kind: expect.any(String), label: expect.any(String) });
     // A theme that overlaps existing LinkedIn content is marked, with that content named (a narrower run keeps every theme in view).
-    const narrow = (await as(analyst).post('/linkedin/opportunities/generate', { cities: ['Berlin'], universities: [], countries: [] })).body.data.items as any[];
+    const narrow = (await as(analyst).post('/linkedin/opportunities/generate', { runLocations: ['India'], aboutLocations: ['Berlin'] })).body.data.items as any[];
     const overlapped = narrow.filter((o) => o.libraryOverlap.length);
     expect(overlapped.length).toBeGreaterThan(0);
     expect(overlapped.every((o) => o.libraryOverlap[0].title === 'Housing scams to watch for in Berlin')).toBe(true);
@@ -338,7 +340,7 @@ describe('opportunity discovery', () => {
 
   it('validates the target and reports LinkedIn library overlap from real posts only', async () => {
     expect((await as(analyst).post('/linkedin/opportunities/generate', {})).status).toBe(400);
-    expect((await as(analyst).post('/linkedin/opportunities/generate', { countries: ['Germany'], surprise: 1 })).status).toBe(400);
+    expect((await as(analyst).post('/linkedin/opportunities/generate', { runLocations: ['India'], surprise: 1 })).status).toBe(400);
     await ContentItemModel.create(libraryItem({ type: 'SOCIAL', platform: 'LINKEDIN', format: 'TEXT_POST', title: 'Berlin deposit rules', searchText: 'berlin deposit rules', status: 'APPROVED' }) as never);
     await ContentItemModel.create(libraryItem({ title: 'A blog about Berlin deposit rules', searchText: 'a blog about berlin deposit rules' }) as never);
     const res = await as(analyst).get('/linkedin/library-overlap?q=deposit%20rules&place=Berlin');
@@ -1089,7 +1091,7 @@ describe('security', () => {
     const u = await registerUser(strictApp, 'Export Owner');
     const org = (await createOrganization(u, 'Export Org')).id;
     const send = (m: 'get' | 'post' | 'patch', p: string, b?: unknown) => u.agent[m](`/api/v1${p}`).set(ORGANIZATION_HEADER, org).send(b as object);
-    const gen = await send('post', '/linkedin/opportunities/generate', { countries: ['Germany'] });
+    const gen = await send('post', '/linkedin/opportunities/generate', { runLocations: ['India'], aboutLocations: ['Germany'] });
     const o = await send('post', `/linkedin/opportunities/${gen.body.data.items[0].id}/objective`);
     const id = o.body.data.objective.id as string;
     const draft = await send('post', `/linkedin/${id}/draft`, { mode: 'blank', format: 'CAROUSEL' });
@@ -1106,7 +1108,7 @@ describe('security', () => {
   it('rate limits the endpoints that start AI or research work, per member', async () => {
     const u = await registerUser(strictApp, 'Limit Owner');
     const org = (await createOrganization(u, 'Limit Org')).id;
-    const call = () => u.agent.post('/api/v1/linkedin/opportunities/generate').set(ORGANIZATION_HEADER, org).send({ countries: ['Germany'] });
+    const call = () => u.agent.post('/api/v1/linkedin/opportunities/generate').set(ORGANIZATION_HEADER, org).send({ runLocations: ['India'], aboutLocations: ['Germany'] });
     const statuses: number[] = [];
     for (let i = 0; i < 14; i += 1) statuses.push((await call()).status);
     expect(statuses.slice(0, 12).every((s) => s === 201)).toBe(true);
@@ -1160,4 +1162,158 @@ describeVersionOneAttach({
   patch: (path, body) => as(manager).patch(path, body),
   get: (path) => as(manager).get(path),
   opportunity: async () => (await as(manager).post('/linkedin/opportunities/generate', TARGET)).body.data.items[0],
+});
+
+describeApprovalIntegrity({
+  noun: 'post',
+  base: 'linkedin',
+  kind: 'POST',
+  pending: 'PENDING_REVIEW',
+  editable: 'DRAFT',
+  orgId: () => orgId,
+  otherOrg: () => otherOrg,
+  users: () => ({ analyst, manager, viewer, outsider }),
+  as: (u, org) => as(u, org),
+  ready: () => drafted(),
+  artifactStatus: async (id) => (await as(analyst).get(`/linkedin/${id}/content`)).body.data.status,
+  studio: async (id, action) => {
+    const contentId = (await as(analyst).get(`/linkedin/${id}/content`)).body.data.contentId as string;
+    const r = await as(action === 'submit' ? analyst : manager).post(`/content-studio/items/${contentId}/review`, { action: action === 'submit' ? 'submit' : 'request_changes', note: 'From Content Studio', version: (await item(analyst, contentId)).version });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  },
+  prepareDecision: async () => undefined,
+  revise: async (id) => {
+    const contentId = (await as(analyst).get(`/linkedin/${id}/content`)).body.data.contentId as string;
+    await saveBody(analyst, contentId, textBody({ caption: 'A rewritten caption. Check the contract, the deposit rules and who the landlord is before you pay anything at all.' }));
+  },
+  publish: async (id) => {
+    const c = (await as(manager).get(`/linkedin/${id}/content`)).body.data;
+    return as(manager).post(`/linkedin/${id}/publication`, { version: c.version, url: 'https://example.com/published' });
+  },
+  outside: [
+    {
+      name: 'reopening in Content Studio',
+      run: async (id) => {
+        const c = (await as(manager).get(`/content-studio/items/${await linkedItem(id)}`)).body.data.item;
+        expect((await as(manager).post(`/content-studio/items/${c.id}/review`, { action: 'reopen', version: c.version })).status).toBe(200);
+      },
+    },
+    {
+      name: 'archiving in Content Studio',
+      run: async (id) => {
+        const r = await as(owner).post(`/content-studio/items/${await linkedItem(id)}/archive`);
+        expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+      },
+    },
+  ],
+  drift: async (id) => {
+    await ContentItemModel.updateOne({ organizationId: oid(), _id: await linkedItem(id) }, { $set: { status: 'DRAFT' } });
+  },
+  studioApprove: async (id) => {
+    const itemId = await linkedItem(id);
+    const c = (await as(manager).get(`/content-studio/items/${itemId}`)).body.data.item;
+    expect((await as(manager).post(`/content-studio/items/${itemId}/review`, { action: 'approve', version: c.version })).status).toBe(200);
+  },
+  records: async (id) => ContentItemModel.find({ organizationId: oid(), 'objectiveLink.objectiveId': new Types.ObjectId(id) }).lean(),
+});
+
+describe('Content Studio and the objective that made the content', () => {
+  const studio = async (id: string) => (await as(manager).get(`/content-studio/items/${id}`)).body.data.item;
+  const post = (id: string, path: string, body: Record<string, unknown>) => as(manager).post(`/content-studio/items/${id}/${path}`, body);
+
+  it('cannot schedule or record publication on studio approval alone', async () => {
+    const o = await drafted();
+    const itemId = await linkedItem(o.id);
+    expect((await post(itemId, 'review', { action: 'submit', version: (await studio(itemId)).version })).status).toBe(200);
+    expect((await post(itemId, 'review', { action: 'approve', version: (await studio(itemId)).version })).status).toBe(200);
+    const approvedThere = await studio(itemId);
+    expect(approvedThere).toMatchObject({ status: 'APPROVED', sourceApproval: { eligible: false, objective: { id: o.id } }, allowed: { schedule: false, recordPublication: false } });
+    const publish = await post(itemId, 'review', { action: 'record_publication', publishedUrl: 'https://example.com/x', version: approvedThere.version });
+    expect(publish.status, JSON.stringify(publish.body)).toBe(409);
+    expect(publish.body.error.message).toMatch(/has not been approved in that objective/);
+    expect((await post(itemId, 'schedule', { date: '2030-01-01', timezone: 'UTC', version: approvedThere.version })).status).toBe(409);
+
+    expect((await as(analyst).post(`/linkedin/${o.id}/review/request`, {})).status).toBe(200);
+    const rid = (await obj(analyst, o.id)).reviews.find((r: any) => r.status === 'PENDING').id;
+    expect((await as(manager).post(`/objectives/${o.id}/reviews/${rid}/decision`, { decision: 'APPROVE' })).status).toBe(200);
+    const ready = await studio(itemId);
+    expect(ready).toMatchObject({ sourceApproval: { eligible: true, reason: null }, allowed: { recordPublication: true } });
+    const done = await post(itemId, 'review', { action: 'record_publication', publishedUrl: 'https://example.com/x', version: ready.version });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+  });
+
+  it('leaves content made in Content Studio on its own studio approval', async () => {
+    const made = await as(manager).post('/content-studio/items', { type: 'SOCIAL', platform: 'LINKEDIN', format: 'TEXT_POST', purpose: 'EDUCATIONAL', title: 'Studio only', tags: [], language: 'en' });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const itemId = made.body.data.item.id as string;
+    await ContentItemModel.updateOne({ organizationId: oid(), _id: itemId }, { $set: { status: 'APPROVED' } });
+    expect(await studio(itemId)).toMatchObject({ sourceApproval: null, allowed: { recordPublication: true } });
+  });
+});
+
+const linkedItem = async (objectiveId: string) => String((await ContentItemModel.findOne({ organizationId: oid(), 'objectiveLink.objectiveId': new Types.ObjectId(objectiveId) }, { _id: 1 }).lean<{ _id: Types.ObjectId }>())!._id);
+
+describe('images of a post under review or approved', () => {
+  const studio = (path: string) => `/content-studio${path}`;
+
+  it('cannot be added or removed until the post is reopened', async () => {
+    const o = await drafted();
+    const add = () => as(owner).post(studio(`/items/${o.contentId}/assets`), { kind: 'IMAGE', prompt: 'A quiet student room' });
+    const first = await add();
+    expect(first.status, JSON.stringify(first.body)).toBeLessThan(300);
+    const assetId = first.body.data.asset.id as string;
+    expect((await as(analyst).post(`/linkedin/${o.id}/review/request`, {})).status).toBe(200);
+    for (const stage of ['in review', 'approved']) {
+      expect((await add()).status, stage).toBe(409);
+      expect((await as(owner).del(studio(`/assets/${assetId}`))).status, stage).toBe(409);
+      if (stage === 'in review') {
+        const rid = (await obj(manager, o.id)).reviews.find((r: any) => r.status === 'PENDING').id;
+        expect((await as(manager).post(`/objectives/${o.id}/reviews/${rid}/decision`, { decision: 'APPROVE' })).status).toBe(200);
+      }
+    }
+    expect((await as(manager).post(`/linkedin/${o.id}/review/reopen`)).status).toBe(200);
+    expect((await add()).status).toBeLessThan(300);
+  });
+});
+
+describe('Google Drive copies', () => {
+  it('copies the post text and the rendered carousel PDF after approval only', async () => {
+    const draft = await drafted('CAROUSEL');
+    expect(await sendToDrive(ctx, orgId, draft.id)).toMatchObject({ queued: 0, paths: [], approvalsUnchanged: true });
+    // Page rendering is off on this server: the text is copied and no PDF is promised.
+    const o = await approved('CAROUSEL');
+    const was = ctx.config.media.videoRenderEnabled;
+    ctx.config.media.videoRenderEnabled = false;
+    const textOnly = await sendToDrive(ctx, orgId, o.id);
+    expect(textOnly.paths.map((p) => p.split('/').pop())).toEqual(['post-copy.txt']);
+    ctx.config.media.videoRenderEnabled = true;
+    const sent = await sendToDrive(ctx, orgId, o.id);
+    ctx.config.media.videoRenderEnabled = was;
+    expect(sent).toMatchObject({ statuses: ['UPLOADED'], approvalsUnchanged: true });
+    expect(sent.paths.map((p) => p.split('/').pop())).toEqual(['carousel.pdf', 'post-copy.txt']);
+    expect(sent.paths[0]).toMatch(/^Pulse Grow\/Social Media\/LinkedIn\//);
+    expect(sent.contents('carousel.pdf')!.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(sent.contents('post-copy.txt')!.toString()).toContain('Slide 1:');
+    expect(fakeFetchCalledLinkedIn()).toBe(false);
+  });
+});
+
+describe('ideas about all listings', () => {
+  it('treats an empty second location as all Ivyhuts listings, and keeps where the output runs separate', async () => {
+    const gen = await as(analyst).post('/linkedin/opportunities/generate', { runLocations: ['India'] });
+    expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+    const items = gen.body.data.items as any[];
+    expect(items.length).toBeGreaterThan(0);
+    for (const o of items) expect(o).toMatchObject({ allListings: true, country: null, city: null, university: null, runIn: [{ type: 'COUNTRY', value: 'India' }] });
+    expect(items.map((o) => o.title).join(' ')).not.toMatch(/\{place\}|undefined|null/);
+    const idea = items.find((o) => !o.source || o.source.kind === 'THEME')!;
+    const created = await as(analyst).post(`/linkedin/opportunities/${idea.id}/objective`);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const research = await as(analyst).post(`/linkedin/${created.body.data.objective.id}/research`);
+    expect(research.status, JSON.stringify(research.body)).toBeLessThan(300);
+    const types = (research.body.data.started as any[]).map((x) => x.type);
+    expect(types.length).toBeGreaterThan(0);
+    // There is no single place to research.
+    expect(types.filter((t) => ['COUNTRY', 'CITY', 'UNIVERSITY_MARKET'].includes(t))).toEqual([]);
+  });
 });

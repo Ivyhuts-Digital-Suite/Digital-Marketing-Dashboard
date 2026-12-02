@@ -21,6 +21,8 @@ import { ResearchService, type ResearchActor } from '../research/research.servic
 import { IntegrationHealthService } from '../settings/integration-health';
 import { storageFor } from '../settings/runtime';
 import { UserModel } from '../users/user.model';
+import { ArtifactApprovals } from '../objectives/artifact-approval';
+import { approvedRender, staleRender, videoArtifact } from './artifact';
 import { VideoProjectModel, VideoSopModel, type PlanScene, type VideoAsset, type VideoProject, type VideoSop } from '../video/models';
 import { validatePlan } from '../video/sop';
 import { VideoService } from '../video/video.service';
@@ -29,6 +31,8 @@ import { VideoAiSuggestionModel, VideoOpportunityModel, type VideoAiSuggestion, 
 import { VideoOpportunityGenerator } from './opportunities';
 import { analyzeScript, buildPlan, evidenceItems, fitDurations, scriptToScenes, timingReport, validateSceneStructure, type EvidenceItem, type StrategyLike } from './script';
 import { saveScript } from './script-store';
+import { aboutLabel, runInLabel } from '@mp/shared';
+import { audienceWhere, subjectWords } from '../objectives/targeting';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -53,7 +57,7 @@ type Strategy = StrategyLike & Record<string, unknown>;
 
 function compact(o: VideoOpportunity) {
   return {
-    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, country: o.country, city: o.city, university: o.university, audience: o.audience, segment: o.segment, intake: o.intake, format: o.format, hook: o.hook,
+    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, country: o.country, city: o.city, university: o.university, runIn: o.runIn ?? [], allListings: o.allListings ?? false, audience: o.audience, segment: o.segment, intake: o.intake, format: o.format, hook: o.hook,
     angle: o.angle, cta: o.cta, creatorType: o.creatorType, message: o.message, rationale: o.rationale, ivyhutsRelevance: o.ivyhutsRelevance, competitorObservations: o.competitorObservations, evidence: o.evidence.slice(0, 6), libraryOverlap: o.libraryOverlap,
     researchSessionIds: o.researchSessionIds, support: o.support, unavailable: o.unavailable.slice(0, 6), generatedAt: iso(o.generatedAt),
   };
@@ -97,8 +101,7 @@ export class RemotionService {
   readonly content: ContentStudioService;
   readonly objectives: ObjectiveService;
   private readonly generator: VideoOpportunityGenerator;
-  /** Objective types whose review guard and listener are registered (one per type, bound to that type's service). */
-  private static readonly registered = new Set<string>();
+  protected readonly approvals: ArtifactApprovals;
 
   constructor(protected readonly ctx: AppContext, protected readonly ai: AiModule) {
     this.research = new ResearchService(ctx, ai);
@@ -106,17 +109,14 @@ export class RemotionService {
     this.content = new ContentStudioService(ctx, ai);
     this.objectives = new ObjectiveService(ctx);
     this.generator = new VideoOpportunityGenerator(this.research);
-    if (!RemotionService.registered.has(this.objectiveType)) {
-      RemotionService.registered.add(this.objectiveType);
-      ObjectiveService.approvalGuards.push(async (e) => {
-        if (e.type !== this.objectiveType || e.subject.kind !== 'DELIVERABLE') return;
-        await this.guardApproval(e.objectiveId, e.actor);
-      });
-      ObjectiveService.reviewListeners.push(async (e) => {
-        if (e.type !== this.objectiveType || e.subject.kind !== 'DELIVERABLE') return;
-        await this.onReview(e.objectiveId, e.outcome, e.comment, e.actor);
-      });
-    }
+    // Registered once per objective type, bound to that type's service. The approval covers the rendered video only.
+    this.approvals = new ArtifactApprovals(this.objectives);
+    this.approvals.register({
+      type: this.objectiveType, kind: 'VIDEO_RENDER', noun: 'video', minDecisionVersion: 1,
+      load: async (actor, objectiveId) => videoArtifact(await this.projectOf(actor.tenant.organizationId, objectiveId)),
+      check: (actor, objectiveId) => this.guardApproval(objectiveId, actor),
+      decided: (e) => this.onReview(e.objectiveId, e.outcome, e.comment, e.actor),
+    });
   }
 
   // ── Actors and guards ──────────────────────────────────────────────────
@@ -163,7 +163,7 @@ export class RemotionService {
 
   async generateOpportunities(req: Request, a: RemotionActor, target: VideoTargetInput) {
     this.assertContent(a, P.CONTENT_CREATE);
-    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, { countries: target.countries, cities: target.cities, universities: target.universities, intake: target.intake ?? null, context: target.context ?? null }, this.opportunityKind);
+    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, target, this.opportunityKind);
     await this.ctx.audit.recordFromRequest(req, { action: this.act('OPPORTUNITIES'), resourceType: 'VideoOpportunity', resourceId: docs[0]?._id ?? new Types.ObjectId(), metadata: { count: docs.length } });
     return { batchId: docs[0]?.batchId ?? null, items: docs.map(opportunityDto) };
   }
@@ -226,9 +226,10 @@ export class RemotionService {
   /** The research sessions this kind of video needs (the UGC service adds housing concerns and competitor messaging). */
   protected researchPlan(opp: ReturnType<typeof compact>, place: string, kind: ResearchKind): Array<{ type: ResearchKind; title: string; context: Record<string, unknown> }> {
     return [
-      { type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { country: opp.country ?? undefined, city: opp.city ?? undefined, university: opp.university ?? undefined, topic: opp.topic } },
-      { type: 'COMPETITOR_ADS', title: `Competitor video ads: ${opp.topic} (${place})`, context: { topic: `${opp.topic} ${place}`.trim(), country: opp.country ?? undefined } },
-      { type: 'AUDIENCE', title: `Audience: ${opp.audience}`.slice(0, 160), context: { topic: `${opp.audience} ${place}`.trim(), country: opp.country ?? undefined, city: opp.city ?? undefined } },
+      // Research on one place needs a place; an idea about all listings has none.
+      ...(opp.allListings ? [] : [{ type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { country: opp.country ?? undefined, city: opp.city ?? undefined, university: opp.university ?? undefined, topic: opp.topic } }]),
+      { type: 'COMPETITOR_ADS', title: `Competitor video ads: ${opp.topic} (${place})`, context: { topic: `${opp.topic} ${subjectWords(opp)}`.trim(), country: opp.country ?? undefined } },
+      { type: 'AUDIENCE', title: `Audience: ${opp.audience}`.slice(0, 160), context: { topic: `${opp.audience} ${runInLabel(opp) || place}`.trim(), ...audienceWhere(opp) } },
     ];
   }
 
@@ -238,7 +239,7 @@ export class RemotionService {
     const opp = this.out(o, 'opportunity').opportunity as ReturnType<typeof compact> | undefined;
     if (!opp) throw Errors.conflict('Select an opportunity first.');
     const availability = await this.research.availability(a);
-    const place = opp.university ?? opp.city ?? opp.country ?? '';
+    const place = aboutLabel(opp);
     const kind: ResearchKind = opp.university ? 'UNIVERSITY_MARKET' : opp.city ? 'CITY' : 'COUNTRY';
     const wanted = this.researchPlan(opp, place, kind);
     const existing = await this.research.list(a, { objectiveId, stepId: 'research', page: 1, limit: 50, sort: undefined } as never).catch(() => ({ items: [] as Array<{ title: string }> }));
@@ -550,6 +551,7 @@ export class RemotionService {
   async useAlternativeHook(req: Request, a: RemotionActor, objectiveId: string, id: string, index: number) {
     const o = await this.videoObjective(a, objectiveId);
     const org = a.tenant.organizationId;
+    if (!o.allowed.edit) throw Errors.forbidden('You cannot change this objective right now');
     const sug = await VideoAiSuggestionModel.findOne({ _id: id, organizationId: org, objectiveId: new Types.ObjectId(objectiveId), status: 'READY', action: 'alt_hooks' }).lean<VideoAiSuggestion>();
     const choice = sug?.result?.alternatives[index];
     if (!sug || !choice) throw Errors.conflict('That alternative is not available.');
@@ -565,6 +567,7 @@ export class RemotionService {
 
   async restoreScript(req: Request, a: RemotionActor, objectiveId: string, number: number) {
     const o = await this.videoObjective(a, objectiveId);
+    if (!o.allowed.edit) throw Errors.forbidden('You cannot change this objective right now');
     const p = await this.requireProject(a, objectiveId);
     this.requireEditable(a, p);
     const v = p.script?.versions.find((x) => x.number === number);
@@ -631,6 +634,7 @@ export class RemotionService {
   /** Scales scene durations to the strategy's target (or a given number of seconds). */
   async fitScenes(req: Request, a: RemotionActor, objectiveId: string, targetSec?: number) {
     const o = await this.videoObjective(a, objectiveId);
+    if (!o.allowed.edit) throw Errors.forbidden('You cannot change this objective right now');
     const p = await this.requireProject(a, objectiveId);
     this.requireEditable(a, p);
     if (!p.plan?.scenes.length) throw Errors.conflict('There are no scenes yet.');
@@ -793,6 +797,8 @@ export class RemotionService {
     const p = await this.requireProject(a, objectiveId);
     if (p.status !== 'RENDERED') throw Errors.conflict('Render the video, and check it, before asking for a review. Editing after a render needs a new render.');
     if (!p.renders.some((r) => r.status === 'SUCCEEDED')) throw Errors.conflict('There is no rendered video to review.');
+    const outdated = staleRender(p);
+    if (outdated) throw Errors.conflict(outdated);
     const deliverableId = this.deliverableId(o, String(p._id));
     if (!deliverableId) throw Errors.conflict('The video is not registered as a deliverable.');
     await this.video.review(req, this.aiActor(a), String(p._id), { action: 'submit', checklist: [], version: p.version } as never);
@@ -822,6 +828,8 @@ export class RemotionService {
     const p = await this.projectOf(actor.tenant.organizationId, objectiveId);
     if (!p) throw Errors.badRequest('There is no video to approve.');
     if (!p.renders.some((r) => r.status === 'SUCCEEDED')) throw Errors.badRequest('There is no rendered video to approve.');
+    const outdated = staleRender(p);
+    if (outdated) throw Errors.conflict(outdated);
     const required = p.sopSnapshot?.policy?.qaChecklist.flatMap((g) => g.items) ?? [];
     const missing = required.filter((i) => !p.qaConfirmed.includes(i));
     if (missing.length) throw Errors.badRequest(`Confirm every item of the SOP's QA checklist first (${missing.length} not confirmed).`);
@@ -834,16 +842,25 @@ export class RemotionService {
 
   protected async onReview(objectiveId: string, outcome: 'approved' | 'rejected' | 'withdrawn', comment: string | null, actor: ObjectiveActor) {
     const p = await this.projectOf(actor.tenant.organizationId, objectiveId);
-    if (!p || p.status !== 'IN_REVIEW') return;
+    // The video may already have been approved in Video production; the objective still records its own decision.
+    if (!p || (p.status !== 'IN_REVIEW' && !(outcome === 'approved' && p.status === 'APPROVED'))) return;
+    if (p.status === 'APPROVED') {
+      await this.objectives.recordStepOutput(null, actor, objectiveId, 'review', { approval: await this.approvalRecord(actor, p, comment) }).catch(() => undefined);
+      return;
+    }
     if (outcome === 'approved') await this.setProjectStatus(p, 'IN_REVIEW', 'APPROVED', { action: 'approve', note: comment, by: actor.userId, checklist: p.qaConfirmed });
     else if (outcome === 'rejected') await this.setProjectStatus(p, 'IN_REVIEW', 'CHANGES_REQUESTED', { action: 'request_changes', note: comment, by: actor.userId, checklist: [] });
     else await this.setProjectStatus(p, 'IN_REVIEW', 'RENDERED', { action: 'withdraw', note: 'Review withdrawn', by: actor.userId, checklist: [] });
     await VideoProjectModel.updateOne({ _id: p._id, organizationId: p.organizationId }, { $set: { qaConfirmed: [] } });
-    const reviewer = (await UserModel.findById(actor.userId, { name: 1 }).lean<{ name: string }>())?.name ?? null;
-    await this.objectives.recordStepOutput(null, actor, objectiveId, 'review', outcome === 'approved' ? { approval: { approvedAt: new Date().toISOString(), reviewer, comment } } : { approval: null }).catch(() => undefined);
+    await this.objectives.recordStepOutput(null, actor, objectiveId, 'review', outcome === 'approved' ? { approval: await this.approvalRecord(actor, p, comment) } : { approval: null }).catch(() => undefined);
     const fresh = await this.projectOf(actor.tenant.organizationId, objectiveId);
     if (fresh) await this.syncLibrary(fresh);
     await this.ctx.audit.record({ organizationId: actor.tenant.organizationId, actorUserId: actor.userId, actorType: 'user', action: AUDIT_ACTIONS.REMOTION_REVIEW, resourceType: 'VideoProject', resourceId: p._id, metadata: { outcome } });
+  }
+
+  private async approvalRecord(actor: ObjectiveActor, p: VideoProject, comment: string | null) {
+    const reviewer = (await UserModel.findById(actor.userId, { name: 1 }).lean<{ name: string }>())?.name ?? null;
+    return { approvedAt: new Date().toISOString(), reviewer, comment, projectId: String(p._id), renderIndex: approvedRender(p) };
   }
 
   /** Approved video must be reopened to be edited; this withdraws the approval and flags what rested on it. */
@@ -854,10 +871,14 @@ export class RemotionService {
     if (p.publications.length) throw Errors.conflict('A publication is recorded for this video. Make a new version as a new objective.');
     if (!(String(p.ownerId) === String(a.userId) || has(a.tenant, P.CONTENT_MANAGE))) throw Errors.forbidden('You cannot reopen this video');
     await this.setProjectStatus(p, 'APPROVED', 'RENDERED', { action: 'reopen', note: null, by: a.userId, checklist: [] });
-    const did = this.deliverableId(o, String(p._id));
-    if (did) await this.objectives.resetDeliverableApproval(this.objActor(a), objectiveId, did);
-    await this.objectives.recordStepOutput(null, this.objActor(a), objectiveId, 'review', { approval: null }).catch(() => undefined);
-    const dto = await this.objectives.reopenStep(req, this.objActor(a), objectiveId, 'review').catch(() => this.objectives.get(this.objActor(a), objectiveId));
+    if (o.workflow.version >= 2) await this.approvals.reconcile(this.objActor(a), o.id);
+    else {
+      const did = this.deliverableId(o, String(p._id));
+      if (did) await this.objectives.resetDeliverableApproval(this.objActor(a), objectiveId, did);
+      await this.objectives.recordStepOutput(null, this.objActor(a), objectiveId, 'review', { approval: null }).catch(() => undefined);
+      await this.objectives.reopenStep(req, this.objActor(a), objectiveId, 'review').catch(() => undefined);
+    }
+    const dto = await this.objectives.get(this.objActor(a), objectiveId);
     const fresh = await this.projectOf(a.tenant.organizationId, objectiveId);
     if (fresh) await this.syncLibrary(fresh);
     return dto;
@@ -867,24 +888,33 @@ export class RemotionService {
 
   protected defaultPrep(o: ObjectiveDto, p: VideoProject) {
     const strategy = this.strategyOf(o);
-    return { destination: 'INSTAGRAM_REELS', caption: p.script?.caption ?? '', description: '', cta: String(strategy?.cta ?? ''), hashtags: [] as string[], thumbnailAssetId: null as string | null, scheduledDate: null as string | null, renderIndex: null as number | null };
+    const opp = (o.steps.find((s) => s.id === 'opportunity')?.output.opportunity ?? {}) as { country?: string | null; city?: string | null };
+    const platform = String(strategy?.platform ?? '').toLowerCase();
+    const destination = (Object.entries(VIDEO_DESTINATIONS).find(([, d]) => platform && d.label.toLowerCase() === platform)?.[0] ?? 'INSTAGRAM_REELS') as keyof typeof VIDEO_DESTINATIONS;
+    const tag = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');
+    // Hashtags come from the opportunity's own places; none claims popularity.
+    const hashtags = [...new Set(['StudentAccommodation', opp.city ? tag(opp.city) : '', opp.country ? `StudyIn${tag(opp.country)}` : '', 'StudentHousing'].filter(Boolean))].slice(0, VIDEO_DESTINATIONS[destination].hashtagsMax);
+    return { destination: destination as string, caption: p.script?.caption || String(strategy?.coreMessage ?? ''), description: String(strategy?.coreMessage ?? ''), cta: String(strategy?.cta ?? ''), hashtags, thumbnailAssetId: (p.assets[0]?.id ?? null) as string | null, scheduledDate: null as string | null, renderIndex: null as number | null };
   }
 
   async publishing(a: RemotionActor, objectiveId: string) {
-    const o = await this.videoObjective(a, objectiveId);
+    await this.videoObjective(a, objectiveId);
     const p = await this.requireProject(a, objectiveId);
+    await this.approvals.reconcile(this.objActor(a), objectiveId, { bySystem: true });
+    const o = await this.videoObjective(a, objectiveId);
+    const approved = await this.approvals.holds(this.objActor(a), objectiveId);
     const dto = await this.video.dto(this.aiActor(a), (await this.video.find(this.aiActor(a), String(p._id))) as VideoProject);
     const health = await new IntegrationHealthService(this.ctx).registry(a.tenant.organizationId).catch(() => []);
     const pub = health.find((h) => h.entry.id === 'publishing');
     const prep = p.publicationPrep ? { ...p.publicationPrep, updatedAt: iso(p.publicationPrep.updatedAt) } : { ...this.defaultPrep(o, p), updatedAt: null };
-    const lastOk = [...p.renders.keys()].reverse().find((i) => p.renders[i]!.status === 'SUCCEEDED');
-    const chosen = prep.renderIndex ?? lastOk ?? null;
+    const chosen = prep.renderIndex ?? approvedRender(p);
+    const unreviewed = (p.status === 'APPROVED' || p.status === 'IN_REVIEW') && chosen !== approvedRender(p);
     const dest = VIDEO_DESTINATIONS[(prep.destination as keyof typeof VIDEO_DESTINATIONS) in VIDEO_DESTINATIONS ? (prep.destination as keyof typeof VIDEO_DESTINATIONS) : 'OTHER'];
     const users = await UserModel.find({ _id: { $in: p.publications.map((x) => x.recordedBy).filter(Boolean) } }, { name: 1 }).lean<Array<{ _id: Types.ObjectId; name: string }>>();
     const hashtags = prep.hashtags.length;
     const checks = [
-      { id: 'approved', label: 'Approved by a reviewer', ok: ['APPROVED'].includes(p.status), detail: `Status: ${p.status.toLowerCase().replace('_', ' ')}.` },
-      { id: 'render', label: 'A rendered video is selected', ok: chosen !== null && p.renders[chosen]?.status === 'SUCCEEDED', detail: chosen !== null ? `Render ${chosen + 1}.` : 'There is no successful render.' },
+      { id: 'approved', label: 'Approved by a reviewer', ok: approved, detail: `Status: ${p.status.toLowerCase().replace('_', ' ')}.${!approved && p.status === 'APPROVED' ? ' The objective’s approval no longer covers it: reopen the video and ask for a review again.' : ''}` },
+      { id: 'render', label: 'A rendered video is selected', ok: !unreviewed && chosen !== null && p.renders[chosen]?.status === 'SUCCEEDED', detail: unreviewed ? 'The selected render is not the one that was reviewed.' : chosen !== null ? `Render ${chosen + 1}.` : 'There is no successful render.' },
       { id: 'caption', label: 'A caption is written', ok: Boolean(prep.caption.trim()), detail: `${prep.caption.length} of about ${dest.captionMax} characters for ${dest.label}.` },
       { id: 'caption-length', label: 'The caption fits the destination', ok: prep.caption.length <= dest.captionMax, detail: `${dest.label} captions are typically up to ${dest.captionMax} characters.` },
       { id: 'cta', label: 'A single call to action is set', ok: Boolean(prep.cta.trim()), detail: prep.cta || 'Add the call to action people should take.' },
@@ -906,6 +936,7 @@ export class RemotionService {
     if (!has(a.tenant, P.CONTENT_UPDATE)) throw Errors.forbidden('You cannot edit this video');
     if (input.thumbnailAssetId && !p.assets.some((x) => x.id === input.thumbnailAssetId)) throw Errors.badRequest('The thumbnail must be one of the video’s images.');
     if (input.renderIndex !== null && p.renders[input.renderIndex]?.status !== 'SUCCEEDED') throw Errors.badRequest('Choose a successful render.');
+    if ((p.status === 'APPROVED' || p.status === 'IN_REVIEW') && input.renderIndex !== null && input.renderIndex !== approvedRender(p)) throw Errors.conflict('Only the reviewed render can be selected while the video is in review or approved.');
     const prep = { ...input, scheduledDate: input.scheduledDate ?? null, hashtags: [...new Set(input.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)))], updatedAt: new Date() };
     await VideoProjectModel.updateOne({ _id: p._id, organizationId: p.organizationId }, { $set: { publicationPrep: prep } });
     await this.objectives.recordStepOutput(req, this.objActor(a), objectiveId, 'publishing', { prepared: { destination: prep.destination, updatedAt: prep.updatedAt.toISOString() } }, { type: 'STEP_SAVED', text: 'Saved publishing preparation' }).catch(() => undefined);
@@ -921,8 +952,10 @@ export class RemotionService {
     const p = await this.requireProject(a, objectiveId);
     if (input.version !== p.version) throw Errors.conflict('The video changed. Reload and try again.');
     if (p.status !== 'APPROVED') throw Errors.conflict('Only an approved video can be recorded as published.');
-    const lastOk = [...p.renders.keys()].reverse().find((i) => p.renders[i]!.status === 'SUCCEEDED') ?? null;
-    const record = { destination: input.destination, url: input.url ?? null, publishedAt: input.publishedAt ?? null, note: input.note ?? null, recordedAt: new Date(), recordedBy: a.userId, renderIndex: p.publicationPrep?.renderIndex ?? lastOk };
+    if (!(await this.approvals.holds(this.objActor(a), objectiveId))) throw Errors.conflict('The video has not been approved in its current form. Reopen it and ask for a review.');
+    const reviewed = approvedRender(p);
+    if ((p.publicationPrep?.renderIndex ?? reviewed) !== reviewed) throw Errors.conflict('The selected render is not the one that was approved. Choose the approved render in the publishing preparation.');
+    const record = { destination: input.destination, url: input.url ?? null, publishedAt: input.publishedAt ?? null, note: input.note ?? null, recordedAt: new Date(), recordedBy: a.userId, renderIndex: reviewed };
     await VideoProjectModel.updateOne({ _id: p._id, organizationId: p.organizationId }, { $push: { publications: record }, $inc: { version: 1 } });
     await this.objectives.recordStepOutput(req, this.objActor(a), objectiveId, 'publishing', { publication: { destination: record.destination, url: record.url, publishedAt: record.publishedAt, recordedAt: record.recordedAt.toISOString(), method: 'MANUAL_RECORD' } }, { type: 'STEP_SAVED', text: `Recorded publication${record.url ? `: ${record.url}` : ''}` });
     const fresh = await this.projectOf(a.tenant.organizationId, objectiveId);

@@ -1,6 +1,7 @@
 import type { Types } from 'mongoose';
 import { ANALYSIS_LAYER_LABELS, type AnalysisLayer } from '@mp/shared';
 import { CompetitorAdModel, CompetitorAnalysisModel, CompetitorModel, type Competitor, type CompetitorAd, type CompetitorAnalysis } from './models';
+import { CONFIRMED_DISCOVERY } from './confirmed';
 
 export interface CompetitorContextItem {
   layer: AnalysisLayer | 'PROFILE';
@@ -27,7 +28,7 @@ export const COMPETITOR_USE_RULE = 'Competitor intelligence is for strategic dif
 export async function competitorContextItems(org: Types.ObjectId, opts: { max?: number } = {}): Promise<{ items: CompetitorContextItem[]; analysis: CompetitorAnalysis | null; competitors: number; ads: number; hypotheses: Array<{ id: string; text: string; metricToWatch: string }> }> {
   const max = opts.max ?? 12;
   const [competitors, analysis] = await Promise.all([
-    CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: 'CONFIRMED' }, { name: 1, classification: 1, positioning: 1, updatedAt: 1 }).limit(25).lean<Competitor[]>(),
+    CompetitorModel.find({ organizationId: org, status: 'TRACKED', discoveryStatus: CONFIRMED_DISCOVERY }, { name: 1, classification: 1, positioning: 1, updatedAt: 1 }).limit(25).lean<Competitor[]>(),
     CompetitorAnalysisModel.findOne({ organizationId: org, competitorId: null }).sort({ generatedAt: -1 }).lean<CompetitorAnalysis>(),
   ]);
   const items: CompetitorContextItem[] = [];

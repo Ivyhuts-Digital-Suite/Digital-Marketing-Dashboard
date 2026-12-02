@@ -1,10 +1,10 @@
 import { vi } from 'vitest';
 import { ObjectiveService } from '../../src/modules/objectives/objective.service';
 
-type ObjectiveWrite = 'recordStepOutput' | 'addDeliverable';
+type ObjectiveWrite = 'recordStepOutput' | 'addDeliverable' | 'invalidateApproval';
 
 /** The step a write is aimed at: a positional argument, except for deliverables, which carry it in their input. */
-const stepOf = (method: ObjectiveWrite, args: unknown[]) => (method === 'addDeliverable' ? (args[3] as { stepId?: string }).stepId : args[3]);
+const stepOf = (method: ObjectiveWrite, args: unknown[]) => (method === 'addDeliverable' ? (args[3] as { stepId?: string }).stepId : method === 'invalidateApproval' ? (args[5] ?? 'review') : args[3]);
 
 function intercept(method: ObjectiveWrite, handle: (args: unknown[], run: () => unknown) => unknown) {
   const original = ObjectiveService.prototype[method] as (...args: unknown[]) => unknown;
@@ -18,7 +18,7 @@ function intercept(method: ObjectiveWrite, handle: (args: unknown[], run: () => 
  * moment. A job must not report that it has finished while one of its writes to the objective is still to come: a client
  * acting on that report would collide with the write (409) or read the objective without it.
  */
-export function holdObjectiveWrite(method: 'recordStepOutput' | 'addDeliverable', stepId: string) {
+export function holdObjectiveWrite(method: ObjectiveWrite, stepId: string) {
   let release!: () => void;
   let reached!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));

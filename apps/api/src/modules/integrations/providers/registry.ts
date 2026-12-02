@@ -9,6 +9,10 @@ import type { FetchLike } from './provider-error';
 import type { AdvertisingProvider } from './types';
 import { META_MANAGEMENT_SCOPE } from './campaign-writer';
 
+/** A Google client ID is public: it goes into the consent address. A secret pasted there would be shown in the browser. */
+const isClientSecret = (clientId: string) => clientId.startsWith('GOCSPX-');
+const SECRET_AS_ID = 'The Google OAuth client ID holds a client secret. Set it to the ID ending in .apps.googleusercontent.com.';
+
 export interface ProviderRegistry {
   /** Server-default provider (environment credentials). Used by startup checks; request and worker code uses `forOrg`. */
   get(provider: IntegrationProvider): AdvertisingProvider | null;
@@ -39,6 +43,8 @@ export function createProviderRegistry(config: ServerConfig, fetchImpl: FetchLik
   const google = config.integrations.googleAds;
   if (!google.configured) {
     reasons.set('GOOGLE_ADS', 'Google Ads API credentials are not configured on this server.');
+  } else if (isClientSecret(google.clientId)) {
+    reasons.set('GOOGLE_ADS', SECRET_AS_ID);
   } else if (!vaultReady) {
     reasons.set('GOOGLE_ADS', 'TOKEN_ENCRYPTION_KEY is not configured on this server.');
   } else {
@@ -74,8 +80,9 @@ export function createProviderRegistry(config: ServerConfig, fetchImpl: FetchLik
       if (!vaultReady) return { provider: null, reason: 'TOKEN_ENCRYPTION_KEY is not configured on this server.' };
       if (cfg.missing.length) return { provider: null, reason: `The ${provider === 'GOOGLE_ADS' ? 'Google Ads' : 'Meta'} application in Settings is incomplete (missing: ${cfg.missing.join(', ')}).` };
       if (provider === 'GOOGLE_ADS') {
-        const key = hash(['g', cfg.values.clientId!, cfg.secrets.clientSecret!, cfg.secrets.developerToken!]);
-        return { provider: remember(key, () => new GoogleAdsProvider({ clientId: cfg.values.clientId!, clientSecret: cfg.secrets.clientSecret!, developerToken: cfg.secrets.developerToken!, redirectUri: config.integrations.redirectUris.google, apiVersion: config.integrations.googleAds.apiVersion }, fetchImpl)), reason: null };
+        if (isClientSecret(cfg.values.clientId!)) return { provider: null, reason: SECRET_AS_ID };
+        const key = hash(['g', cfg.values.clientId!, cfg.secrets.clientSecret!]);
+        return { provider: remember(key, () => new GoogleAdsProvider({ clientId: cfg.values.clientId!, clientSecret: cfg.secrets.clientSecret!, redirectUri: config.integrations.redirectUris.google, apiVersion: config.integrations.googleAds.apiVersion }, fetchImpl)), reason: null };
       }
       const extraScopes = metaScopes();
       const key = hash(['m', cfg.values.appId!, cfg.secrets.appSecret!, ...extraScopes]);

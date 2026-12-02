@@ -21,6 +21,7 @@ import type { TokenVault } from '../../lib/vault/token-vault';
 import type { AuditService } from '../audit/audit.service';
 import { ServiceConfigModel, type ServiceConfig } from './models';
 import { assertPublicHttpUrl } from './url-safety';
+import { normalizeInsightBaseUrl, resolveAllowed } from '../ivyhuts-insight/address';
 
 export type FetchLike = typeof fetch;
 
@@ -64,7 +65,7 @@ export function environmentDefaults(config: ServerConfig, service: ServiceKey): 
       return config.storage.provider === 's3' ? { values: { bucket: config.storage.bucket, region: config.storage.region, ...(config.storage.endpoint && { endpoint: config.storage.endpoint }) }, secrets: { accessKey: config.storage.accessKey, secretKey: config.storage.secretKey } } : null;
     case 'googleAds': {
       const g = config.integrations.googleAds;
-      return g.configured ? { values: { clientId: g.clientId }, secrets: { clientSecret: g.clientSecret, developerToken: g.developerToken } } : null;
+      return g.configured ? { values: { clientId: g.clientId }, secrets: { clientSecret: g.clientSecret } } : null;
     }
     case 'meta': {
       const m = config.integrations.meta;
@@ -220,6 +221,7 @@ export class ServiceConfigService {
       }
     }
     if (field.secret && /\s/.test(value)) throw Errors.badRequest(`${field.label} must not contain spaces or line breaks`);
+    if (service === 'insightApi' && key === 'apiSecret' && (value.length < 32 || !/^[\x21-\x7e]+$/.test(value))) throw Errors.badRequest('The API secret is at least 32 characters');
     return value;
   }
 
@@ -264,6 +266,21 @@ export class ServiceConfigService {
       if (u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) throw Errors.badRequest('Enter the website address only (for example https://www.example.com), without a path or query.');
       await assertPublicHttpUrl(u.origin, this.deps.config.isProduction);
       set['values.baseUrl'] = u.origin;
+    }
+
+    if (service === 'insightApi' && set['values.baseUrl']) {
+      const production = this.deps.config.isProduction;
+      const base = normalizeInsightBaseUrl(String(set['values.baseUrl']), production);
+      // Tests answer through an injected fetch; real requests check the address again when they connect.
+      if (!this.deps.fetchImpl) await resolveAllowed(new URL(base).hostname, production);
+      set['values.baseUrl'] = base;
+      const before = (await this.doc(org, service))?.values?.baseUrl;
+      // A saved secret is never carried over to another host: it has to be entered again.
+      if (before && new URL(before).origin !== new URL(base).origin && !set['secrets.apiSecret']) {
+        unset['secrets.apiSecret'] = 1;
+        unset['masks.apiSecret'] = 1;
+        cleared.push('apiSecret');
+      }
     }
 
     // Any change invalidates the previous test result; the dashboard shows "Saved, not verified".

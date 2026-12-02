@@ -1,17 +1,17 @@
 import { z } from 'zod';
 import { CONFIDENCE, VIDEO_CAMERA_MOVES, VIDEO_DESTINATION_KEYS, VIDEO_OBJECTIVE_LIMITS, VIDEO_OPPORTUNITY_STATUSES, VIDEO_SCENE_KINDS, VIDEO_SCRIPT_ACTIONS, VIDEO_SHOT_TYPES } from '@mp/shared';
 import { objectIdSchema } from './common';
+import { discoveryFields, hasRunLocation, NEEDS_RUN_LOCATION } from './targeting';
 
 const text = (max: number) => z.string().trim().max(max, `Must be at most ${max} characters`);
 const blank = (v: unknown) => (v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v);
 const optionalText = (max: number) => z.preprocess(blank, text(max).optional());
-const place = (max = 80) => z.array(text(max).min(1)).max(VIDEO_OBJECTIVE_LIMITS.targetItems);
 const day = z.preprocess(blank, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional());
 
 export const videoTargetSchema = z
-  .object({ countries: place().default([]), cities: place().default([]), universities: place(160).default([]), intake: optionalText(60), context: optionalText(VIDEO_OBJECTIVE_LIMITS.contextChars) })
+  .object({ ...discoveryFields(VIDEO_OBJECTIVE_LIMITS) })
   .strict()
-  .refine((t) => t.countries.length + t.cities.length + t.universities.length > 0, 'Name at least one country, city or university');
+  .refine(hasRunLocation, NEEDS_RUN_LOCATION);
 
 export const videoOpportunityListSchema = z
   .object({

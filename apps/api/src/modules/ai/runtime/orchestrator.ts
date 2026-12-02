@@ -21,6 +21,7 @@ import { searchFor } from '../../settings/runtime';
 import { AgentRun } from './agent-run';
 import { AiBudgetService, type Reservation } from './budget.service';
 import { actorForUser, has, systemActor, type AiActor } from './tenant';
+import { objectiveSopInstructions } from '../../objectives/sop';
 
 const LEASE_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 3;
@@ -133,6 +134,8 @@ export class AiOrchestrator {
       { returnDocument: 'after' },
     ).lean<AiTask>();
     if (!claimed) return;
+    // A task taken over from a lost worker still names that run; its concurrency slot must be freed before a new one starts.
+    await this.settleOrphan(claimed);
     if (claimed.cancelRequested) return this.finishCancelled(claimed);
 
     const agent = this.agentFor(claimed.kind);
@@ -162,6 +165,7 @@ export class AiOrchestrator {
         await AiExecutionModel.updateOne({ _id: executionId, organizationId: orgId }, { $set: { reservation: { tokens: reservation.tokens, costMicros: reservation.costMicros, settled: false } } });
       }
       run = new AgentRun(actor, orgId, claimed._id, executionId, target, { maxOutputTokens: agent.limits.maxOutputTokens, maxToolRounds: agent.limits.maxToolRounds }, { registry: this.ctx.ai.providers, tools: this.tools, config: this.ctx.config.ai, logger: this.ctx.logger }, controller.signal);
+      if (target) run.procedure = await objectiveSopInstructions(orgId, claimed.input ?? {}, run.boundary);
       const output = await agent.run(run, claimed.kind, claimed.input, await this.services(orgId), { taskId: claimed._id, requestedBy: claimed.requestedBy });
       await run.saveTrace();
       const settled = target ? await this.budget.settle(executionId, orgId, { usage: run.usage, provider: run.provider, model: run.model, agentId: agent.id, failed: false }) : { costMicros: null, priceAsOf: null };
@@ -255,11 +259,24 @@ export class AiOrchestrator {
       await this.dispatch(task, 0);
       requeued += 1;
     }
+    await this.settleAbandoned(now);
     return { requeued, failed };
   }
 
+  /**
+   * Fails runs that are older than a lease and that no running task still points to. Left unsettled they hold a
+   * concurrency slot for good, and once every slot is held no AI task of the organization can start.
+   */
+  private async settleAbandoned(now: Date) {
+    const old = await AiExecutionModel.find({ status: 'RUNNING', startedAt: { $lt: new Date(now.getTime() - LEASE_MS) } }).setOptions({ skipTenantGuard: true }).limit(200).lean();
+    for (const exec of old) {
+      if (await AiTaskModel.exists({ _id: exec.taskId, organizationId: exec.organizationId, status: 'RUNNING', executionId: exec._id })) continue;
+      await this.settleOrphan({ organizationId: exec.organizationId, executionId: exec._id });
+    }
+  }
+
   /** Settles a crashed execution's reservation with the usage it recorded. */
-  private async settleOrphan(task: AiTask) {
+  private async settleOrphan(task: Pick<AiTask, 'organizationId' | 'executionId'>) {
     if (!task.executionId) return;
     const exec = await AiExecutionModel.findOne({ _id: task.executionId, organizationId: task.organizationId }).lean();
     if (!exec || exec.status !== 'RUNNING') return;

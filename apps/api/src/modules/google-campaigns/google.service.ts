@@ -64,6 +64,9 @@ import { GoogleCampaignPlanModel, GoogleOpportunityModel, type GoogleCampaignPla
 import { GoogleOpportunityGenerator } from './opportunities';
 import { inspectPage } from './page-check';
 import { APPROVAL_STEP, budgetHash, budgetSnapshot, campaignHash, changePlan, ensurePlan, getPlan, scopeHash, writePart, writeStrategy, type GooglePartName } from './plan';
+import { recommendGooglePlan } from './recommend';
+import { sameCampaignName } from '@mp/shared';
+import { aboutLabel } from '@mp/shared';
 
 const P = PERMISSIONS;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -77,7 +80,7 @@ const IDEA_SOURCE: Record<string, GoogleKeywordSource> = { CONTEXT: 'AI', LANDIN
 /** Compact copy of an opportunity kept on the objective's step (the full record stays in its own collection). */
 function compact(o: GoogleOpportunity) {
   return {
-    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, campaignType: o.campaignType, goal: o.goal, intent: o.intent, funnel: o.funnel, country: o.country, city: o.city, university: o.university, audience: o.audience, segment: o.segment, intake: o.intake,
+    id: String(o._id), title: o.title, topic: o.topic, themeId: o.themeId, campaignType: o.campaignType, goal: o.goal, intent: o.intent, funnel: o.funnel, country: o.country, city: o.city, university: o.university, runIn: o.runIn ?? [], allListings: o.allListings ?? false, audience: o.audience, segment: o.segment, intake: o.intake,
     suggestion: o.suggestion, rationale: o.rationale, evidence: o.evidence.slice(0, 10), related: o.related.slice(0, 8), hasPerformanceEvidence: o.hasPerformanceEvidence, missing: o.missing.slice(0, 8), limitations: o.limitations, researchSessionIds: o.researchSessionIds, support: o.support, generatedAt: iso(o.generatedAt),
   };
 }
@@ -146,7 +149,7 @@ export class GoogleCampaignService {
 
   async generateOpportunities(req: Request, a: GoogleActor, target: GoogleTargetInput) {
     this.assert(a, P.CAMPAIGNS_UPDATE);
-    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, { countries: target.countries, cities: target.cities, universities: target.universities, intake: target.intake ?? null, context: target.context ?? null }, { leads: has(a.tenant, P.LEADS_READ), strategies: has(a.tenant, P.AI_READ) }, this.today(a.tenant));
+    const docs = await this.generator.generate(a.tenant.organizationId, a.userId, target, { leads: has(a.tenant, P.LEADS_READ), strategies: has(a.tenant, P.AI_READ) }, this.today(a.tenant));
     await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.GOOGLE_OPPORTUNITIES, resourceType: 'GoogleOpportunity', resourceId: docs[0]?._id ?? new Types.ObjectId(), metadata: { count: docs.length } });
     return { batchId: docs[0]?.batchId ?? null, items: docs.map(opportunityDto) };
   }
@@ -230,12 +233,13 @@ export class GoogleCampaignService {
     const opp = this.out(o, 'opportunity').opportunity as Compact | undefined;
     if (!opp) throw Errors.conflict('Select an opportunity first.');
     const availability = await this.research.availability(a);
-    const place = opp.university ?? opp.city ?? opp.country ?? '';
+    const place = aboutLabel(opp);
     const kind: ResearchKind = opp.university ? 'UNIVERSITY_MARKET' : opp.city ? 'CITY' : 'COUNTRY';
     const where = { country: opp.country ?? undefined, city: opp.city ?? undefined };
-    const phrase = `student accommodation ${place}`.trim();
+    const phrase = `student accommodation ${opp.allListings ? 'abroad' : place}`.trim();
     const wanted: Array<{ type: ResearchKind; title: string; context: Record<string, unknown> }> = [
-      { type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { ...where, university: opp.university ?? undefined, topic: opp.topic } },
+      // Research on one place needs a place; an idea about all listings has none.
+      ...(opp.allListings ? [] : [{ type: kind, title: `${RESEARCH_TYPE_DEFS[kind].label}: ${place}`, context: { ...where, university: opp.university ?? undefined, topic: opp.topic } }]),
       { type: 'KEYWORD', title: `Search phrasing: ${place}`, context: { topic: phrase, ...where } },
       { type: 'SEARCH_INTENT', title: `Search intent: ${place}`, context: { topic: phrase, ...where } },
       { type: 'COMPETITOR', title: `Competitor positioning and offers: ${place}`, context: { topic: phrase, ...where } },
@@ -468,6 +472,16 @@ export class GoogleCampaignService {
     this.assert(a, P.CONTENT_READ);
     const base = await this.research.registry.insight.baseUrl(a.tenant.organizationId);
     return { ...(await availableContent(a.tenant.organizationId)), websiteUrl: base };
+  }
+
+  /** A prepared proposal for each planning step, from the saved plan and recorded data. Saves nothing. */
+  async recommendations(a: GoogleActor, objectiveId: string) {
+    const o = await this.googleObjective(a, objectiveId);
+    const org = a.tenant.organizationId;
+    const today = this.today(a.tenant);
+    const plan = await getPlan(org, objectiveId);
+    const { accounts } = await this.checks(a.tenant, objectiveId, plan);
+    return recommendGooglePlan({ org, today, title: o.title, opportunity: (this.out(o, 'opportunity').opportunity as Record<string, unknown> | undefined) ?? null, plan, accountCurrency: accounts.find((x) => x.currency)?.currency ?? null });
   }
 
   /** Past keywords and search terms of the account, labelled as past performance. */
@@ -738,6 +752,8 @@ export class GoogleCampaignService {
       versions: { configuration: plan?.configuration?.version ?? 0, budget: plan?.budget?.version ?? 0, keywords: plan?.keywords?.version ?? 0, ads: plan?.ads?.version ?? 0 },
       available: { configuration: Boolean(plan?.configuration), brief: Boolean(plan?.configuration), keywords: Boolean(plan?.grouping && plan?.keywords), research: Boolean(plan?.keywords), negatives: Boolean(plan?.grouping?.value.negatives.length), ads: Boolean(plan?.ads), budget: Boolean(plan?.budget), landing: Boolean(plan?.landing) },
       canRecord: o.allowed.edit && has(a.tenant, P.CAMPAIGNS_UPDATE),
+      created: plan?.created ?? null,
+      campaignName: plan?.configuration?.value.campaign.name || o.title,
       notice: 'Nothing here creates or launches a campaign, and no money is spent. Create the campaign yourself in Google Ads.',
     };
   }
@@ -755,6 +771,33 @@ export class GoogleCampaignService {
     await changePlan(org, objectiveId, a.userId, (p) => ({ preparations: [...p.preparations, record].slice(-20) }));
     await this.objectives.recordStepOutput(req, this.objActor(a), objectiveId, 'launch', { preparation: { at: record.at, by: record.byName, configurationVersion: record.configurationVersion, budgetVersion: record.budgetVersion, createdInGoogleAds: false } }, { type: 'STEP_SAVED', text: 'Recorded launch preparation. The campaign is created manually in Google Ads.' });
     await this.audit(req, plan._id, AUDIT_ACTIONS.GOOGLE_PREPARATION, { configurationVersion: record.configurationVersion, budgetVersion: record.budgetVersion });
+    return this.launch(a, objectiveId);
+  }
+
+  /** Records that a person created the campaign in Google Ads. Nothing is created or verified here. */
+  async markCreated(req: Request, a: GoogleActor, objectiveId: string, campaignName: string) {
+    await this.editable(a, objectiveId);
+    const org = a.tenant.organizationId;
+    const plan = await getPlan(org, objectiveId);
+    const r = await this.readiness(a.tenant, objectiveId, plan);
+    if (!plan || !r.preparation?.current) throw Errors.conflict('Record launch preparation for the approved versions first.');
+    const byName = (await UserModel.findById(a.userId, { name: 1 }).lean<{ name: string }>())?.name ?? null;
+    const created = { at: new Date().toISOString(), byName, campaignName };
+    await changePlan(org, objectiveId, a.userId, () => ({ created: created }));
+    await this.objectives.recordStepOutput(req, this.objActor(a), objectiveId, 'launch', { created: { ...created }, createdInGoogleAds: true }, { type: 'STEP_SAVED', text: `Marked “${campaignName.slice(0, 120)}” as created in Google Ads` });
+    await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.GOOGLE_PREPARATION, resourceType: 'GoogleCampaignPlan', resourceId: plan._id, metadata: { event: 'marked_created' } });
+    return this.launch(a, objectiveId);
+  }
+
+  async unmarkCreated(req: Request, a: GoogleActor, objectiveId: string) {
+    await this.editable(a, objectiveId);
+    const org = a.tenant.organizationId;
+    const plan = await getPlan(org, objectiveId);
+    if (plan?.created) {
+      await changePlan(org, objectiveId, a.userId, () => ({ created: null }));
+      await this.objectives.recordStepOutput(req, this.objActor(a), objectiveId, 'launch', { created: null, createdInGoogleAds: false }, { type: 'STEP_SAVED', text: 'Removed the “created” mark' });
+      await this.ctx.audit.recordFromRequest(req, { action: AUDIT_ACTIONS.GOOGLE_PREPARATION, resourceType: 'GoogleCampaignPlan', resourceId: plan._id, metadata: { event: 'unmarked_created' } });
+    }
     return this.launch(a, objectiveId);
   }
 
@@ -776,10 +819,17 @@ export class GoogleCampaignService {
     const org = a.tenant.organizationId;
     const plan = await getPlan(org, objectiveId);
     const available = await CampaignModel.find({ organizationId: org, provider: 'GOOGLE_ADS', removedAt: null }, { name: 1, channelType: 1, status: 1, lastSyncedAt: 1, externalId: 1, adAccountId: 1 }).sort({ lastSyncedAt: -1 }).limit(100).lean<Campaign[]>();
+    // Nothing is measured until a person says the campaign exists. Then campaigns with its name are found by themselves.
+    const created = plan?.created ?? null;
+    const matched = created ? (await CampaignModel.find({ organizationId: org, provider: 'GOOGLE_ADS', removedAt: null }, { name: 1 }).limit(2000).lean<Array<Pick<Campaign, '_id' | 'name'>>>()).filter((c) => sameCampaignName(c.name, created.campaignName)).map((c) => c._id) : [];
     const linked = (plan?.linkedCampaignIds ?? []).filter((id) => available.some((c) => String(c._id) === String(id)));
+    const shown = created ? [...new Set([...matched, ...linked].map(String))].slice(0, 10) : [];
+    // A matched campaign can be older than the ones listed for linking.
+    const missing = shown.filter((x) => !available.some((c) => String(c._id) === x));
+    if (missing.length) available.push(...(await CampaignModel.find({ organizationId: org, _id: { $in: missing.map((x) => new Types.ObjectId(x)) } }).lean<Campaign[]>()));
     const query = { preset: q.preset, compare: q.compare === 'true', ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
     const results = [];
-    for (const id of linked) {
+    for (const id of shown) {
       const campaign = available.find((c) => String(c._id) === String(id))!;
       const d = await this.analytics.campaignDetail(a.tenant, String(id), query as never);
       const scope = { campaignExternalIds: [campaign.externalId], adAccountId: campaign.adAccountId, from: d.range.from, to: d.range.to, limit: 30 };
@@ -788,7 +838,7 @@ export class GoogleCampaignService {
     }
     return {
       available: available.map((c) => ({ id: String(c._id), name: c.name, channelType: c.channelType, status: c.status, lastSyncedAt: iso(c.lastSyncedAt) })),
-      linked: linked.map(String), results, notes: plan?.measurementNotes ?? [],
+      created, matched: matched.map(String), linked: linked.map(String), results, notes: plan?.measurementNotes ?? [],
       source: available.length ? 'Synchronized from the connected Google Ads account.' : 'No Google Ads campaigns are synchronized. Connect a Google Ads account in Integrations to see results here.',
       editable: o.allowed.edit && has(a.tenant, P.CAMPAIGNS_UPDATE),
     };

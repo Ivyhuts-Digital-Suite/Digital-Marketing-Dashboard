@@ -1,16 +1,20 @@
 'use client';
 
+import type { CampaignCreatedMark } from '@mp/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Confidence, GoogleAd, GoogleAudience, GoogleBudget, GoogleCheck, GoogleConfiguration, GoogleForecastLine, GoogleGrouping, GoogleHistory, GoogleKeyword, GoogleLandingPage, GooglePageCheck, GoogleStrategy, KeywordConflict } from '@mp/shared';
 import type { EntityPerformanceRowDto, KpiSet, ObjectiveDto, PaginationMeta } from '@mp/types';
 import type { ApprovalDto, LaunchDto as MetaLaunchDto, StatusDto } from '@/features/meta-campaigns/api';
 import { apiRequest, apiRequestWithMeta, type RequestOptions } from '@/lib/api-client';
 import { orgKey, useWorkspace } from '@/lib/session';
+import type { RunLocation } from '@mp/shared';
 
 export type { ApprovalDto, StatusDto };
 
 /** Response shapes of /api/v1/google-campaigns (kept next to the hooks that use them). */
 export interface OpportunityDto {
+  runIn?: RunLocation[];
+  allListings?: boolean;
   id: string;
   title: string;
   topic: string;
@@ -102,10 +106,16 @@ export interface AccountTermsDto { keywords: TermDto[]; searchTerms: TermDto[]; 
 export interface ContentDto {
   content: Array<{ id: string; title: string; platform: string; format: string; publishedUrl: string | null }>;
   videos: Array<{ id: string; title: string; kind: 'UGC' | 'REMOTION' }>;
+  /** Studio-approved records an objective does not currently approve, with the reason. */
+  blocked: Array<{ id: string; reason: string }>;
   websiteUrl: string | null;
 }
 export type LaunchDto = Omit<MetaLaunchDto, 'versions'> & { versions: { configuration: number; budget: number; keywords: number; ads: number }; available: Record<'configuration' | 'brief' | 'keywords' | 'research' | 'negatives' | 'ads' | 'budget' | 'landing', boolean> };
 export interface MeasurementDto {
+  /** Results are shown only once a person marked the campaign as created. */
+  created: CampaignCreatedMark | null;
+  /** Synchronized campaigns found by the name. */
+  matched: string[];
   available: Array<{ id: string; name: string; channelType: string | null; status: string; lastSyncedAt: string | null }>;
   linked: string[];
   results: Array<{ campaignId: string; name: string; status: string; accountName: string; currency: string; current: KpiSet; previous: KpiSet | null; range: { from: string; to: string }; previousRange: { from: string; to: string } | null; adGroups: EntityPerformanceRowDto[]; keywords: TermDto[]; searchTerms: TermDto[]; lastSyncedAt: string | null; metricsSyncedAt: string | null }>;

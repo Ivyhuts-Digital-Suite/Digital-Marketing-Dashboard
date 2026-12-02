@@ -14,13 +14,15 @@ import { useToast } from '@/components/ui/toast';
 import { useObjectiveList } from '@/features/objectives/instances/api';
 import { useWorkspace } from '@/lib/session';
 import { useRemotionMutation, useVideoOpportunities, type VideoTarget, type VideoOpportunityDto } from './api';
+import { targetLabel } from '@mp/shared';
+import { EMPTY_TARGET, targetBody, TargetFields, useRecommendedTarget } from '@/features/objectives/target-fields';
+import { RecommendationsPanel } from '@/features/insight/recommendations';
 
 const SUPPORT_TONE: Record<VideoOpportunityDto['support'], BadgeTone> = { HIGH: 'success', MEDIUM: 'primary', LOW: 'neutral' };
 const OBS_LABEL = { OBSERVED: 'Competitor video ads observed', NONE_FOUND: 'Not seen in stored competitor ads', UNKNOWN: 'Competitor ads unknown' } as const;
-const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 /** The place a topic is about, for display. */
-export const placeOf = (o: Pick<VideoOpportunityDto, 'country' | 'city' | 'university'>) => [o.university, o.city, o.country].filter(Boolean).join(', ');
+export const placeOf = targetLabel;
 
 /**
  * Opportunity discovery: topics a blog could cover, built from the market the person names and from
@@ -36,7 +38,8 @@ export function VideoDiscoverPage({ ugc = false }: { ugc?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const mutate = useRemotionMutation();
-  const [target, setTarget] = useState({ countries: '', cities: '', universities: '', intake: '', context: '' });
+  const [target, setTarget] = useState(EMPTY_TARGET);
+  useRecommendedTarget((patch) => setTarget((t) => ({ ...t, ...patch })));
   const [filters, setFilters] = useState({ country: '', city: '', support: '', status: '', q: '', sort: 'support', batchId: '' });
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
@@ -48,8 +51,8 @@ export function VideoDiscoverPage({ ugc = false }: { ugc?: boolean }) {
 
   if (!canRead) return <PageContainer><EmptyState icon={FileText} title="Video opportunities are not available to your role" description="Ask an organization admin for access to content." /></PageContainer>;
 
-  const body: VideoTarget = { countries: list(target.countries), cities: list(target.cities), universities: list(target.universities), ...(target.intake.trim() && { intake: target.intake.trim() }), ...(target.context.trim() && { context: target.context.trim() }) };
-  const hasTarget = body.countries.length + body.cities.length + body.universities.length > 0;
+  const body: VideoTarget = targetBody(target);
+  const hasTarget = body.runLocations.length > 0;
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setError(null);
@@ -81,17 +84,10 @@ export function VideoDiscoverPage({ ugc = false }: { ugc?: boolean }) {
       <Link href={`/objectives/${slug}`} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground"><ArrowLeft className="size-4" aria-hidden />{ugc ? 'UGC Videos' : 'Remotion Videos'}</Link>
       <PageHeader title={`${ugc ? 'UGC' : 'Video'} opportunities`} description={`Topics worth a ${noun}, built from your market and the data you already hold. Nothing here predicts traffic.`} />
 
+      {canCreate && <RecommendationsPanel objective={ugc ? 'ugc' : 'videos'} onUse={(c) => { setTarget((t) => ({ ...t, ...c })); document.querySelector('[aria-label="Choose the locations"]')?.scrollIntoView({ behavior: 'smooth' }); }} />}
       {canCreate && (
-        <section aria-label="Choose the market" className="rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5">
-          <h2 className="text-sm font-semibold">Market</h2>
-          <p className="mt-0.5 text-xs text-muted">Name at least one country, city or university. Separate several with commas.</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <Field label="Countries">{(p) => <Input {...p} placeholder="Germany, Ireland" value={target.countries} onChange={(e) => setTarget({ ...target, countries: e.target.value })} />}</Field>
-            <Field label="Cities">{(p) => <Input {...p} placeholder="Berlin" value={target.cities} onChange={(e) => setTarget({ ...target, cities: e.target.value })} />}</Field>
-            <Field label="Universities">{(p) => <Input {...p} placeholder="Technical University of Berlin" value={target.universities} onChange={(e) => setTarget({ ...target, universities: e.target.value })} />}</Field>
-            <Field label="Intake">{(p) => <Input {...p} placeholder="September" value={target.intake} onChange={(e) => setTarget({ ...target, intake: e.target.value })} />}</Field>
-            <Field label="Context (optional)">{(p) => <Input {...p} maxLength={600} placeholder="What matters this season" value={target.context} onChange={(e) => setTarget({ ...target, context: e.target.value })} />}</Field>
-          </div>
+        <section aria-label="Choose the locations" className="rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5">
+          <TargetFields noun="videos" value={target} onChange={(patch) => setTarget({ ...target, ...patch })} />
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button onClick={() => void generate()} disabled={!hasTarget || busy} loading={busy && !attach}><Sparkles className="size-4" aria-hidden />{data?.items.length ? 'Refresh opportunities' : 'Find opportunities'}</Button>
             <span className="text-xs text-muted">Uses intake records, Ivyhuts data, competitor scans, your content library and existing research. No AI is called.</span>
