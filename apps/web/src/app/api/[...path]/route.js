@@ -34,6 +34,13 @@ async function forward(request) {
   const url = new URL(request.url);
   const headers = new Headers(request.headers);
   for (const name of ['host', 'connection', 'content-length', 'expect', 'accept-encoding']) headers.delete(name);
+  // The same app may be reached on several Vercel domains. A request whose Origin is the host
+  // serving it is same-origin, so present it to the API as the configured web origin.
+  const caller = headers.get('origin');
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  if (process.env.WEB_URL && caller && URL.canParse(caller) && new URL(caller).host === host) {
+    headers.set('origin', new URL(process.env.WEB_URL).origin);
+  }
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
   const response = await fetch(`${origin}${url.pathname}${url.search}`, {
     method: request.method,
