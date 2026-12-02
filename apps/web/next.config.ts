@@ -43,6 +43,8 @@ const nextConfig: NextConfig = {
    * first-party for the web origin and no CORS round-trips are needed.
    */
   async rewrites() {
+    // On Vercel the API runs inside this app (src/pages/api).
+    if (process.env.VERCEL) return [];
     return [{ source: '/api/:path*', destination: `${API_URL}/api/:path*` }];
   },
   async headers() {
