@@ -1,3 +1,4 @@
+import type { StrategyInitiativeDto, StrategyInsightDto } from './strategise';
 import type {
   AiAgentId,
   AiErrorCategory,
@@ -252,9 +253,9 @@ export interface StrategyContentDto {
   reasoning?: string;
   // Strategise sections (absent on strategies generated earlier)
   priority?: 'HIGH' | 'MEDIUM' | 'LOW';
-  initiatives?: import('./strategise').StrategyInitiativeDto[];
+  initiatives?: StrategyInitiativeDto[];
   roadmap?: Array<{ phase: string; timeframe: string; focus: string; initiativeIds: string[] }>;
-  keyInsights?: import('./strategise').StrategyInsightDto[];
+  keyInsights?: StrategyInsightDto[];
   confidence?: { level: ConfidenceLevel; rationale: string };
   limitations?: string[];
   changeSummary?: { changes: string[]; reasons: string[]; evidenceIds: string[] };
