@@ -46,6 +46,8 @@ export interface RateLimiters {
  * Rate limiters keyed by client IP. With Redis configured, counters are shared across API
  * instances; otherwise they are per-process (fine for a single instance / development).
  * Brute-force protection is layered with per-account lockout in AuthService.
+ * If Redis rejects a command, requests are let through (and the error is logged) rather than
+ * failing the whole API.
  */
 /** A single named limiter (Redis-backed when available) with an optional custom key. */
 export function createRateLimiter(
@@ -58,6 +60,7 @@ export function createRateLimiter(
     limit: options.limit,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
+    passOnStoreError: true,
     handler: (_req, _res, next) => next(Errors.rateLimited()),
     ...(options.keyGenerator && { keyGenerator: options.keyGenerator }),
   };
@@ -77,6 +80,7 @@ export function createRateLimiters(settings: RateLimitSettings, redis?: Redis): 
       limit,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
+      passOnStoreError: true,
       handler: (_req, _res, next) => next(Errors.rateLimited()),
     };
     if (redis) {

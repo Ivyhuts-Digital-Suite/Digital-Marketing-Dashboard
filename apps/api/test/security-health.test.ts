@@ -38,6 +38,18 @@ describe('health endpoints', () => {
   });
 });
 
+describe('with a Redis that rejects commands', () => {
+  const redis = { status: 'ready', call: () => Promise.reject(new Error('ERR max requests limit exceeded')) } as unknown as Redis;
+
+  it('keeps serving requests, including sign-in', async () => {
+    const degraded = buildApp(buildContext(undefined, { redis }));
+    const unknown = await request(degraded).get('/api/v1/does-not-exist');
+    expect(unknown.status).toBe(404);
+    const login = await request(degraded).post('/api/v1/auth/login').send({ email: 'nobody@example.com', password: 'wrong-password-123' });
+    expect(login.status).toBe(401);
+  });
+});
+
 describe('API conventions and hardening', () => {
   it('returns a standard 404 envelope with a request ID for unknown routes', async () => {
     const res = await request(app).get('/api/v1/does-not-exist');
